@@ -55,9 +55,7 @@ use mod_customcert\task\issue_certificates_task;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\issue_repository::class, 'list_emailed_users')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\certificate_issue_service::class, 'issue_certificate')]
 final class email_certificate_task_test extends advanced_testcase {
-    /**
-     * Test set up.
-     */
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
 

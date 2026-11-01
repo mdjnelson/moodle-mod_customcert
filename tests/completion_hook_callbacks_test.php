@@ -47,9 +47,7 @@ require_once($CFG->libdir . '/completionlib.php');
  */
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\local\completion_hook_callbacks::class, 'after_cm_completion_updated')]
 final class completion_hook_callbacks_test extends advanced_testcase {
-    /**
-     * Test set up.
-     */
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
         parent::setUp();

@@ -42,12 +42,7 @@ class form_element_test_element extends element implements element_interface, fo
      */
     public bool $called = false;
 
-    /**
-     * Build the form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $this->called = true;
         $mform->addElement('text', 'customfield', 'Custom field', []);
@@ -63,23 +58,12 @@ class form_element_test_element extends element implements element_interface, fo
         return [];
     }
 
-    /**
-     * Render to PDF (not required for this fixture).
-     *
-     * @param pdf $pdf
-     * @param bool $preview
-     * @param stdClass $user
-     * @return void
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
         // No-op for fixture.
     }
 
-    /**
-     * Render HTML (not required for this fixture).
-     *
-     * @return string
-     */
+    #[\Override]
     public function render_html(): string {
         return '';
     }

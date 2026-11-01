@@ -46,9 +46,10 @@ interface template_appendix_manager_interface {
     public function import(int $contextid, string $importpath): void;
 
     /**
-     * Deletes all files that were imported during the current import operation.
+     * Deletes the files newly created during the current import operation.
      *
      * Called on rollback to clean up any files stored before a later failure.
+     * Pre-existing files that were reused by the import must never be deleted.
      */
     public function delete_imported_files(): void;
 

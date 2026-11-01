@@ -39,11 +39,7 @@ use mod_customcert\service\certificate_download_service;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class cleanup_site_certificates_downloads_task extends scheduled_task {
-    /**
-     * Get a descriptive name for this task (shown to admins).
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_name(): string {
         return get_string('taskcleanupsitecertificatesdownloads', 'customcert');
     }
@@ -54,6 +50,7 @@ class cleanup_site_certificates_downloads_task extends scheduled_task {
      * Removes site certificate download archives older than
      * {@see certificate_download_service::SITE_DOWNLOAD_FILE_LIFETIME}.
      */
+    #[\Override]
     public function execute(): void {
         global $DB;
 

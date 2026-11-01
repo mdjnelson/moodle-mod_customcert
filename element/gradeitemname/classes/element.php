@@ -52,12 +52,7 @@ class element extends base_element implements
     renderable_element_interface,
     restorable_element_interface
 {
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         global $COURSE;
 
@@ -72,12 +67,7 @@ class element extends base_element implements
         element_helper::render_common_form_elements($mform, $this->showposxy);
     }
 
-    /**
-     * Normalise grade item name element data.
-     *
-     * @param stdClass $formdata Form submission data
-     * @return array JSON-serialisable payload
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         return array_merge(
             ['gradeitem' => (string)($formdata->gradeitem ?? '')],
@@ -85,12 +75,7 @@ class element extends base_element implements
         );
     }
 
-    /**
-     * Prepare the form by populating the gradeitem field from stored data.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         $payload = $this->get_payload();
         if (isset($payload['gradeitem'])) {
@@ -98,13 +83,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Handles rendering the element on the pdf.
-     *
-     * @param pdf $pdf the pdf object
-     * @param bool $preview true if it is a preview, false otherwise
-     * @param stdClass $user the user we are rendering this for
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
         if (!empty($this->get_data())) {
             $name = $this->get_grade_item_name();
@@ -112,14 +91,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Render the element in html.
-     *
-     * This function is used to render the element when we are using the
-     * drag and drop interface to position it.
-     *
-     * @return string the html
-     */
+    #[\Override]
     public function render_html(): string {
         if (!empty($this->get_data())) {
             $name = $this->get_grade_item_name();
@@ -129,15 +101,15 @@ class element extends base_element implements
         return '';
     }
 
-
     /**
-     * This function is responsible for handling the restoration process of the element.
+     * Remaps the stored grade item to the restored course module or grade item.
      *
-     * We will want to update the course module the grade element is pointing to as it will
-     * have changed in the course restore.
+     * A 'gradeitem:<id>' value is mapped as a grade item and any other value as a course module id.
+     * Values with no mapping are left unchanged.
      *
      * @param restore_customcert_activity_task $restore
      */
+    #[\Override]
     public function after_restore_from_backup(restore_customcert_activity_task $restore): void {
         global $DB;
 

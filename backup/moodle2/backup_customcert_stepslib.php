@@ -30,11 +30,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class backup_customcert_activity_structure_step extends backup_activity_structure_step {
-    /**
-     * Define the structure of the backup file.
-     *
-     * @return backup_nested_element
-     */
+    #[\Override]
     protected function define_structure() {
 
         $customcert = new backup_nested_element('customcert', ['id'], [

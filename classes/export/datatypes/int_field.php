@@ -28,21 +28,27 @@ namespace mod_customcert\export\datatypes;
  */
 class int_field extends float_field {
     /**
-     * Imports and validates a numeric value, casting the result to an integer.
+     * Validates the value as a number within the configured bounds, then casts it to an integer.
      *
      * @param array $data Associative array with a 'value' key.
-     * @return int The validated and typecast integer value.
+     * @return int The validated value cast to an integer.
+     * @throws format_exception If the value is not numeric or is outside the configured bounds.
      */
+    #[\Override]
     public function import(array $data): mixed {
         $validated = parent::import($data);
         return (int) $validated;
     }
 
     /**
-     * Returns a valid value in the range
+     * Returns the minimum bound rounded up if set, otherwise the maximum bound rounded down if set.
      *
-     * @return float Default value
+     * The rounded value is not checked against the other bound, so fractional bounds may produce a value outside them.
+     *
+     * @return float The rounded bound, as a whole number held in a float.
+     * @throws \Error If neither bound is configured, as the unqualified Exception class does not resolve in this namespace.
      */
+    #[\Override]
     public function get_fallback(): mixed {
         if ($this->min !== null) {
             return ceil($this->min);

@@ -35,38 +35,24 @@ use moodle_url;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class issue_deleted extends base {
-    /**
-     * Initialises the event.
-     */
+    #[\Override]
     protected function init(): void {
         $this->data['crud'] = 'd'; // A 'delete' operation.
         $this->data['edulevel'] = self::LEVEL_OTHER; // Not teaching, participation, etc.
         $this->data['objecttable'] = 'customcert_issues'; // The DB table this event pertains to.
     }
 
-    /**
-     * Returns the localized name of the event.
-     *
-     * @return string
-     */
+    #[\Override]
     public static function get_name(): string {
         return get_string('eventissuedeleted', 'mod_customcert');
     }
 
-    /**
-     * Returns a description of the event for logging/debugging.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_description(): string {
         return "The certificate issue with id '{$this->objectid}' was deleted, from user with id '{$this->relateduserid}'.";
     }
 
-    /**
-     * Returns a relevant URL for viewing more information about the event.
-     *
-     * @return moodle_url
-     */
+    #[\Override]
     public function get_url(): moodle_url {
         return new moodle_url('/mod/customcert/view.php', ['id' => $this->contextinstanceid]);
     }

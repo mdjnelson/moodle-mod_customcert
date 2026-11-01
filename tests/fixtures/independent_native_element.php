@@ -50,97 +50,52 @@ class independent_native_element implements form_element_interface, renderable_e
         $this->record = $record;
     }
 
-    /**
-     * Get the element ID.
-     *
-     * @return int
-     */
+    #[\Override]
     public function get_id(): int {
         return (int)$this->record->id;
     }
 
-    /**
-     * Get the ID of the page containing the element.
-     *
-     * @return int
-     */
+    #[\Override]
     public function get_pageid(): int {
         return (int)$this->record->pageid;
     }
 
-    /**
-     * Get the element name.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_name(): string {
         return (string)$this->record->name;
     }
 
-    /**
-     * Get the element data.
-     *
-     * @return mixed
-     */
+    #[\Override]
     public function get_data(): mixed {
         return $this->record->data ?? null;
     }
 
-    /**
-     * Get the element type.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_type(): string {
         return (string)$this->record->element;
     }
 
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         unset($mform);
     }
 
-    /**
-     * Receive the edit form.
-     *
-     * @param edit_element_form $editelementform
-     * @return void
-     */
+    #[\Override]
     public function set_edit_element_form(edit_element_form $editelementform): void {
         unset($editelementform);
     }
 
-    /**
-     * Report whether the form offers a save and continue button.
-     *
-     * @return bool
-     */
+    #[\Override]
     public function has_save_and_continue(): bool {
         return false;
     }
 
-    /**
-     * Render the element into a PDF context.
-     *
-     * @param pdf $pdf
-     * @param bool $preview
-     * @param stdClass $user
-     * @return void
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
         unset($pdf, $preview, $user);
     }
 
-    /**
-     * Render the element in HTML for the designer.
-     *
-     * @return string
-     */
+    #[\Override]
     public function render_html(): string {
         return 'Independent preview';
     }

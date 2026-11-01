@@ -45,11 +45,7 @@ use stored_file;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class generate_site_certificates_download_task extends adhoc_task {
-    /**
-     * Get a descriptive name for this task (shown to admins).
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_name(): string {
         return get_string('taskgeneratesitecertificatesdownload', 'customcert');
     }
@@ -60,6 +56,7 @@ class generate_site_certificates_download_task extends adhoc_task {
      * Unexpected exceptions are intentionally not caught here so the adhoc task runner can
      * log the failure and retry according to its fail-delay schedule.
      */
+    #[\Override]
     public function execute(): void {
         global $CFG;
 

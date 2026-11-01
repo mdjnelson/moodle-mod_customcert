@@ -39,9 +39,7 @@ use mod_customcert\service\issue_repository;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\callback\course_callbacks::class, 'user_outline')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\callback\course_callbacks::class, 'user_complete')]
 final class course_callbacks_test extends advanced_testcase {
-    /**
-     * Test set up.
-     */
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
 

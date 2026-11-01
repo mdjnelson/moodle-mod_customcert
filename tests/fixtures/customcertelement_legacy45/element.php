@@ -179,11 +179,7 @@ class element extends \mod_customcert\element {
         $this->lastrestore = $restore;
     }
 
-    /**
-     * Whether this element type can be added.
-     *
-     * @return bool
-     */
+    #[\Override]
     public static function can_add(): bool {
         return true;
     }

@@ -59,12 +59,7 @@ class element extends base_element implements
      */
     public const int COURSE_FULL_NAME = 2;
 
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $mform->addElement(
             'select',
@@ -79,12 +74,12 @@ class element extends base_element implements
     }
 
     /**
-     * Ensures the coursenamedisplay select shows the stored value on edit and
-     * options are refreshed each render.
+     * Preselects the stored course name display option when editing.
      *
      * @param MoodleQuickForm $mform
      * @return void
      */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         // Preselect the stored value if present (options populated centrally).
         $value = $this->get_selected_display_field();
@@ -93,12 +88,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Normalise coursename element data.
-     *
-     * @param stdClass $formdata Form submission data
-     * @return array JSON-serialisable payload
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         $payload = new coursename_payload(
             coursenamedisplay: isset($formdata->coursenamedisplay) ? (int)$formdata->coursenamedisplay : self::COURSE_FULL_NAME,
@@ -108,25 +98,12 @@ class element extends base_element implements
         return $payload->to_array();
     }
 
-    /**
-     * Handles rendering the element on the pdf.
-     *
-     * @param pdf $pdf the pdf object
-     * @param bool $preview true if it is a preview, false otherwise
-     * @param stdClass $user the user we are rendering this for
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
         element_helper::render_content($pdf, $this, $this->get_course_name_detail());
     }
 
-    /**
-     * Render the element in html.
-     *
-     * This function is used to render the element when we are using the
-     * drag and drop interface to position it.
-     *
-     * @return string the html
-     */
+    #[\Override]
     public function render_html(): string {
         return element_helper::render_html_content($this, $this->get_course_name_detail());
     }
