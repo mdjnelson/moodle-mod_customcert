@@ -43,9 +43,7 @@ use pdf;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\html_renderer::class, 'render_html')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\html_renderer::class, 'render_content')]
 final class html_renderer_test extends advanced_testcase {
-    /**
-     * Test set up.
-     */
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
 

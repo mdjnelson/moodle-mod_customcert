@@ -60,47 +60,27 @@ final class dummy_element_interface_with_id_element implements element_interface
         $this->type = $type;
     }
 
-    /**
-     * Get element ID.
-     *
-     * @return int
-     */
+    #[\Override]
     public function get_id(): int {
         return $this->id;
     }
 
-    /**
-     * Get page ID.
-     *
-     * @return int
-     */
+    #[\Override]
     public function get_pageid(): int {
         return $this->pageid;
     }
 
-    /**
-     * Get element name.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_name(): string {
         return 'Dummy name';
     }
 
-    /**
-     * Get element data.
-     *
-     * @return mixed
-     */
+    #[\Override]
     public function get_data(): mixed {
         return 'Dummy data';
     }
 
-    /**
-     * Get element type.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_type(): string {
         return $this->type;
     }

@@ -40,20 +40,14 @@ use moodle_url;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class element_updated extends base {
-    /**
-     * Initialises the event.
-     */
+    #[\Override]
     protected function init(): void {
         $this->data['crud'] = 'u';
         $this->data['edulevel'] = self::LEVEL_OTHER;
         $this->data['objecttable'] = 'customcert_elements';
     }
 
-    /**
-     * Returns non-localised description of what happened.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_description(): string {
         if ($this->contextlevel == context_system::instance()->contextlevel) {
             // If CONTEXT_SYSTEM assume it's a template.
@@ -65,11 +59,7 @@ class element_updated extends base {
         }
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return string
-     */
+    #[\Override]
     public static function get_name(): string {
         return get_string('eventelementupdated', 'customcert');
     }
@@ -109,10 +99,7 @@ class element_updated extends base {
         return self::create($data);
     }
 
-    /**
-     * Returns relevant URL.
-     * @return moodle_url
-     */
+    #[\Override]
     public function get_url(): moodle_url {
         if ($this->contextlevel == context_system::instance()->contextlevel) {
             return new moodle_url('/mod/customcert/manage_templates.php');
@@ -124,20 +111,12 @@ class element_updated extends base {
         }
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return string[]
-     */
+    #[\Override]
     public static function get_objectid_mapping(): array {
         return ['db' => 'customcert_elements', 'restore' => 'customcert_elements'];
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return bool
-     */
+    #[\Override]
     public static function get_other_mapping() {
         // No need to map.
         return false;

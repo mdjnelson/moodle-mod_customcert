@@ -66,6 +66,7 @@ class element extends \mod_customcert\element {
      *
      * @param mixed $mform
      */
+    #[\Override]
     public function render_form_elements($mform) {
         unset($mform);
     }
@@ -75,6 +76,7 @@ class element extends \mod_customcert\element {
      *
      * @param mixed $mform
      */
+    #[\Override]
     public function definition_after_data($mform) {
         $this->customprepared = true;
         parent::definition_after_data($mform);
@@ -86,28 +88,19 @@ class element extends \mod_customcert\element {
      * @param mixed $data
      * @return string
      */
+    #[\Override]
     public function save_unique_data($data) {
         unset($data);
         return 'saved1003';
     }
 
-    /**
-     * Validate element-specific form data.
-     *
-     * @param mixed $data
-     * @param mixed $files
-     * @return array
-     */
+    #[\Override]
     public function validate_form_elements($data, $files) {
         unset($data, $files);
         return [];
     }
 
-    /**
-     * Whether this element type can be added.
-     *
-     * @return bool
-     */
+    #[\Override]
     public static function can_add(): bool {
         return true;
     }

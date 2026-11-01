@@ -33,12 +33,7 @@ require_once(__DIR__ . '/form_element_test_element.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class password_field_element extends form_element_test_element {
-    /**
-     * Build the form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $mform->addElement('text', 'label', 'Label');
         $mform->setType('label', PARAM_TEXT);

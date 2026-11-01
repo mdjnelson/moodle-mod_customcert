@@ -49,23 +49,13 @@ class element extends base_element implements
     preparable_form_interface,
     renderable_element_interface
 {
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         element_helper::render_form_element_width($mform);
         element_helper::render_form_element_colour($mform);
     }
 
-    /**
-     * Prepare the form by populating the width field from stored data.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         $width = $this->get_width();
         if ($width !== null) {
@@ -73,14 +63,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Handles rendering the element on the pdf.
-     *
-     * @param pdf $pdf the pdf object
-     * @param bool $preview true if it is a preview, false otherwise
-     * @param stdClass $user the user we are rendering this for
-     * @param element_renderer|null $renderer the renderer service
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         $colour = TCPDF_COLORS::convertHTMLColorToDec($this->get_colour(), $colour);
         $pdf->SetLineStyle(['width' => $this->get_width() ?? 0, 'color' => $colour]);
@@ -90,12 +73,7 @@ class element extends base_element implements
         $pdf->Line(0, 0, 0, $pdf->getPageHeight());
     }
 
-    /**
-     * Render the element in html for the drag and drop interface.
-     *
-     * @param element_renderer|null $renderer the renderer service
-     * @return string the html
-     */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         if ($renderer) {
             return (string) $renderer->render_content($this, '');
@@ -104,12 +82,7 @@ class element extends base_element implements
         return '';
     }
 
-    /**
-     * Normalise border element data.
-     *
-     * @param stdClass $formdata Form submission data
-     * @return array JSON-serialisable payload
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         return [
             'colour' => isset($formdata->colour) ? (string)$formdata->colour : '',

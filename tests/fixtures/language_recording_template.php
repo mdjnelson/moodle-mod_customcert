@@ -37,6 +37,7 @@ class language_recording_template extends template {
      *
      * @return \context
      */
+    #[\Override]
     public function get_context(): \context {
         $this->recordedlanguage = current_language();
         return parent::get_context();

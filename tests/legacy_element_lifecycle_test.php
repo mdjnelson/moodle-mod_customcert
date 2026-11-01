@@ -93,6 +93,7 @@ use stdClass;
 final class legacy_element_lifecycle_test extends advanced_testcase {
     use \mod_customcert\tests\legacy_compatibility_diagnostic_test_trait;
 
+    #[\Override]
     protected function setUp(): void {
         parent::setUp();
         // Each test starts with a clean per-component de-duplication state for the

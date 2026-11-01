@@ -35,11 +35,7 @@ use mod_customcert\element\provider\plugin_provider;
  * Used to exercise element_bootstrap discovery with a controlled plugin list.
  */
 final class simple_plugin_provider implements plugin_provider {
-    /**
-     * Returns a fixed list of plugins for testing.
-     *
-     * @return array<string,string>
-     */
+    #[\Override]
     public function get_plugins(): array {
         return ['fakeplugin' => '/virtual/path'];
     }

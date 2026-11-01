@@ -40,11 +40,7 @@ use stdClass;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'delete_page')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\page_update::class, '__construct')]
 final class page_test extends advanced_testcase {
-    /**
-     * Set the test up.
-     *
-     * @return void
-     */
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
 

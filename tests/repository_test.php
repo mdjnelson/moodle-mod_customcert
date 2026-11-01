@@ -60,6 +60,7 @@ use stdClass;
 #[\PHPUnit\Framework\Attributes\CoversMethod(template_repository::class, 'get_by_id')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('xmldb_customcert_upgrade')]
 final class repository_test extends advanced_testcase {
+    #[\Override]
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();

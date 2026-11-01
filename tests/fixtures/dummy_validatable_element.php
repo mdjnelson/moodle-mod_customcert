@@ -50,6 +50,7 @@ final class dummy_validatable_element extends element implements
      * @param MoodleQuickForm $mform
      * @return void
      */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
     }
 
@@ -80,11 +81,13 @@ final class dummy_validatable_element extends element implements
     }
 
     /**
-     * Validate submitted form data for this element.
+     * Returns the configured errors, or throws when the test has configured it to do so.
      *
-     * @param array $data
-     * @return array<string,string>
+     * @param array $data Submitted form data.
+     * @return array<string,string> Errors keyed by form field name.
+     * @throws RuntimeException If configured with set_throw_on_validate().
      */
+    #[\Override]
     public function validate(array $data): array {
         if ($this->throwonvalidate) {
             throw new RuntimeException('Boom');
@@ -100,6 +103,7 @@ final class dummy_validatable_element extends element implements
      * @param stdClass $user The user being rendered for.
      * @param element_renderer|null $renderer Optional element renderer service.
      */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         // No-op for tests.
     }
@@ -110,6 +114,7 @@ final class dummy_validatable_element extends element implements
      * @param element_renderer|null $renderer Optional element renderer service.
      * @return string HTML output.
      */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         return '';
     }

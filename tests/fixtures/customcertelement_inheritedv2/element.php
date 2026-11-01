@@ -48,12 +48,7 @@ class element extends \mod_customcert\element implements
     /** @var bool Whether normalise_data() was called. */
     public bool $normalisecalled = false;
 
-    /**
-     * Add the common style fields and the element-specific fields to the edit form.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         element_helper::render_common_form_elements($mform, $this->showposxy);
 
@@ -66,12 +61,7 @@ class element extends \mod_customcert\element implements
         $mform->setType('items', PARAM_ALPHA);
     }
 
-    /**
-     * Normalise submitted form data into the structured payload.
-     *
-     * @param stdClass $formdata
-     * @return array
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         $this->normalisecalled = true;
         return stylable_payload::from_form($formdata)->to_array() + [
@@ -80,12 +70,7 @@ class element extends \mod_customcert\element implements
         ];
     }
 
-    /**
-     * Populate the form from the stored payload.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         $payload = $this->get_payload();
         if ($mform->elementExists('mode')) {
@@ -96,12 +81,7 @@ class element extends \mod_customcert\element implements
         }
     }
 
-    /**
-     * Validate submitted data.
-     *
-     * @param array $data
-     * @return array
-     */
+    #[\Override]
     public function validate(array $data): array {
         return (($data['mode'] ?? '') === 'invalid') ? ['mode' => 'Invalid mode'] : [];
     }

@@ -40,6 +40,7 @@ class fake_element_fixture extends element implements renderable_element_interfa
      * @param MoodleQuickForm $mform
      * @return void
      */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
     }
 
@@ -52,6 +53,7 @@ class fake_element_fixture extends element implements renderable_element_interfa
      * @param element_renderer|null $renderer Optional renderer
      * @return void
      */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
     }
 
@@ -61,6 +63,7 @@ class fake_element_fixture extends element implements renderable_element_interfa
      * @param element_renderer|null $renderer Optional renderer
      * @return string HTML
      */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         return '';
     }

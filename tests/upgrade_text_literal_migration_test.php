@@ -41,12 +41,14 @@ final class upgrade_text_literal_migration_test extends advanced_testcase {
     /** @var int Page that owns the seeded elements. */
     private int $pageid;
 
+    #[\Override]
     protected function tearDown(): void {
         // A failed test must not leave the legacy columns behind for later tests.
         $this->drop_legacy_columns();
         parent::tearDown();
     }
 
+    #[\Override]
     protected function setUp(): void {
         global $CFG, $DB;
         parent::setUp();

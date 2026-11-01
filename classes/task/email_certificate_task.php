@@ -35,18 +35,12 @@ use mod_customcert\service\certificate_email_service;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class email_certificate_task extends adhoc_task {
-    /**
-     * Get a descriptive name for this task (shown to admins).
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_name(): string {
         return get_string('taskemailcertificate', 'customcert');
     }
 
-    /**
-     * Execute.
-     */
+    #[\Override]
     public function execute(): void {
         $customdata = $this->get_custom_data();
         if (empty($customdata) || empty($customdata->issueid) || empty($customdata->customcertid)) {

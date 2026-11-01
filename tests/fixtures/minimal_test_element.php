@@ -45,6 +45,7 @@ final class minimal_test_element extends element implements renderable_element_i
      * @param MoodleQuickForm $mform
      * @return void
      */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
     }
 
@@ -57,6 +58,7 @@ final class minimal_test_element extends element implements renderable_element_i
      * @param element_renderer|null $renderer An optional element renderer for custom rendering logic.
      * @return void
      */
+    #[\Override]
     public function render(
         \pdf $pdf,
         bool $preview,
@@ -72,6 +74,7 @@ final class minimal_test_element extends element implements renderable_element_i
      * @param element_renderer|null $renderer The optional renderer to render the HTML content.
      * @return string
      */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         return '';
     }

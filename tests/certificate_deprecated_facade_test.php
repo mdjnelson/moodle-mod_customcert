@@ -44,6 +44,7 @@ use stdClass;
  */
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\certificate::class)]
 final class certificate_deprecated_facade_test extends advanced_testcase {
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
         parent::setUp();

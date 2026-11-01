@@ -60,11 +60,7 @@ final class minimal_subplugin_exportable extends subplugin_exportable {
         $this->testfields = $fields;
     }
 
-    /**
-     * Returns the injected test fields.
-     *
-     * @return field_interface[]
-     */
+    #[\Override]
     protected function get_fields(): array {
         return $this->testfields;
     }

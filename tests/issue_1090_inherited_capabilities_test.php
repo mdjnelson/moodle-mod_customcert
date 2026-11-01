@@ -71,6 +71,7 @@ final class issue_1090_inherited_capabilities_test extends advanced_testcase {
         'items' => ['a', 'b'],
     ];
 
+    #[\Override]
     protected function setUp(): void {
         parent::setUp();
         // The factory's diagnostic is de-duplicated per component in static state.

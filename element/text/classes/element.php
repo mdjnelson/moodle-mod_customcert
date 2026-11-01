@@ -47,12 +47,7 @@ class element extends base_element implements
     preparable_form_interface,
     renderable_element_interface
 {
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $mform->addElement('textarea', 'text', get_string('text', 'customcertelement_text'));
         $mform->setType('text', PARAM_RAW);
@@ -61,12 +56,7 @@ class element extends base_element implements
         element_helper::render_common_form_elements($mform, $this->showposxy);
     }
 
-    /**
-     * Prepare the form by populating the text field from stored data.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         $value = $this->get_value();
         if ($value !== null) {
@@ -74,12 +64,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Normalise text form submission into JSON-friendly array.
-     *
-     * @param stdClass $formdata
-     * @return array
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         return array_merge(
             ['text' => (string)($formdata->text ?? '')],
@@ -87,14 +72,7 @@ class element extends base_element implements
         );
     }
 
-    /**
-     * Handles rendering the element on the pdf.
-     *
-     * @param pdf $pdf the pdf object
-     * @param bool $preview true if it is a preview, false otherwise
-     * @param stdClass $user the user we are rendering this for
-     * @param element_renderer|null $renderer the renderer service
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         if ($renderer) {
             $renderer->render_content($this, $this->get_text());
@@ -103,12 +81,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Render the element in html for the drag and drop interface.
-     *
-     * @param element_renderer|null $renderer the renderer service
-     * @return string the html
-     */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         if ($renderer) {
             return (string) $renderer->render_content($this, $this->get_text());
@@ -125,6 +98,7 @@ class element extends base_element implements
      *
      * @return string|null
      */
+    #[\Override]
     public function get_value(): ?string {
         $payload = $this->get_payload();
         if (array_key_exists('text', $payload)) {

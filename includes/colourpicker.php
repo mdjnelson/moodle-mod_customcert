@@ -34,27 +34,17 @@ require_once($CFG->dirroot . '/lib/form/editor.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class moodlequickform_customcert_colourpicker extends moodlequickform_editor {
-    /**
-     * Sets the value of the form element
-     *
-     * @param string $value
-     */
+    #[\Override]
     public function setvalue($value) {
         $this->updateAttributes(['value' => $value]);
     }
 
-    /**
-     * Gets the value of the form element
-     */
+    #[\Override]
     public function getvalue() {
         return $this->getAttribute('value');
     }
 
-    /**
-     * Returns the html string to display this element.
-     *
-     * @return string
-     */
+    #[\Override]
     public function tohtml() {
         global $PAGE, $OUTPUT;
 
@@ -74,12 +64,7 @@ class moodlequickform_customcert_colourpicker extends moodlequickform_editor {
         return $content;
     }
 
-    /**
-     * Function to export the renderer data in a format that is suitable for a mustache template.
-     *
-     * @param \renderer_base $output Used to do a final render of any components that need to be rendered for export.
-     * @return \stdClass|array
-     */
+    #[\Override]
     public function export_for_template(renderer_base $output) {
         $context = $this->export_for_template_base($output);
         $context['html'] = $this->toHtml();

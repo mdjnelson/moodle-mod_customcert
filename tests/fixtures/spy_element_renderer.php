@@ -40,15 +40,7 @@ final class spy_element_renderer implements element_renderer {
     /** @var bool Whether render_html() was called. */
     public bool $called = false;
 
-    /**
-     * Render the element into a PDF context.
-     *
-     * @param renderable_element_interface $element
-     * @param \pdf $pdf
-     * @param bool $preview
-     * @param \stdClass $user
-     * @return void
-     */
+    #[\Override]
     public function render_pdf(
         renderable_element_interface $element,
         \pdf $pdf,
@@ -64,6 +56,7 @@ final class spy_element_renderer implements element_renderer {
      * @param renderable_element_interface $element
      * @return string
      */
+    #[\Override]
     public function render_html(renderable_element_interface $element): string {
         $this->called = true;
         return '';
@@ -76,6 +69,7 @@ final class spy_element_renderer implements element_renderer {
      * @param string $content
      * @return void
      */
+    #[\Override]
     public function render_content(
         stylable_element_interface $element,
         string $content
