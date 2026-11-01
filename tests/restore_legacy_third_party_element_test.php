@@ -67,6 +67,7 @@ final class restore_legacy_third_party_element_test extends advanced_testcase {
     /** Registry type key matching the fixture's namespace-derived element type. */
     private const TYPE_LEGACY45 = 'legacy45';
 
+    #[\Override]
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();

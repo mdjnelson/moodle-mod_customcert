@@ -66,6 +66,7 @@ class legacy_52_copyable_element_fixture extends element implements copyable_ele
      * @param stdClass $source The original element DB record being copied from.
      * @return bool True on success, false if the copy should be aborted.
      */
+    #[\Override]
     public function copy_from(stdClass $source): bool {
         self::$calls++;
         self::$lastsource = $source;
@@ -93,11 +94,7 @@ class legacy_52_copyable_element_fixture extends element implements copyable_ele
         return '';
     }
 
-    /**
-     * Whether this element type can be added.
-     *
-     * @return bool
-     */
+    #[\Override]
     public static function can_add(): bool {
         return true;
     }

@@ -207,29 +207,17 @@ abstract class element implements
         $this->initialise_legacy_state($element);
     }
 
-    /**
-     * Returns the id.
-     *
-     * @return int
-     */
+    #[\Override]
     public function get_id(): int {
         return $this->id;
     }
 
-    /**
-     * Returns the page id.
-     *
-     * @return int
-     */
+    #[\Override]
     public function get_pageid(): int {
         return $this->pageid;
     }
 
-    /**
-     * Returns the name.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_name(): string {
         return $this->name;
     }
@@ -242,6 +230,7 @@ abstract class element implements
      *
      * @return mixed
      */
+    #[\Override]
     public function get_data(): mixed {
         if (
             is_string($this->data)
@@ -264,6 +253,7 @@ abstract class element implements
      *
      * @return mixed
      */
+    #[\Override]
     public function get_raw_data(): mixed {
         return $this->data;
     }
@@ -319,29 +309,17 @@ abstract class element implements
         return true;
     }
 
-    /**
-     * Returns the font name.
-     *
-     * @return string|null
-     */
+    #[\Override]
     public function get_font(): ?string {
         return $this->get_string_from_data_key('font');
     }
 
-    /**
-     * Returns the font size.
-     *
-     * @return int|null
-     */
+    #[\Override]
     public function get_fontsize(): ?int {
         return $this->get_int_from_data_key('fontsize');
     }
 
-    /**
-     * Returns the font colour.
-     *
-     * @return string|null
-     */
+    #[\Override]
     public function get_colour(): ?string {
         return $this->get_string_from_data_key('colour');
     }
@@ -381,20 +359,12 @@ abstract class element implements
         return null;
     }
 
-    /**
-     * Returns the position x.
-     *
-     * @return int|null
-     */
+    #[\Override]
     public function get_posx(): ?int {
         return $this->posx ?? null;
     }
 
-    /**
-     * Returns the position y.
-     *
-     * @return int|null
-     */
+    #[\Override]
     public function get_posy(): ?int {
         return $this->posy ?? null;
     }
@@ -404,33 +374,22 @@ abstract class element implements
      *
      * @return int|null
      */
+    #[\Override]
     public function get_width(): ?int {
         return $this->get_int_from_data_key('width');
     }
 
-    /**
-     * Returns the refpoint.
-     *
-     * @return int|null
-     */
+    #[\Override]
     public function get_refpoint(): ?int {
         return $this->refpoint ?? null;
     }
 
-    /**
-     * Returns the alignment.
-     *
-     * @return string|null
-     */
+    #[\Override]
     public function get_alignment(): ?string {
         return $this->alignment ?? self::ALIGN_LEFT;
     }
 
-    /**
-     * Returns the type of the element.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_type(): string {
         $classname = get_class($this);
         $parts = explode('\\', $classname);
@@ -498,11 +457,7 @@ abstract class element implements
     }
 
 
-    /**
-     * Set edit form instance for the custom cert element.
-     *
-     * @param edit_element_form $editelementform
-     */
+    #[\Override]
     public function set_edit_element_form(edit_element_form $editelementform): void {
         $this->editelementform = $editelementform;
     }
@@ -526,6 +481,7 @@ abstract class element implements
      *
      * @return bool returns true if the element need to add the "Save and continue" button, false otherwise
      */
+    #[\Override]
     public function has_save_and_continue(): bool {
         return false;
     }
@@ -586,6 +542,7 @@ abstract class element implements
      *
      * @param MoodleQuickForm $mform the edit_form instance.
      */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $this->render_form_elements($mform);
     }

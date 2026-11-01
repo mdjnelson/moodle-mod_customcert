@@ -98,38 +98,22 @@ final class legacy_element_adapter implements
         return $this->inner;
     }
 
-    /**
-     * Get the internal element ID.
-     *
-     * @return int
-     */
+    #[\Override]
     public function get_id(): int {
         return $this->inner->get_id();
     }
 
-    /**
-     * Get the page ID this element belongs to.
-     *
-     * @return int
-     */
+    #[\Override]
     public function get_pageid(): int {
         return $this->inner->get_pageid();
     }
 
-    /**
-     * Get the display/name label of the element.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_name(): string {
         return $this->inner->get_name();
     }
 
-    /**
-     * Get element data payload.
-     *
-     * @return mixed
-     */
+    #[\Override]
     public function get_data(): mixed {
         return $this->inner->get_data();
     }
@@ -139,62 +123,38 @@ final class legacy_element_adapter implements
      *
      * @return mixed
      */
+    #[\Override]
     public function get_raw_data(): mixed {
         return $this->inner->get_raw_data();
     }
 
-    /**
-     * Get the font name used by this element.
-     *
-     * @return string|null
-     */
+    #[\Override]
     public function get_font(): ?string {
         return $this->inner->get_font();
     }
 
-    /**
-     * Get the font size used by this element.
-     *
-     * @return int|null
-     */
+    #[\Override]
     public function get_fontsize(): ?int {
         return $this->inner->get_fontsize();
     }
 
-    /**
-     * Get the colour value used by this element.
-     *
-     * @return string|null
-     */
+    #[\Override]
     public function get_colour(): ?string {
         return $this->inner->get_colour();
     }
 
-    /**
-     * Get the width allocated to the element.
-     *
-     * @return int|null
-     */
+    #[\Override]
     public function get_width(): ?int {
         return $this->inner->get_width();
     }
 
 
-    /**
-     * Returns the type of the element.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_type(): string {
         return $this->inner->get_type();
     }
 
-    /**
-     * Set the edit element form instance.
-     *
-     * @param edit_element_form $editelementform
-     * @return void
-     */
+    #[\Override]
     public function set_edit_element_form(edit_element_form $editelementform): void {
         $this->inner->set_edit_element_form($editelementform);
     }
@@ -209,15 +169,12 @@ final class legacy_element_adapter implements
      * @param MoodleQuickForm $mform
      * @return void
      */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $this->inner->build_form($mform);
     }
 
-    /**
-     * Check if this element requires the 'Save and continue' button.
-     *
-     * @return bool
-     */
+    #[\Override]
     public function has_save_and_continue(): bool {
         if (method_exists($this->inner, 'has_save_and_continue')) {
             return $this->inner->has_save_and_continue();
@@ -278,6 +235,7 @@ final class legacy_element_adapter implements
      * @param element_renderer|null $renderer
      * @return void
      */
+    #[\Override]
     public function render(\pdf $pdf, bool $preview, \stdClass $user, ?element_renderer $renderer = null): void {
         if ($this->innerrenderacceptsrenderer) {
             $this->inner->render($pdf, $preview, $user, $renderer);
@@ -296,6 +254,7 @@ final class legacy_element_adapter implements
      * @param element_renderer|null $renderer
      * @return string
      */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         if ($this->innerrenderhtmlacceptsrenderer) {
             return (string) $this->inner->render_html($renderer);
@@ -303,38 +262,22 @@ final class legacy_element_adapter implements
         return (string) $this->inner->render_html();
     }
 
-    /**
-     * Returns the X position of the element on the page (in mm).
-     *
-     * @return int|null
-     */
+    #[\Override]
     public function get_posx(): ?int {
         return $this->inner->get_posx();
     }
 
-    /**
-     * Returns the Y position of the element on the page (in mm).
-     *
-     * @return int|null
-     */
+    #[\Override]
     public function get_posy(): ?int {
         return $this->inner->get_posy();
     }
 
-    /**
-     * Returns the reference point constant for this element.
-     *
-     * @return int|null
-     */
+    #[\Override]
     public function get_refpoint(): ?int {
         return $this->inner->get_refpoint();
     }
 
-    /**
-     * Returns the text alignment for this element.
-     *
-     * @return string|null
-     */
+    #[\Override]
     public function get_alignment(): ?string {
         return $this->inner->get_alignment();
     }
@@ -374,6 +317,7 @@ final class legacy_element_adapter implements
      * @param restore_customcert_activity_task $restore
      * @return void
      */
+    #[\Override]
     public function after_restore_from_backup(restore_customcert_activity_task $restore): void {
         // If the wrapped element already implements the new interface, delegate directly
         // without emitting any deprecation notice.

@@ -34,38 +34,24 @@ use moodle_url;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class issue_created extends \core\event\base {
-    /**
-     * Initialises the event.
-     */
+    #[\Override]
     protected function init(): void {
         $this->data['crud'] = 'c'; // A 'create' operation.
         $this->data['edulevel'] = self::LEVEL_OTHER; // Not teaching, participation, etc.
         $this->data['objecttable'] = 'customcert_issues'; // The DB table this event pertains to.
     }
 
-    /**
-     * Returns the localized event name.
-     *
-     * @return string The name of the event.
-     */
+    #[\Override]
     public static function get_name(): string {
         return get_string('eventissuecreated', 'mod_customcert');
     }
 
-    /**
-     * Returns a description of what happened.
-     *
-     * @return string A detailed description of the event.
-     */
+    #[\Override]
     public function get_description(): string {
         return "The user with id '{$this->userid}' was issued a custom certificate with issue id '{$this->objectid}'.";
     }
 
-    /**
-     * Returns the URL relevant to the event.
-     *
-     * @return moodle_url A URL to view the certificate or related activity.
-     */
+    #[\Override]
     public function get_url(): moodle_url {
         return new moodle_url('/mod/customcert/view.php', ['id' => $this->contextinstanceid]);
     }

@@ -45,6 +45,7 @@ class new_restorable_element extends element implements renderable_element_inter
      * @param MoodleQuickForm $mform
      * @return void
      */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
     }
 
@@ -55,12 +56,7 @@ class new_restorable_element extends element implements renderable_element_inter
      */
     public bool $called = false;
 
-    /**
-     * New-style restore hook.
-     *
-     * @param restore_customcert_activity_task $restore
-     * @return void
-     */
+    #[\Override]
     public function after_restore_from_backup(restore_customcert_activity_task $restore): void {
         $this->called = true;
     }
@@ -74,6 +70,7 @@ class new_restorable_element extends element implements renderable_element_inter
      * @param element_renderer|null $renderer
      * @return void
      */
+    #[\Override]
     public function render(
         pdf $pdf,
         bool $preview,
@@ -88,6 +85,7 @@ class new_restorable_element extends element implements renderable_element_inter
      * @param element_renderer|null $renderer
      * @return string
      */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         return '';
     }

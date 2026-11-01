@@ -53,27 +53,17 @@ final class html_renderer implements element_renderer {
      * @param stdClass $user
      * @return void
      */
+    #[\Override]
     public function render_pdf(renderable_element_interface $element, pdf $pdf, bool $preview, stdClass $user): void {
         // No-op in HTML renderer.
     }
 
-    /**
-     * Render HTML.
-     *
-     * @param renderable_element_interface $element
-     * @return string
-     */
+    #[\Override]
     public function render_html(renderable_element_interface $element): string {
         return $element->render_html($this);
     }
 
-    /**
-     * Common behaviour for rendering specified content on the drag and drop page.
-     *
-     * @param stylable_element_interface $element The element. Must also implement layout_element_interface.
-     * @param string $content the content to render
-     * @return string the html
-     */
+    #[\Override]
     public function render_content(
         stylable_element_interface $element,
         string $content

@@ -41,35 +41,17 @@ use stdClass;
 final class element extends base_element implements
     form_element_interface,
     renderable_element_interface {
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         unset($mform);
     }
 
-    /**
-     * Render the element into a PDF context.
-     *
-     * @param pdf $pdf
-     * @param bool $preview
-     * @param stdClass $user
-     * @param element_renderer|null $renderer
-     * @return void
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         unset($pdf, $preview, $user, $renderer);
     }
 
-    /**
-     * Render the element in HTML for the designer.
-     *
-     * @param element_renderer|null $renderer
-     * @return string
-     */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         unset($renderer);
         return '';

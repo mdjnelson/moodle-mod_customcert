@@ -47,6 +47,7 @@ use stdClass;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'copy_to_template')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'save_pages')]
 final class template_service_test extends advanced_testcase {
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
 

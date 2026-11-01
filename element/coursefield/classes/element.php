@@ -52,12 +52,7 @@ class element extends base_element implements
     preparable_form_interface,
     renderable_element_interface
 {
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $coursefields = [
             'fullname' => get_string('fullnamecourse'),
@@ -81,12 +76,7 @@ class element extends base_element implements
         element_helper::render_common_form_elements($mform, $this->showposxy);
     }
 
-    /**
-     * Normalise course field element data.
-     *
-     * @param stdClass $formdata Form submission data
-     * @return array JSON-serialisable payload
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         return array_merge(
             ['coursefield' => (string)($formdata->coursefield ?? '')],
@@ -95,14 +85,7 @@ class element extends base_element implements
     }
 
 
-    /**
-     * Handles rendering the element on the pdf.
-     *
-     * @param pdf $pdf the pdf object
-     * @param bool $preview true if it is a preview, false otherwise
-     * @param stdClass $user the user we are rendering this for
-     * @param element_renderer|null $renderer the renderer service
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         $courseid = element_helper::get_courseid($this->id);
         $course = get_course($courseid);
@@ -115,11 +98,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Render the element in html for the drag and drop interface.
-     *
-     * @param element_renderer|null $renderer the renderer service
-     */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         global $COURSE;
 
@@ -131,12 +110,7 @@ class element extends base_element implements
         return element_helper::render_html_content($this, $value);
     }
 
-    /**
-     * Prepare the form by populating the coursefield field from stored data.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         $payload = $this->get_payload();
         if (isset($payload['coursefield'])) {

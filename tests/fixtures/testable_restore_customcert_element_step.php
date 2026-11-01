@@ -55,16 +55,12 @@ final class testable_restore_customcert_element_step extends restore_customcert_
      * @param int|null $parentid
      * @return void
      */
+    #[\Override]
     public function set_mapping($itemname, $oldid, $newid, $restorefiles = false, $filesctxid = null, $parentid = null) {
         $this->latestnewid[$itemname] = $newid;
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @param string $itemname
-     * @return mixed
-     */
+    #[\Override]
     public function get_new_parentid($itemname) {
         return $this->latestnewid[$itemname] ?? null;
     }
@@ -76,6 +72,7 @@ final class testable_restore_customcert_element_step extends restore_customcert_
      * @param int $value
      * @return int
      */
+    #[\Override]
     public function apply_date_offset($value) {
         return $value;
     }

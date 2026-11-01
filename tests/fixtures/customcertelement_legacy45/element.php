@@ -117,6 +117,7 @@ class element extends \mod_customcert\element {
      *
      * @param mixed $mform
      */
+    #[\Override]
     public function render_form_elements($mform) {
         $this->formcalled = true;
         // Do not call parent — element_helper form renderers need a real MoodleQuickForm.
@@ -128,6 +129,7 @@ class element extends \mod_customcert\element {
      *
      * @param mixed $mform
      */
+    #[\Override]
     public function definition_after_data($mform) {
         $this->definitioncalled = true;
         unset($mform);
@@ -140,6 +142,7 @@ class element extends \mod_customcert\element {
      * @param mixed $files
      * @return array
      */
+    #[\Override]
     public function validate_form_elements($data, $files) {
         $errors = [];
         if (isset($data['name']) && $data['name'] === 'bad') {
@@ -154,6 +157,7 @@ class element extends \mod_customcert\element {
      * @param mixed $data
      * @return string
      */
+    #[\Override]
     public function save_unique_data($data) {
         $value = isset($data->legacyvalue) ? (string) $data->legacyvalue : 'saved';
         $this->lastsaved = $value;
@@ -165,16 +169,13 @@ class element extends \mod_customcert\element {
      *
      * @param mixed $restore
      */
+    #[\Override]
     public function after_restore($restore) {
         $this->restorecalled = true;
         $this->lastrestore = $restore;
     }
 
-    /**
-     * Whether this element type can be added.
-     *
-     * @return bool
-     */
+    #[\Override]
     public static function can_add(): bool {
         return true;
     }

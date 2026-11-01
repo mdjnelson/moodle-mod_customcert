@@ -54,26 +54,12 @@ final class pdf_renderer implements element_renderer {
         $this->pdf = $pdf;
     }
 
-    /**
-     * Renders PDF.
-     *
-     * @param renderable_element_interface $element
-     * @param pdf $pdf
-     * @param bool $preview
-     * @param stdClass $user
-     * @return void
-     */
+    #[\Override]
     public function render_pdf(renderable_element_interface $element, pdf $pdf, bool $preview, stdClass $user): void {
         $element->render($pdf, $preview, $user, $this);
     }
 
-    /**
-     * Common behaviour for rendering specified content on the pdf.
-     *
-     * @param stylable_element_interface $element The element. Must also implement layout_element_interface.
-     * @param string $content the content to render
-     * @return void
-     */
+    #[\Override]
     public function render_content(
         stylable_element_interface $element,
         string $content
@@ -92,6 +78,7 @@ final class pdf_renderer implements element_renderer {
      * @param renderable_element_interface $element
      * @return string
      */
+    #[\Override]
     public function render_html(renderable_element_interface $element): string {
         return '';
     }

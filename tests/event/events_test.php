@@ -71,6 +71,7 @@ use stdClass;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'update_name')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\certificate_issue_service::class, 'issue_certificate')]
 final class events_test extends advanced_testcase {
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
         parent::setUp();

@@ -62,6 +62,7 @@ class legacy_copy_override_fixture extends element {
      * @param mixed $data legacy form/element data (here, the historical source record).
      * @return bool
      */
+    #[\Override]
     public function copy_element($data) {
         self::$calls++;
         self::$lastsource = $data;
@@ -87,11 +88,7 @@ class legacy_copy_override_fixture extends element {
         return '';
     }
 
-    /**
-     * Whether this element type can be added.
-     *
-     * @return bool
-     */
+    #[\Override]
     public static function can_add(): bool {
         return true;
     }

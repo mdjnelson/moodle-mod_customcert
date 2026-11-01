@@ -34,12 +34,7 @@ use stdClass;
  * A minimal element implementing persistable_element_interface for persistence_helper tests.
  */
 final class minimal_persistable_element implements persistable_element_interface {
-    /**
-     * Normalise incoming form data for persistence.
-     *
-     * @param stdClass $formdata Raw form data.
-     * @return array
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         return ['value' => (string)($formdata->text ?? '')];
     }

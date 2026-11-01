@@ -66,6 +66,7 @@ class element extends \mod_customcert\element {
      *
      * @param mixed $mform
      */
+    #[\Override]
     public function render_form_elements($mform) {
         // Do not call parent — element_helper form renderers need a real MoodleQuickForm.
         unset($mform);
@@ -77,17 +78,14 @@ class element extends \mod_customcert\element {
      * @param mixed $data
      * @return string
      */
+    #[\Override]
     public function save_unique_data($data) {
         $value = isset($data->legacyvalue) ? (string) $data->legacyvalue : 'saved';
         $this->lastsaved = $value;
         return $value;
     }
 
-    /**
-     * Whether this element type can be added.
-     *
-     * @return bool
-     */
+    #[\Override]
     public static function can_add(): bool {
         return true;
     }

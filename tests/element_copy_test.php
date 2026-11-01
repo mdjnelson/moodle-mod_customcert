@@ -52,9 +52,7 @@ use moodle_exception;
 final class element_copy_test extends advanced_testcase {
     use \mod_customcert\tests\legacy_compatibility_diagnostic_test_trait;
 
-    /**
-     * Set up the test.
-     */
+    #[\Override]
     public function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();

@@ -55,6 +55,7 @@ final class unknown_element extends element implements element_interface, form_e
      * @param MoodleQuickForm $mform
      * @return void
      */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
     }
 
@@ -64,6 +65,7 @@ final class unknown_element extends element implements element_interface, form_e
      * @param edit_element_form $editelementform
      * @return void
      */
+    #[\Override]
     public function set_edit_element_form(edit_element_form $editelementform): void {
     }
 
@@ -73,6 +75,7 @@ final class unknown_element extends element implements element_interface, form_e
      * @return edit_element_form
      * @throws \coding_exception always
      */
+    #[\Override]
     public function get_edit_element_form(): edit_element_form {
         throw new \coding_exception('unknown_element does not support edit forms.');
     }
@@ -86,6 +89,7 @@ final class unknown_element extends element implements element_interface, form_e
      * @param element_renderer|null $renderer
      * @return void
      */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         // Do not render anything to PDF to avoid altering certificate output.
     }
@@ -97,6 +101,7 @@ final class unknown_element extends element implements element_interface, form_e
      * @return string
      * @throws \coding_exception
      */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         $label = get_string('unknownelementtype', 'mod_customcert');
         $message = $label . ': ' . s($this->unknowntype);

@@ -47,24 +47,12 @@ class element extends base_element implements
     persistable_element_interface,
     renderable_element_interface
 {
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         element_helper::render_common_form_elements($mform, $this->showposxy);
     }
 
-    /**
-     * Handles rendering the element on the pdf.
-     *
-     * @param pdf $pdf the pdf object
-     * @param bool $preview true if it is a preview, false otherwise
-     * @param stdClass $user the user we are rendering this for
-     * @param element_renderer|null $renderer the renderer service
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         if ($renderer) {
             $renderer->render_content($this, fullname($user));
@@ -73,12 +61,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Render the element in html for the drag and drop interface.
-     *
-     * @param element_renderer|null $renderer the renderer service
-     * @return string the html
-     */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         global $USER;
 
@@ -90,11 +73,12 @@ class element extends base_element implements
     }
 
     /**
-     * No unique data is persisted for studentname.
+     * Persists only the common style fields; this element has no custom payload.
      *
      * @param stdClass $formdata
      * @return array
      */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         return stylable_payload::from_form($formdata)->to_array();
     }

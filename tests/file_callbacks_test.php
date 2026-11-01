@@ -39,9 +39,7 @@ use moodle_exception;
  */
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\callback\file_callbacks::class, 'pluginfile')]
 final class file_callbacks_test extends advanced_testcase {
-    /**
-     * Test set up.
-     */
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
 

@@ -63,12 +63,7 @@ class element extends base_element implements
     /** @var string Course grade identifier. */
     public const string GRADE_COURSE = '0';
 
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         global $COURSE;
 
@@ -91,12 +86,7 @@ class element extends base_element implements
         element_helper::render_common_form_elements($mform, $this->showposxy);
     }
 
-    /**
-     * Normalise grade element data.
-     *
-     * @param stdClass $formdata Form submission data
-     * @return array JSON-serialisable payload
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         return array_merge(
             [
@@ -109,14 +99,7 @@ class element extends base_element implements
 
 
 
-    /**
-     * Handles rendering the element on the pdf.
-     *
-     * @param pdf $pdf the pdf object
-     * @param bool $preview true if it is a preview, false otherwise
-     * @param stdClass $user the user we are rengdering this for
-     * @param element_renderer|null $renderer the renderer service
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         if (empty($this->get_data())) {
             return;
@@ -168,12 +151,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Render the element in html for the drag and drop interface.
-     *
-     * @param element_renderer|null $renderer the renderer service
-     * @return string the html
-     */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         global $COURSE;
 
@@ -195,12 +173,7 @@ class element extends base_element implements
         return element_helper::render_html_content($this, $grade);
     }
 
-    /**
-     * Prepare the form by populating the gradeitem and gradeformat fields from stored data.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         $payload = $this->get_payload();
         if (isset($payload['gradeitem'])) {
@@ -212,10 +185,14 @@ class element extends base_element implements
     }
 
     /**
-     * Remap the course module or grade item this element points to, as ids change on restore.
+     * Remaps the stored grade item to the restored course module or grade item.
+     *
+     * A 'gradeitem:<id>' value is mapped as a grade item and any other value as a course module id.
+     * Values with no mapping, such as the course grade, are left unchanged.
      *
      * @param restore_customcert_activity_task $restore
      */
+    #[\Override]
     public function after_restore_from_backup(restore_customcert_activity_task $restore): void {
         global $DB;
 

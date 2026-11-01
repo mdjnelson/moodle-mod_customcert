@@ -43,29 +43,26 @@ use customcertelement_bgimage\bgimage_payload;
  */
 class element extends \customcertelement_image\element {
     /**
-     * Background image covers the whole page; width/height fields are ignored and
-     * always treated as auto-fit. Override getters to prevent stale values.
+     * The background image covers the whole page, so any stored width is ignored and auto-fit (0) is used.
+     *
+     * @return int|null Always 0.
      */
+    #[\Override]
     public function get_width(): ?int {
         return 0;
     }
     /**
-     * Background image covers the whole page; width/height fields are ignored and
-     * always treated as auto-fit. Override getters to prevent stale values.
+     * The background image covers the whole page, so any stored height is ignored and auto-fit (0) is used.
      *
-     * @return int|null
+     * @return int|null Always 0.
      */
+    #[\Override]
     public function get_height(): ?int {
         return 0;
     }
 
 
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $mform->addElement('select', 'fileid', get_string('image', 'customcertelement_image'), self::get_images());
         $mform->addElement(
@@ -78,11 +75,12 @@ class element extends \customcertelement_image\element {
     }
 
     /**
-     * Prepare form defaults and draft areas for the background image element.
+     * Preselects the stored image and prepares the draft area so previously uploaded files
+     * show up in the uploader.
      *
      * @param MoodleQuickForm $mform
-     * @return void
      */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         global $COURSE, $SITE;
 
@@ -117,12 +115,7 @@ class element extends \customcertelement_image\element {
         $mform->getElement('customcertimage')->setValue($draftitemid);
     }
 
-    /**
-     * Normalise background image element data.
-     *
-     * @param stdClass $formdata Form submission data
-     * @return array JSON-serialisable payload
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         $arrtostore = [];
 
@@ -151,14 +144,7 @@ class element extends \customcertelement_image\element {
         return bgimage_payload::from_array($arrtostore)->to_array();
     }
 
-    /**
-     * Handles rendering the element on the pdf.
-     *
-     * @param pdf $pdf the pdf object
-     * @param bool $preview true if it is a preview, false otherwise
-     * @param stdClass $user the user we are rendering this for
-     * @param element_renderer|null $renderer the renderer service
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         if (empty($this->get_data())) {
             return;
@@ -183,12 +169,7 @@ class element extends \customcertelement_image\element {
         }
     }
 
-    /**
-     * Render the element in html for the drag and drop interface.
-     *
-     * @param element_renderer|null $renderer the renderer service
-     * @return string the html
-     */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         global $DB;
 
@@ -221,11 +202,7 @@ class element extends \customcertelement_image\element {
         return '';
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return bool
-     */
+    #[\Override]
     public function has_save_and_continue(): bool {
         return true;
     }

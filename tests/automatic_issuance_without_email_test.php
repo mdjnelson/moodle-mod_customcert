@@ -36,9 +36,7 @@ use stdClass;
 #[\PHPUnit\Framework\Attributes\CoversMethod(certificate_repository::class, 'list_for_issuance_run')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(certificate_issuer_service::class, 'process_email_issuance_run')]
 final class automatic_issuance_without_email_test extends advanced_testcase {
-    /**
-     * Test set up.
-     */
+    #[\Override]
     public function setUp(): void {
         parent::setUp();
 

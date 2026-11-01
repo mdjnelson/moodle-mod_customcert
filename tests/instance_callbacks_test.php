@@ -38,9 +38,7 @@ use mod_customcert\service\template_repository;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\callback\instance_callbacks::class, 'update_instance')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\callback\instance_callbacks::class, 'delete_instance')]
 final class instance_callbacks_test extends advanced_testcase {
-    /**
-     * Test set up.
-     */
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
 
