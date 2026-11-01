@@ -40,17 +40,12 @@ class customcertelement extends base {
      *
      * @return bool
      */
+    #[\Override]
     public function is_uninstall_allowed(): bool {
         return false;
     }
 
-    /**
-     * Loads plugin settings to the settings tree.
-     *
-     * @param \part_of_admin_tree $adminroot
-     * @param string $parentnodename
-     * @param bool $hassiteconfig whether the current user has moodle/site:config capability
-     */
+    #[\Override]
     public function load_settings(\part_of_admin_tree $adminroot, $parentnodename, $hassiteconfig): void {
         global $CFG, $USER, $DB, $OUTPUT, $PAGE;
         $ADMIN = $adminroot;
@@ -71,11 +66,7 @@ class customcertelement extends base {
         $ADMIN->add($parentnodename, $settings);
     }
 
-    /**
-     * Get the settings section name.
-     *
-     * @return null|string the settings section name.
-     */
+    #[\Override]
     public function get_settings_section_name(): ?string {
         if (file_exists($this->full_path('settings.php'))) {
             return 'customcertelement_' . $this->name;

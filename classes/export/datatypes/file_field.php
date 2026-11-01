@@ -59,11 +59,14 @@ class file_field implements field_interface, file_field_interface {
     }
 
     /**
-     * Returns the file reference name
+     * Resolves an exported file reference to the file that was stored by the appendix import.
      *
-     * @param array $data Associative array containing a 'file_ref' key
-     * @return array The validated input value. (Local file reference)
+     * @param array $data Associative array with a 'file_ref' key holding the file's content hash.
+     * @return array File reference data (contextid, filearea, itemid, filepath, filename),
+     *               or an empty array if the referenced file was not imported.
+     * @throws format_exception If no file reference is provided.
      */
+    #[\Override]
     public function import(array $data): mixed {
         if (!$fileref = ($data['file_ref'] ?? null)) {
             throw new format_exception("File reference not set");
@@ -72,13 +75,12 @@ class file_field implements field_interface, file_field_interface {
     }
 
     /**
-     * Exports the file field as a structured array containing its reference ID.
+     * Exports the file referenced by the stored file data as a reference to its content hash.
      *
-     * Uses internal file data to resolve and serialize a file identifier.
-     *
-     * @param mixed $value Field value containing file location data.
-     * @return array Array containing the 'file_ref' identifier.
+     * @param mixed $value Stored file location data, see {@see get_file()}.
+     * @return array ['file_ref' => content hash], or an empty array if the file cannot be found.
      */
+    #[\Override]
     public function export(mixed $value): array {
         if (!$file = $this->get_file($value)) {
             return [];
@@ -90,10 +92,11 @@ class file_field implements field_interface, file_field_interface {
     }
 
     /**
-     * Fallback value for file reference.
+     * Returns an empty file reference, meaning no file.
      *
-     * @return array No fallback needed.
+     * @return array An empty array.
      */
+    #[\Override]
     public function get_fallback(): mixed {
         return [];
     }
@@ -104,6 +107,7 @@ class file_field implements field_interface, file_field_interface {
      * @param array $data JSON-encoded data with file metadata.
      * @return stored_file|false The resolved image file or false if not found.
      */
+    #[\Override]
     public function get_file(array $data): stored_file|false {
         if (
             empty($data["contextid"]) || empty($data["filearea"]) ||

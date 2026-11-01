@@ -72,12 +72,7 @@ final class image_payload implements element_payload_interface {
     ) {
     }
 
-    /**
-     * Construct an image_payload from a decoded data array.
-     *
-     * @param array $data Associative array, typically from json_decode($raw, true).
-     * @return static
-     */
+    #[\Override]
     public static function from_array(array $data): static {
         $hasfile = isset(
             $data['contextid'],
@@ -105,6 +100,7 @@ final class image_payload implements element_payload_interface {
      *
      * @return array
      */
+    #[\Override]
     public function to_array(): array {
         $data = [
             'width' => $this->width,
@@ -131,6 +127,7 @@ final class image_payload implements element_payload_interface {
      * @return void
      * @throws \coding_exception If only some file metadata fields are present.
      */
+    #[\Override]
     public function validate(): void {
         $fields = [$this->contextid, $this->filearea, $this->itemid, $this->filepath, $this->filename];
         $set = array_filter($fields, fn($v) => $v !== null);

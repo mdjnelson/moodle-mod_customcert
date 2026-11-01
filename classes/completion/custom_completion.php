@@ -39,12 +39,7 @@ use core_completion\activity_custom_completion;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class custom_completion extends activity_custom_completion {
-    /**
-     * Fetches the completion state for a given completion rule.
-     *
-     * @param string $rule The completion rule.
-     * @return int The completion state (COMPLETION_COMPLETE or COMPLETION_INCOMPLETE).
-     */
+    #[\Override]
     public function get_state(string $rule): int {
         global $DB;
 
@@ -74,31 +69,19 @@ class custom_completion extends activity_custom_completion {
         return COMPLETION_INCOMPLETE;
     }
 
-    /**
-     * Fetch the list of custom completion rules that this module defines.
-     *
-     * @return array
-     */
+    #[\Override]
     public static function get_defined_custom_rules(): array {
         return ['completionemailed'];
     }
 
-    /**
-     * Returns an associative array of the descriptions of the custom completion rules.
-     *
-     * @return array
-     */
+    #[\Override]
     public function get_custom_rule_descriptions(): array {
         return [
             'completionemailed' => get_string('completionemailed', 'customcert'),
         ];
     }
 
-    /**
-     * Returns an array of all completion rules, in the order they should be displayed to users.
-     *
-     * @return array
-     */
+    #[\Override]
     public function get_sort_order(): array {
         return [
             'completionview',

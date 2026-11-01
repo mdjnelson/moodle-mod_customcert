@@ -50,20 +50,20 @@ final class unknown_element extends element implements renderable_element_interf
     }
 
     /**
-     * No-op form builder — unknown elements have no editable fields.
+     * No-op: unknown elements have no editable fields.
      *
      * @param MoodleQuickForm $mform
-     * @return void
      */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
     }
 
     /**
-     * No-op — unknown elements do not use an edit form.
+     * No-op: unknown elements do not use an edit form, see {@see get_edit_element_form()}.
      *
      * @param edit_element_form $editelementform
-     * @return void
      */
+    #[\Override]
     public function set_edit_element_form(edit_element_form $editelementform): void {
     }
 
@@ -73,28 +73,28 @@ final class unknown_element extends element implements renderable_element_interf
      * @return edit_element_form
      * @throws \coding_exception always
      */
+    #[\Override]
     public function get_edit_element_form(): edit_element_form {
         throw new \coding_exception('unknown_element does not support edit forms.');
     }
 
     /**
-     * Renders the element to PDF.
+     * Renders nothing to the PDF, so a missing element type does not alter the certificate output.
      *
      * @param pdf $pdf
      * @param bool $preview
      * @param stdClass $user
-     * @return void
      */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
-        // Do not render anything to PDF to avoid altering certificate output.
     }
 
     /**
-     * Renders the element to HTML.
+     * Renders a visible warning naming the missing element type, at the element's stored position.
      *
      * @return string
-     * @throws \coding_exception
      */
+    #[\Override]
     public function render_html(): string {
         $label = get_string('unknownelementtype', 'mod_customcert');
         $message = $label . ': ' . s($this->unknowntype);

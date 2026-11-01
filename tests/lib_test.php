@@ -60,17 +60,13 @@ require_once(__DIR__ . '/fixtures/fake_language_packs.php');
 final class lib_test extends advanced_testcase {
     use fake_language_packs;
 
-    /**
-     * Test set up.
-     */
+    #[\Override]
     protected function setUp(): void {
         $this->resetAfterTest();
         parent::setUp();
     }
 
-    /**
-     * Test tear down.
-     */
+    #[\Override]
     protected function tearDown(): void {
         $this->remove_fake_language_packs();
         parent::tearDown();

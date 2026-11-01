@@ -39,88 +39,42 @@ class stub_sql_internal_reader implements sql_internal_table_reader {
         $this->tablename = $tablename;
     }
 
-    /**
-     * Get the log table name used by this stub reader.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_internal_log_table_name(): string {
         return $this->tablename;
     }
 
-    /**
-     * Short name for the stub reader.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_name() {
         return 'stub';
     }
 
-    /**
-     * Human-readable description for the stub reader.
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_description() {
         return 'stub';
     }
 
-    /**
-     * Indicates logging is active for the stub reader.
-     *
-     * @return bool
-     */
+    #[\Override]
     public function is_logging() {
         return true;
     }
 
-    /**
-     * Return an empty event list for the stub.
-     *
-     * @param string $selectwhere
-     * @param array $params
-     * @param string $sort
-     * @param int $limitfrom
-     * @param int $limitnum
-     * @return array
-     */
+    #[\Override]
     public function get_events_select($selectwhere, array $params, $sort, $limitfrom, $limitnum) {
         return [];
     }
 
-    /**
-     * Return zero event count for the stub.
-     *
-     * @param string $selectwhere
-     * @param array $params
-     * @return int
-     */
+    #[\Override]
     public function get_events_select_count($selectwhere, array $params) {
         return 0;
     }
 
-    /**
-     * Return false for existence checks.
-     *
-     * @param string $selectwhere
-     * @param array $params
-     * @return bool
-     */
+    #[\Override]
     public function get_events_select_exists(string $selectwhere, array $params): bool {
         return false;
     }
 
-    /**
-     * Return an empty iterator for the stub.
-     *
-     * @param string $selectwhere
-     * @param array $params
-     * @param string $sort
-     * @param int $limitfrom
-     * @param int $limitnum
-     * @return \Traversable
-     */
+    #[\Override]
     public function get_events_select_iterator($selectwhere, array $params, $sort, $limitfrom, $limitnum) {
         return new EmptyIterator();
     }
@@ -131,6 +85,7 @@ class stub_sql_internal_reader implements sql_internal_table_reader {
      * @param \stdClass $data
      * @return null
      */
+    #[\Override]
     public function get_log_event($data) {
         return null;
     }

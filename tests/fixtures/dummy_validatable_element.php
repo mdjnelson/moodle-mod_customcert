@@ -43,12 +43,7 @@ final class dummy_validatable_element extends element implements
     element_interface,
     renderable_element_interface,
     validatable_element_interface {
-    /**
-     * Add element-specific fields to the edit form (no-op in fixture).
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
     }
 
@@ -79,11 +74,13 @@ final class dummy_validatable_element extends element implements
     }
 
     /**
-     * Validate submitted form data for this element.
+     * Returns the configured errors, or throws when the test has configured it to do so.
      *
-     * @param array $data
-     * @return array<string,string>
+     * @param array $data Submitted form data.
+     * @return array<string,string> Errors keyed by form field name.
+     * @throws RuntimeException If configured with set_throw_on_validate().
      */
+    #[\Override]
     public function validate(array $data): array {
         if ($this->throwonvalidate) {
             throw new RuntimeException('Boom');
@@ -91,22 +88,12 @@ final class dummy_validatable_element extends element implements
         return $this->customerrors;
     }
 
-    /**
-     * Render into TCPDF (not used in these tests).
-     *
-     * @param pdf $pdf The TCPDF instance.
-     * @param bool $preview Whether this is a preview render.
-     * @param stdClass $user The user being rendered for.
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
         // No-op for tests.
     }
 
-    /**
-     * Render HTML representation (not used in these tests).
-     *
-     * @return string HTML output.
-     */
+    #[\Override]
     public function render_html(): string {
         return '';
     }

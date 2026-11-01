@@ -42,43 +42,22 @@ final class element extends base_element implements
     form_element_interface,
     persistable_element_interface,
     renderable_element_interface {
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         unset($mform);
     }
 
-    /**
-     * Normalise submitted form data into the structured payload this plugin persists.
-     *
-     * @param stdClass $formdata
-     * @return array
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         return ['value' => (string) ($formdata->value ?? '')];
     }
 
-    /**
-     * Render the element into a PDF context.
-     *
-     * @param pdf $pdf
-     * @param bool $preview
-     * @param stdClass $user
-     * @return void
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
         unset($pdf, $preview, $user);
     }
 
-    /**
-     * Render the element in HTML for the designer.
-     *
-     * @return string
-     */
+    #[\Override]
     public function render_html(): string {
         return (string) $this->get_value();
     }

@@ -33,31 +33,15 @@ use stdClass;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class fake_element_fixture extends element implements renderable_element_interface {
-    /**
-     * Add element-specific fields to the edit form (no-op in fixture).
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
     }
 
-    /**
-     * Render the element to PDF (no-op in fixture).
-     *
-     * @param pdf $pdf The PDF instance
-     * @param bool $preview Preview mode flag
-     * @param stdClass $user The user record
-     * @return void
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
     }
 
-    /**
-     * Render the element to HTML (empty in fixture).
-     *
-     * @return string HTML
-     */
+    #[\Override]
     public function render_html(): string {
         return '';
     }

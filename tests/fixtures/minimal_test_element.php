@@ -38,23 +38,11 @@ use stdClass;
  * render() and render_html() are no-ops; all logic under test lives in the base class.
  */
 final class minimal_test_element extends element implements renderable_element_interface {
-    /**
-     * Add element-specific fields to the edit form (no-op in fixture).
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
     }
 
-    /**
-     * Render into TCPDF (no-op).
-     *
-     * @param \pdf $pdf The PDF object to render.
-     * @param bool $preview Indicates whether the render is for preview purposes.
-     * @param stdClass $user The user object that contains user-specific data for rendering.
-     * @return void
-     */
+    #[\Override]
     public function render(
         \pdf $pdf,
         bool $preview,
@@ -63,11 +51,7 @@ final class minimal_test_element extends element implements renderable_element_i
         // No-op.
     }
 
-    /**
-     * Render HTML (no-op).
-     *
-     * @return string
-     */
+    #[\Override]
     public function render_html(): string {
         return '';
     }

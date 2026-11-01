@@ -51,10 +51,11 @@ final class testable_generate_site_certificates_download_task extends generate_s
     }
 
     /**
-     * Create the certificate download service.
+     * Returns the download service supplied by the test instead of building the real one.
      *
      * @return certificate_download_service
      */
+    #[\Override]
     protected function create_download_service(): certificate_download_service {
         return $this->downloadservice;
     }

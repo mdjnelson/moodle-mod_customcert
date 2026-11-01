@@ -37,11 +37,7 @@ use mod_customcert\element\provider\plugin_provider;
  * cache does not collide with other discovery tests.
  */
 final class legacy_and_native_plugin_provider implements plugin_provider {
-    /**
-     * Returns a fixed list of plugins for testing.
-     *
-     * @return array<string,string>
-     */
+    #[\Override]
     public function get_plugins(): array {
         return [
             'legacy45' => '/virtual/path',

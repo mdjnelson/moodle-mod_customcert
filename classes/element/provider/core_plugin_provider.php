@@ -26,9 +26,7 @@ namespace mod_customcert\element\provider;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class core_plugin_provider implements plugin_provider {
-    /**
-     * {@inheritdoc}
-     */
+    #[\Override]
     public function get_plugins(): array {
         return \core_component::get_plugin_list('customcertelement');
     }

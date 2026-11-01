@@ -37,11 +37,7 @@ use mod_customcert\export\datatypes\int_field;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class exporter extends subplugin_text_exportable {
-    /**
-     * Defines the custom data fields
-     *
-     * @return field_interface[] plugin-specific custom data fields
-     */
+    #[\Override]
     protected function get_fields(): array {
         return parent::get_fields() + [
             'dateitem' => new enum_field($this->get_dateitems()),
@@ -58,6 +54,7 @@ class exporter extends subplugin_text_exportable {
      * @param string $customdata Subplugin custom data.
      * @return array Exported data in array format.
      */
+    #[\Override]
     public function export(string $customdata): array {
         $data = parent::export($customdata);
         if (($data['dateitem']['value'] ?? null) !== element::EXPIRY_CUSTOM) {
@@ -77,6 +74,7 @@ class exporter extends subplugin_text_exportable {
      * @return string|null Converted string.
      * @throws format_error If a custom interval is missing or invalid.
      */
+    #[\Override]
     public function convert_for_import(array $data): ?string {
         $custom = (string)($data['dateitem']['value'] ?? '') === element::EXPIRY_CUSTOM;
 

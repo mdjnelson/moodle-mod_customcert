@@ -63,11 +63,12 @@ class copy_observing_element_fixture extends element implements
     }
 
     /**
-     * Perform additional work when this element is copied from a source record.
+     * Records the call and source record, and returns the configured result instead of copying anything.
      *
      * @param stdClass $source The original element DB record being copied from.
-     * @return bool True on success, false if the copy should be aborted.
+     * @return bool The value of {@see self::$result}.
      */
+    #[\Override]
     public function copy_from(stdClass $source): bool {
         self::$calls++;
         self::$lastsource = $source;
@@ -75,31 +76,15 @@ class copy_observing_element_fixture extends element implements
         return self::$result;
     }
 
-    /**
-     * Add element-specific fields to the edit form (no-op in fixture).
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
     }
 
-    /**
-     * Render the element to PDF (no-op in fixture).
-     *
-     * @param pdf $pdf The PDF instance
-     * @param bool $preview Preview mode flag
-     * @param stdClass $user The user record
-     * @return void
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
     }
 
-    /**
-     * Render the element to HTML (empty in fixture).
-     *
-     * @return string HTML
-     */
+    #[\Override]
     public function render_html(): string {
         return '';
     }

@@ -47,22 +47,24 @@ class element extends \mod_customcert\element implements renderable_element_inte
     }
 
     /**
-     * Render the element into a PDF context. Unreachable: the constructor always throws.
+     * Unreachable: the constructor always throws.
      *
      * @param pdf $pdf
      * @param bool $preview
      * @param stdClass $user
      * @return void
      */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
         unset($pdf, $preview, $user);
     }
 
     /**
-     * Render the element in HTML. Unreachable: the constructor always throws.
+     * Unreachable: the constructor always throws.
      *
      * @return string
      */
+    #[\Override]
     public function render_html(): string {
         return '';
     }

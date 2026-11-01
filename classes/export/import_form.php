@@ -41,9 +41,7 @@ use moodleform;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class import_form extends moodleform {
-    /**
-     * Build the template ZIP upload form.
-     */
+    #[\Override]
     protected function definition(): void {
         $mform = $this->_form;
 

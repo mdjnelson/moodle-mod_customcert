@@ -32,11 +32,7 @@ use mod_customcert\export\datatypes\string_field;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class subplugin_text_exportable extends subplugin_exportable {
-    /**
-     * Standard fields for subplugins with texts.
-     *
-     * @return array The exportable field definitions
-     */
+    #[\Override]
     protected function get_fields(): array {
         return [
             'font' => new enum_field(array_keys(element_helper::get_fonts())),
