@@ -202,12 +202,17 @@ final class certificate_issuer_service {
             // certificates automatically" setting is enabled (#672, #904).
             $autoissue = !empty($customcert->emailstudents) || !empty($customcert->issueautomatically);
 
+            // Issue-only certificates have no email recipients: leave their email state untouched (so it
+            // is still retryable if email is enabled later) and skip PDF generation and email tasks.
+            $hasrecipients = !empty($customcert->emailstudents) || !empty($customcert->emailteachers)
+                || strlen((string)($customcert->emailothers ?? '')) >= 3;
+
             foreach ($candidates as $filtereduser) {
                 $issue = $autoissue
                     ? $this->issue_if_needed((int)$customcert->id, (int)$filtereduser->id)
                     : $this->find_existing_issue((int)$customcert->id, (int)$filtereduser->id);
 
-                if (!empty($issue) && $this->needs_email_processing($issue, $customcert)) {
+                if (!empty($issue) && $hasrecipients && $this->needs_email_processing($issue, $customcert)) {
                     $this->queue_or_send_email((int)$customcert->id, (int)$issue->id);
                 }
             }
