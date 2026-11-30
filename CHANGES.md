@@ -17,6 +17,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 ### Fixed
 
 - Fixed a database error when sorting the recipients list by the expiry date column (#1168).
+- Respect the activity group mode when emailing certificates to teachers (#248).
 
 ## [5.2.14] - 2026-11-14
 
