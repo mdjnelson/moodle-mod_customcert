@@ -34,17 +34,6 @@ class download_access {
     /**
      * Returns whether the current user may download the certificate of the given recipient.
      *
-     * The decision is made from stored group membership only, never from the group selected in the
-     * session or supplied in the request, and denies by default.
-     *
-     * Users without moodle/site:accessallgroups may only download for recipients who share a group
-     * with them, within the activity's grouping. This applies to both separate and visible groups, as
-     * the report only lists members of a group the viewer belongs to in either mode. Recipients and
-     * requesters who belong to no such group are denied.
-     *
-     * The report's exclusion of managers and administrators is a listing convenience rather than a
-     * visibility boundary, so it is intentionally not applied here.
-     *
      * @param stdClass $cm The course module.
      * @param int $userid The user whose certificate is requested.
      * @return bool
@@ -52,7 +41,31 @@ class download_access {
     public static function can_download_for_user(stdClass $cm, int $userid): bool {
         global $USER;
 
-        if ($userid == $USER->id) {
+        return self::can_view_user_certificate($cm, (int)$USER->id, $userid);
+    }
+
+    /**
+     * Returns whether the viewer may access the certificate of the given recipient.
+     *
+     * The decision is made from stored group membership only, never from the group selected in the
+     * session or supplied in the request, and denies by default. It does not depend on the current
+     * user, so it can be used while acting as someone else, such as in the email service.
+     *
+     * Viewers without moodle/site:accessallgroups may only access recipients who share a group
+     * with them, within the activity's grouping. This applies to both separate and visible groups, as
+     * the report only lists members of a group the viewer belongs to in either mode. Recipients and
+     * viewers who belong to no such group are denied.
+     *
+     * The report's exclusion of managers and administrators is a listing convenience rather than a
+     * visibility boundary, so it is intentionally not applied here.
+     *
+     * @param stdClass $cm The course module.
+     * @param int $viewerid The user who would access the certificate.
+     * @param int $userid The user whose certificate is requested.
+     * @return bool
+     */
+    public static function can_view_user_certificate(stdClass $cm, int $viewerid, int $userid): bool {
+        if ($userid == $viewerid) {
             return true;
         }
 
@@ -60,18 +73,18 @@ class download_access {
             return true;
         }
 
-        if (has_capability('moodle/site:accessallgroups', context_module::instance($cm->id))) {
+        if (has_capability('moodle/site:accessallgroups', context_module::instance($cm->id), $viewerid)) {
             return true;
         }
 
-        $requestergroups = groups_get_all_groups($cm->course, $USER->id, $cm->groupingid, 'g.id');
-        if (empty($requestergroups)) {
+        $viewergroups = groups_get_all_groups($cm->course, $viewerid, $cm->groupingid, 'g.id');
+        if (empty($viewergroups)) {
             return false;
         }
 
         $recipientgroups = groups_get_all_groups($cm->course, $userid, $cm->groupingid, 'g.id');
 
-        return !empty(array_intersect_key($requestergroups, $recipientgroups));
+        return !empty(array_intersect_key($viewergroups, $recipientgroups));
     }
 
     /**
