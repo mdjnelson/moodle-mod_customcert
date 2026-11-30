@@ -477,5 +477,15 @@ function xmldb_customcert_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026042010, 'customcert');
     }
 
+    if ($oldversion < 2026042020) {
+        $table = new xmldb_table('customcert');
+        $field = new xmldb_field('notifystudents', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'emailstudents');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        upgrade_mod_savepoint(true, 2026042020, 'customcert');
+    }
+
     return true;
 }

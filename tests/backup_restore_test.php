@@ -196,4 +196,69 @@ final class backup_restore_test extends restore_date_testcase {
         $this->assertCount(0, $emails);
         $this->assertNull($DB->get_field('customcert_issues', 'studentemailed', ['id' => $newissue->id]));
     }
+
+    /**
+     * notifystudents survives a backup and restore, and a backup predating the setting (no
+     * <notifystudents> element) restores with the disabled default.
+     *
+     * @covers \backup_customcert_activity_structure_step
+     * @covers \restore_customcert_activity_structure_step::process_customcert
+     */
+    public function test_backup_restore_preserves_notifystudents_and_legacy_default(): void {
+        global $DB, $USER, $CFG;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $this->getDataGenerator()->create_module('customcert', ['course' => $course->id, 'notifystudents' => 1]);
+
+        $backupid = 'custe-notifystudents-' . $course->id;
+        $bc = new \backup_controller(
+            backup::TYPE_1COURSE,
+            $course->id,
+            backup::FORMAT_MOODLE,
+            backup::INTERACTIVE_NO,
+            backup::MODE_GENERAL,
+            $USER->id
+        );
+        $bc->execute_plan();
+        $file = $bc->get_results()['backup_destination'];
+        $backuppath = $CFG->tempdir . '/backup/' . $backupid;
+        $packer = get_file_packer('application/vnd.moodle.backup');
+        $file->extract_to_pathname($packer, $backuppath);
+        $bc->destroy();
+
+        $categoryid = (int)$DB->get_field_sql('SELECT MIN(id) FROM {course_categories}');
+        $restore = function (string $shortname) use ($backupid, $categoryid, $USER): \stdClass {
+            global $DB;
+            $newcourseid = restore_dbops::create_new_course($shortname, $shortname, $categoryid);
+            $rc = new restore_controller(
+                $backupid,
+                $newcourseid,
+                backup::INTERACTIVE_NO,
+                backup::MODE_GENERAL,
+                $USER->id,
+                backup::TARGET_NEW_COURSE
+            );
+            $rc->execute_precheck();
+            $rc->execute_plan();
+            $rc->destroy();
+            return $DB->get_record('customcert', ['course' => $newcourseid], '*', MUST_EXIST);
+        };
+
+        $this->assertEquals(1, (int)$restore('nsrestore1')->notifystudents);
+
+        // Restoring removes the extracted backup, so extract it again and strip the element to
+        // simulate a backup taken before the setting existed.
+        $file->extract_to_pathname($packer, $backuppath);
+        $activityxmls = glob($backuppath . '/activities/customcert_*/customcert.xml');
+        $this->assertCount(1, $activityxmls);
+        $xml = file_get_contents($activityxmls[0]);
+        $stripped = preg_replace('#<notifystudents>.*?</notifystudents>#s', '', $xml, 1, $count);
+        $this->assertEquals(1, $count);
+        file_put_contents($activityxmls[0], $stripped);
+
+        $this->assertEquals(0, (int)$restore('nsrestore2')->notifystudents);
+    }
 }
