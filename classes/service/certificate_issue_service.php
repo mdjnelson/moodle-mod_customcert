@@ -19,9 +19,13 @@ declare(strict_types=1);
 namespace mod_customcert\service;
 
 use context_module;
+use core\message\message;
+use core_user;
 use mod_customcert\event\issue_created;
 use moodle_exception;
+use moodle_url;
 use stdClass;
+use Throwable;
 
 /**
  * Issues certificates and generates issue codes.
@@ -91,7 +95,86 @@ final class certificate_issue_service {
         ]);
         $event->trigger();
 
+        $this->notify_student($issueid, $certificateid, $userid, $cm);
+
         return $issueid;
+    }
+
+    /**
+     * Send the "certificate issued" notification for a newly created issue, if enabled.
+     *
+     * Independent of the email workflow, and never allowed to prevent issuance. Only called from
+     * issue creation, so views, downloads and email retries never re-notify.
+     *
+     * @param int $issueid The newly created issue
+     * @param int $certificateid
+     * @param int $userid
+     * @param stdClass $cm
+     * @return void
+     */
+    private function notify_student(int $issueid, int $certificateid, int $userid, stdClass $cm): void {
+        global $CFG;
+
+        $previousforcelang = null;
+
+        try {
+            $customcert = $this->db->get_record('customcert', ['id' => $certificateid], '*', MUST_EXIST);
+            if (empty($customcert->notifystudents)) {
+                return;
+            }
+
+            // Best-effort guard against duplicate notifications when issues for the same user are created
+            // concurrently: skip if an earlier issue exists. Ids are not guaranteed to become visible in
+            // order, so a rare duplicate is possible. Wider issuance concurrency is out of scope.
+            $select = 'customcertid = :customcertid AND userid = :userid AND id < :issueid';
+            $params = ['customcertid' => $certificateid, 'userid' => $userid, 'issueid' => $issueid];
+            if ($this->db->record_exists_select('customcert_issues', $select, $params)) {
+                return;
+            }
+
+            $user = core_user::get_user($userid, '*', MUST_EXIST);
+            if ($user->deleted || $user->suspended) {
+                return;
+            }
+            $course = get_course((int)$customcert->course);
+
+            require_once($CFG->dirroot . '/mod/customcert/lib.php');
+            $recipientlang = mod_customcert_get_language_to_use($customcert, $user, $course->lang ?? null);
+            // Returns the previous forced language ('' when none), which is restored below.
+            $previousforcelang = force_current_language($recipientlang);
+
+            $url = new moodle_url('/mod/customcert/view.php', ['id' => $cm->id]);
+            $a = (object)[
+                'certificatename' => format_string($customcert->name, true, ['context' => context_module::instance($cm->id)]),
+                'coursefullname' => format_string($course->fullname, true, ['context' => \context_course::instance($course->id)]),
+                'url' => $url->out(false),
+            ];
+
+            $message = new message();
+            $message->component = 'mod_customcert';
+            $message->name = 'certificateissued';
+            $message->userfrom = core_user::get_noreply_user();
+            $message->userto = $user;
+            $message->subject = get_string('certificateissuedsubject', 'customcert', $a);
+            $message->fullmessage = get_string('certificateissuedbody', 'customcert', $a);
+            $message->fullmessageformat = FORMAT_PLAIN;
+            $message->fullmessagehtml = format_text($message->fullmessage, FORMAT_PLAIN);
+            $message->smallmessage = $message->subject;
+            $message->notification = 1;
+            $message->contexturl = $url->out(false);
+            $message->contexturlname = $a->certificatename;
+            $message->courseid = $course->id;
+
+            if (!message_send($message)) {
+                debugging("Could not send certificate issued notification for issue {$issueid}", DEBUG_DEVELOPER);
+            }
+        } catch (Throwable $e) {
+            debugging('Certificate issued notification failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
+        } finally {
+            if ($previousforcelang !== null) {
+                force_current_language($previousforcelang);
+            }
+        }
     }
 
     /**

@@ -55,6 +55,7 @@ class provider implements core_userlist_provider, metadata_provider, plugin_prov
      */
     public static function get_metadata(collection $items): collection {
         $items->link_subsystem('core_files', 'privacy:metadata:core_files');
+        $items->link_subsystem('core_message', 'privacy:metadata:core_message');
 
         $items->add_database_table(
             'customcert_issues',

@@ -45,6 +45,7 @@ class mod_customcert_generator extends testing_module_generator {
         $defaultsettings = [
             'requiredtime' => 0,
             'emailstudents' => 0,
+            'notifystudents' => 0,
             'emailteachers' => 0,
             'emailothers' => '',
             'issueautomatically' => 0,
