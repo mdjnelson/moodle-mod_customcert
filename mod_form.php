@@ -82,6 +82,13 @@ class mod_customcert_mod_form extends moodleform_mod {
             $mform->setType('emailstudents', PARAM_INT);
         }
 
+        if (has_capability('mod/customcert:managenotifystudents', $this->get_context())) {
+            $mform->addElement('selectyesno', 'notifystudents', get_string('notifystudents', 'customcert'));
+            $mform->setDefault('notifystudents', get_config('customcert', 'notifystudents'));
+            $mform->addHelpButton('notifystudents', 'notifystudents', 'customcert');
+            $mform->setType('notifystudents', PARAM_INT);
+        }
+
         if (has_capability('mod/customcert:manageemailteachers', $this->get_context())) {
             $mform->addElement('selectyesno', 'emailteachers', get_string('emailteachers', 'customcert'));
             $mform->setDefault('emailteachers', get_config('customcert', 'emailteachers'));
@@ -311,6 +318,7 @@ class mod_customcert_mod_form extends moodleform_mod {
     protected function get_options_elements_with_required_caps() {
         return [
             'emailstudents' => 'mod/customcert:manageemailstudents',
+            'notifystudents' => 'mod/customcert:managenotifystudents',
             'emailteachers' => 'mod/customcert:manageemailteachers',
             'emailothers' => 'mod/customcert:manageemailothers',
             'issueautomatically' => 'mod/customcert:manageautomaticissuance',

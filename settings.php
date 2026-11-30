@@ -154,6 +154,13 @@ $settings->add(new admin_setting_configselect(
     $yesnooptions
 ));
 $settings->add(new admin_setting_configselect(
+    'customcert/notifystudents',
+    get_string('notifystudents', 'customcert'),
+    get_string('notifystudents_help', 'customcert'),
+    0,
+    $yesnooptions
+));
+$settings->add(new admin_setting_configselect(
     'customcert/emailteachers',
     get_string('emailteachers', 'customcert'),
     get_string('emailteachers_help', 'customcert'),
