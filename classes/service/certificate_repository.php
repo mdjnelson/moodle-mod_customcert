@@ -55,9 +55,10 @@ final class certificate_repository {
                   JOIN {course} co ON c.course = co.id
              LEFT JOIN {course_categories} cat ON co.category = cat.id
              LEFT JOIN {customcert_issues} ci ON c.id = ci.customcertid
-                 WHERE (c.emailstudents = :emailstudents OR c.emailteachers = :emailteachers OR $emailotherslengthsql >= 3)";
+                 WHERE (c.emailstudents = :emailstudents OR c.emailteachers = :emailteachers OR $emailotherslengthsql >= 3
+                        OR c.issueautomatically = :issueautomatically)";
 
-        $params = ['emailstudents' => 1, 'emailteachers' => 1];
+        $params = ['emailstudents' => 1, 'emailteachers' => 1, 'issueautomatically' => 1];
 
         if (!$includeinnotvisiblecourses) {
             $sql .= " AND co.visible = 1 AND (cat.visible = 1 OR cat.id IS NULL)";

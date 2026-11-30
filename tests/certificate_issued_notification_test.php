@@ -329,9 +329,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
         [, $customcert, $user] = $this->setup_certificate([
             'notifystudents' => 1,
             'emailstudents' => 0,
-            // The scheduled task only selects certificates with an email recipient setting enabled; no
-            // teachers are enrolled, so no email is sent.
-            'emailteachers' => 1,
             'issueautomatically' => 1,
         ]);
         set_config('certificateexecutionperiod', 0, 'customcert');
