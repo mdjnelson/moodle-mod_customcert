@@ -39,6 +39,8 @@ use pdf;
 
 defined('MOODLE_INTERNAL') || die();
 
+global $CFG;
+require_once($CFG->libdir . '/pdflib.php');
 require_once(__DIR__ . '/../../../tests/fixtures/spy_element_renderer.php');
 
 /**
@@ -235,13 +237,11 @@ final class element_test extends advanced_testcase {
 
         $renderer = $this->make_spy_renderer();
 
-        // The pdf mock must silently accept Image/ImageSVG/SetAlpha calls since the file exists and will be copied.
-        // These methods are inherited from TCPDF (not declared on pdf itself), so addMethods() is required
-        // to ensure PHPUnit stubs them even when TCPDF is not fully loaded during mock generation.
         $pdf = $this->getMockBuilder(pdf::class)
             ->disableOriginalConstructor()
-            ->addMethods(['Image', 'ImageSVG', 'SetAlpha'])
+            ->onlyMethods(['Image', 'ImageSVG', 'SetAlpha'])
             ->getMock();
+        $pdf->expects($this->once())->method('Image');
 
         $el->render($pdf, false, new stdClass(), $renderer);
 
