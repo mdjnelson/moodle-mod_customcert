@@ -573,6 +573,11 @@ final class generate_instance_certificates_download_task_test extends advanced_t
      * @return bool|null
      */
     private function request_file(stdClass $course, stdClass $cm, \stored_file $file) {
+        global $PAGE;
+
+        // A real file request starts with a fresh page, before any observer can set up the theme.
+        $PAGE = new \moodle_page();
+
         return file_callbacks::pluginfile(
             $course,
             $cm,
