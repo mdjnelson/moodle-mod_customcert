@@ -8,6 +8,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 
 ### Added
 
+- Added a search field to the issued certificates report to find recipients by name or visible identity fields; the search is kept when sorting, paging and exporting the report (#31).
 - Added the `modulename_summary` string for the Moodle 5.2+ activity chooser (#1200).
 - Added a "Notify students" activity setting that sends a Moodle notification when a certificate is issued, independently of email (#624).
 - Added a custom interval option (a number of days, months or years) to the Expiry element, alongside the existing 1–5 year options (#642).
