@@ -266,6 +266,6 @@ if (!$downloadown && !$downloadissue) {
 
     $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$template->id));
     $pdfservice = pdf_generation_service::create();
-    $pdfservice->generate_pdf($template, false, (int)$userid);
+    $pdfservice->generate_pdf($template, userid: (int)$userid, usesessionlang: true);
     exit();
 }
