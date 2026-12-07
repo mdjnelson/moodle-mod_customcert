@@ -61,4 +61,17 @@ class mod_customcert_generator extends testing_module_generator {
 
         return parent::create_instance($record, (array)$options);
     }
+
+    /**
+     * Issues a certificate to a user.
+     *
+     * @param array|stdClass $record Must contain cmid and userid.
+     * @return int The issue id.
+     */
+    public function create_issue($record): int {
+        $record = (object) $record;
+        $cm = get_coursemodule_from_id('customcert', $record->cmid, 0, false, MUST_EXIST);
+
+        return (new \mod_customcert\service\issue_repository())->create((int) $cm->instance, (int) $record->userid);
+    }
 }
