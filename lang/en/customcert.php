@@ -190,6 +190,7 @@ $string['modify'] = 'Modify';
 $string['modulename'] = 'Custom certificate';
 $string['modulename_help'] = 'This module allows for the dynamic generation of PDF certificates.';
 $string['modulename_link'] = 'Custom_certificate_module';
+$string['modulename_summary'] = 'Create personalised PDF certificates for learners using customisable layouts, images and dynamic content to recognise achievements, course completion or participation.';
 $string['modulenameplural'] = 'Custom certificates';
 $string['mycertificates'] = 'My certificates';
 $string['mycertificatesdescription'] = 'These are the certificates you have been issued by either email or downloading manually.';
