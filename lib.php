@@ -268,16 +268,23 @@ function mod_customcert_get_fontawesome_icon_map() {
  * Precedence:
  *   1. Certificate's forced language.
  *   2. Course language.
- *   3. User profile language.
- *   4. Site default.
+ *   3. Current session language, only when $usesessionlang is true and the language is installed.
+ *   4. User profile language.
+ *   5. Site default.
  *
  * @param stdClass $customcert Certificate record.
  * @param stdClass|null $user Target user - falls back to global $USER if not specified.
  * @param string|null $courselang Course language, if available.
+ * @param bool $usesessionlang Honour the session language. Ignored unless $user is the current user.
  * @return string Language code to use.
  */
-function mod_customcert_get_language_to_use(stdClass $customcert, ?stdClass $user = null, ?string $courselang = null): string {
-    return feature_callbacks::get_language_to_use($customcert, $user, $courselang);
+function mod_customcert_get_language_to_use(
+    stdClass $customcert,
+    ?stdClass $user = null,
+    ?string $courselang = null,
+    bool $usesessionlang = false
+): string {
+    return feature_callbacks::get_language_to_use($customcert, $user, $courselang, $usesessionlang);
 }
 
 /**

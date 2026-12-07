@@ -247,7 +247,7 @@ if ($data = $mform->get_data()) {
 
     if (!empty($data->previewbtn)) {
         $preview = preview_renderer::create();
-        $pdf = $pdfservice->create_preview_pdf($template, $USER);
+        $pdf = $pdfservice->create_preview_pdf($template, $USER, usesessionlang: true);
 
         $pages = $pagerepo->list_by_template($template->get_id());
         foreach ($pages as $page) {
