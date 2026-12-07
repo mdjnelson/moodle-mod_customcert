@@ -80,10 +80,18 @@ final class pdf_generation_service {
      * @param bool $preview
      * @param int|null $userid
      * @param bool $return
+     * @param bool $usesessionlang Honour the current session language. Interactive use only; the resolver
+     *                             ignores it unless the target user is the current user.
      * @return string|void
      * @throws dml_exception
      */
-    public function generate_pdf(template $template, bool $preview = false, ?int $userid = null, bool $return = false) {
+    public function generate_pdf(
+        template $template,
+        bool $preview = false,
+        ?int $userid = null,
+        bool $return = false,
+        bool $usesessionlang = false
+    ) {
         global $CFG, $USER;
 
         $userid = $userid !== null ? (int)$userid : null;
@@ -101,7 +109,7 @@ final class pdf_generation_service {
 
         $customcert = $this->certificates->get_by_template_id($template->get_id());
 
-        $originallang = $this->apply_runtime_language_for_user($customcert, $user, false);
+        $previousforcelang = $this->apply_runtime_language_for_user($customcert, $user, false, $usesessionlang);
         try {
             $this->configure_pdf_for_customcert($pdf, $customcert);
 
@@ -117,7 +125,7 @@ final class pdf_generation_service {
                 $previewrenderer->render_pdf_page((int)$page->id, $pdf, $user, $preview);
             }
         } finally {
-            $this->restore_runtime_language($originallang);
+            $this->restore_runtime_language($previousforcelang);
         }
 
         if ($return) {
@@ -135,10 +143,11 @@ final class pdf_generation_service {
      *
      * @param template $template
      * @param stdClass $user
+     * @param bool $usesessionlang Honour the current session language when $user is the current user.
      * @return pdf
      * @throws dml_exception
      */
-    public function create_preview_pdf(template $template, stdClass $user): pdf {
+    public function create_preview_pdf(template $template, stdClass $user, bool $usesessionlang = false): pdf {
         global $CFG;
 
         require_once($CFG->libdir . '/pdflib.php');
@@ -147,7 +156,7 @@ final class pdf_generation_service {
         $pdf = new pdf();
         $customcert = $this->certificates->get_by_template_id($template->get_id());
 
-        $this->apply_runtime_language_for_user($customcert, $user);
+        $this->apply_runtime_language_for_user($customcert, $user, true, $usesessionlang);
         $this->configure_pdf_for_customcert($pdf, $customcert);
 
         return $pdf;
@@ -220,35 +229,42 @@ final class pdf_generation_service {
      * @param stdClass|null $customcert
      * @param stdClass $user
      * @param bool $registershutdown When true, register a shutdown handler to restore language.
-     * @return string|null
+     * @param bool $usesessionlang Honour the session language (the resolver restricts this to the current user).
+     * @return string|null The previous forced-language override ('' if none) when the language was switched,
+     *                     otherwise null.
      */
     private function apply_runtime_language_for_user(
         ?stdClass $customcert,
         stdClass $user,
-        bool $registershutdown = true
+        bool $registershutdown = true,
+        bool $usesessionlang = false
     ): ?string {
+        global $DB, $SESSION;
+
         if (!$customcert) {
             return null;
         }
-        $originallang = current_language();
-        $uselang = mod_customcert_get_language_to_use($customcert, $user);
+        $previousforcelang = $SESSION->forcelang ?? '';
+        $courselang = !empty($customcert->course)
+            ? $DB->get_field('course', 'lang', ['id' => (int)$customcert->course])
+            : null;
+        $uselang = mod_customcert_get_language_to_use($customcert, $user, $courselang ?: null, $usesessionlang);
         $switched = mod_customcert_apply_runtime_language($uselang);
         if ($switched && $registershutdown) {
-            \core_shutdown_manager::register_function('force_current_language', [$originallang]);
-            return $originallang;
+            \core_shutdown_manager::register_function('force_current_language', [$previousforcelang]);
         }
-        return $switched ? $originallang : null;
+        return $switched ? $previousforcelang : null;
     }
 
     /**
-     * Restore runtime language if previously switched.
+     * Restore the previous forced-language override if the language was switched.
      *
-     * @param string|null $originallang
+     * @param string|null $previousforcelang Previous override ('' for none), or null if nothing was switched.
      * @return void
      */
-    private function restore_runtime_language(?string $originallang): void {
-        if (!empty($originallang)) {
-            mod_customcert_apply_runtime_language($originallang);
+    private function restore_runtime_language(?string $previousforcelang): void {
+        if ($previousforcelang !== null) {
+            force_current_language($previousforcelang);
         }
     }
 

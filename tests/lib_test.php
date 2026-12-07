@@ -32,12 +32,14 @@ use moodle_exception;
 use stdClass;
 use tool_langimport\controller;
 use core_php_time_limit;
+use mod_customcert\tests\fixtures\fake_language_packs;
 
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/mod/customcert/lib.php');
 require_once($CFG->libdir . '/componentlib.class.php');
+require_once(__DIR__ . '/fixtures/fake_language_packs.php');
 
 /**
  * Unit tests for mod_customcert lib.
@@ -48,12 +50,22 @@ require_once($CFG->libdir . '/componentlib.class.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class lib_test extends advanced_testcase {
+    use fake_language_packs;
+
     /**
      * Test set up.
      */
     protected function setUp(): void {
         $this->resetAfterTest();
         parent::setUp();
+    }
+
+    /**
+     * Test tear down.
+     */
+    protected function tearDown(): void {
+        $this->remove_fake_language_packs();
+        parent::tearDown();
     }
 
     /**
@@ -246,6 +258,64 @@ final class lib_test extends advanced_testcase {
         $restored = mod_customcert_apply_runtime_language($before);
         $this->assertTrue($restored);
         $this->assertSame($before, current_language());
+    }
+
+    /**
+     * Session language is only honoured when requested, installed and not overridden by forced languages.
+     *
+     * @covers ::mod_customcert_get_language_to_use
+     */
+    public function test_get_language_to_use_session_language(): void {
+        global $CFG, $SESSION;
+
+        $this->install_fake_languages(['es', 'fr', 'de']);
+        $current = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $this->setUser($current);
+        $none = (object)['language' => ''];
+
+        $SESSION->lang = 'es';
+        // Not requested: profile wins.
+        $this->assertSame('fr', mod_customcert_get_language_to_use($none, $current, null));
+        // Requested for the current user: session beats profile.
+        $this->assertSame('es', mod_customcert_get_language_to_use($none, $current, null, true));
+        // Requested without an explicit user falls back to the current user.
+        $this->assertSame('es', mod_customcert_get_language_to_use($none, null, null, true));
+        // Forced course and activity languages beat the session.
+        $this->assertSame('de', mod_customcert_get_language_to_use($none, $current, 'de', true));
+        $this->assertSame('fr', mod_customcert_get_language_to_use((object)['language' => 'fr'], $current, 'de', true));
+        // Invalid or missing session language falls through.
+        $SESSION->lang = 'zz';
+        $this->assertSame('fr', mod_customcert_get_language_to_use($none, $current, null, true));
+        unset($SESSION->lang);
+        $this->assertSame('fr', mod_customcert_get_language_to_use($none, $current, null, true));
+        // Site default when nothing else applies.
+        $SESSION->lang = '';
+        $nolang = (object)['id' => $current->id, 'lang' => ''];
+        $this->assertSame($CFG->lang, mod_customcert_get_language_to_use($none, $nolang, null, true));
+    }
+
+    /**
+     * Session language is ignored for any user other than the current user.
+     *
+     * @covers ::mod_customcert_get_language_to_use
+     */
+    public function test_get_language_to_use_session_language_ignored_for_other_users(): void {
+        global $SESSION;
+
+        $this->install_fake_languages(['es', 'fr']);
+        $current = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $other = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $none = (object)['language' => ''];
+
+        $this->setUser($current);
+        $SESSION->lang = 'es';
+        $this->assertSame('es', mod_customcert_get_language_to_use($none, $current, null, true));
+        $this->assertSame('fr', mod_customcert_get_language_to_use($none, $other, null, true));
+
+        // Not logged in: no current user to match.
+        $this->setUser(0);
+        $SESSION->lang = 'es';
+        $this->assertSame('fr', mod_customcert_get_language_to_use($none, $other, null, true));
     }
 
     /**

@@ -626,16 +626,23 @@ function mod_customcert_get_fontawesome_icon_map() {
  * Precedence:
  *   1. Certificate's forced language.
  *   2. Course language.
- *   3. User profile language.
- *   4. Site default.
+ *   3. Current session language, only when $usesessionlang is true and the language is installed.
+ *   4. User profile language.
+ *   5. Site default.
  *
  * @param stdClass $customcert Certificate record.
  * @param stdClass|null $user Target user - falls back to global $USER if not specified.
  * @param string|null $courselang Course language, if available.
+ * @param bool $usesessionlang Honour the session language. Ignored unless $user is the current user.
  * @return string Language code to use.
  */
-function mod_customcert_get_language_to_use(stdClass $customcert, ?stdClass $user = null, ?string $courselang = null): string {
-    global $CFG, $USER;
+function mod_customcert_get_language_to_use(
+    stdClass $customcert,
+    ?stdClass $user = null,
+    ?string $courselang = null,
+    bool $usesessionlang = false
+): string {
+    global $CFG, $SESSION, $USER;
 
     if (empty($user)) {
         $user = $USER;
@@ -647,6 +654,17 @@ function mod_customcert_get_language_to_use(stdClass $customcert, ?stdClass $use
 
     if (!empty($courselang)) {
         return $courselang;
+    }
+
+    if (
+        $usesessionlang
+        && !empty($USER->id)
+        && !empty($user->id)
+        && (int)$user->id === (int)$USER->id
+        && !empty($SESSION->lang)
+        && array_key_exists($SESSION->lang, get_string_manager()->get_list_of_translations())
+    ) {
+        return $SESSION->lang;
     }
 
     if (!empty($user) && !empty($user->lang)) {
