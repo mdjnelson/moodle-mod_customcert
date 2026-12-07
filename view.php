@@ -48,6 +48,7 @@ $deleteissue = optional_param('deleteissue', 0, PARAM_INT);
 $confirm = optional_param('confirm', false, PARAM_BOOL);
 $page = optional_param('page', 0, PARAM_INT);
 $perpage = optional_param('perpage', pagination::CUSTOMCERT_PER_PAGE, PARAM_INT);
+$search = trim(optional_param('search', '', PARAM_TEXT));
 
 $cm = get_coursemodule_from_id('customcert', $id, 0, false, MUST_EXIST);
 $course = $DB->get_record('course', ['id' => $cm->course], '*', MUST_EXIST);
@@ -64,6 +65,11 @@ $canmanage = has_capability('mod/customcert:manage', $context);
 $canviewreport = has_capability('mod/customcert:viewreport', $context);
 
 $pageurl = new moodle_url('/mod/customcert/view.php', ['id' => $cm->id]);
+if ($search !== '') {
+    $pageurl->param('search', $search);
+}
+$perpageparam = $perpage != pagination::CUSTOMCERT_PER_PAGE ? ['perpage' => $perpage] : [];
+$pageurl->params($perpageparam);
 \mod_customcert\page_helper::page_setup($pageurl, $context, format_string($customcert->name));
 
 // Check if the user can view the certificate based on time spent in course.
@@ -79,8 +85,10 @@ if ($customcert->requiredtime && !$canmanage) {
 }
 
 if ($deleteissue && $canmanage && confirm_sesskey()) {
+    $searchparam = $search !== '' ? ['search' => $search] : [];
+    $reporturl = new moodle_url('/mod/customcert/view.php', ['id' => $id] + $searchparam);
     if (!$confirm) {
-        $nourl = new moodle_url('/mod/customcert/view.php', ['id' => $id]);
+        $nourl = $reporturl;
         $yesurl = new moodle_url(
             '/mod/customcert/view.php',
             [
@@ -88,7 +96,7 @@ if ($deleteissue && $canmanage && confirm_sesskey()) {
                 'deleteissue' => $deleteissue,
                 'confirm' => 1,
                 'sesskey' => sesskey(),
-            ]
+            ] + $searchparam
         );
 
         $PAGE->navbar->add(get_string('deleteconfirm', 'customcert'));
@@ -113,7 +121,7 @@ if ($deleteissue && $canmanage && confirm_sesskey()) {
     ]);
     $event->trigger();
 
-    redirect(new moodle_url('/mod/customcert/view.php', ['id' => $id]));
+    redirect($reporturl);
 }
 
 if ($groupmode = groups_get_activity_groupmode($cm)) {
@@ -162,7 +170,7 @@ $event->trigger();
 
 if (!$downloadown && !$downloadissue) {
     if ($canviewreport) {
-        $reporttable = new report_table($customcert->id, $cm, $downloadtable);
+        $reporttable = new report_table($customcert->id, $cm, $downloadtable, $search);
         $reporttable->define_baseurl($pageurl);
 
         if ($reporttable->is_downloading()) {
@@ -197,10 +205,21 @@ if (!$downloadown && !$downloadissue) {
         }
     }
 
-    $numissues = $issuerepo->get_number_of_issues($customcert->id, $cm);
+    // Render the table first: it already counts the matching recipients. The bulk download is not affected by
+    // the search, so its button depends on the unfiltered total.
+    $tablehtml = '';
+    $numissues = 0;
+    $totalissues = 0;
+    if (isset($reporttable)) {
+        ob_start();
+        $reporttable->out($perpage, false);
+        $tablehtml = ob_get_clean();
+        $numissues = $reporttable->totalrows;
+        $totalissues = $search === '' ? $numissues : $issuerepo->get_number_of_issues($customcert->id, $cm);
+    }
 
     $downloadallbutton = '';
-    if ($canviewreport && $numissues > 0) {
+    if ($canviewreport && $totalissues > 0) {
         $linkname = get_string('downloadallissuedcertificates', 'customcert');
         $link = new moodle_url(
             '/mod/customcert/view.php',
@@ -225,7 +244,33 @@ if (!$downloadown && !$downloadissue) {
     if (isset($reporttable)) {
         echo $OUTPUT->heading(get_string('listofissues', 'customcert', $numissues), 3);
         groups_print_activity_menu($cm, $pageurl);
-        echo $reporttable->out($perpage, false);
+        if ($totalissues > 0 || $search !== '') {
+            $clearlink = '';
+            if ($search !== '') {
+                $clearlink = html_writer::link(
+                    new moodle_url('/mod/customcert/view.php', ['id' => $cm->id] + $perpageparam),
+                    get_string('clear')
+                );
+            }
+            echo $OUTPUT->render_from_template('core/search_input', [
+                'action' => (new moodle_url('/mod/customcert/view.php'))->out(false),
+                'hiddenfields' => array_map(
+                    static fn($name, $value) => ['name' => $name, 'value' => $value],
+                    array_keys(['id' => $cm->id] + $perpageparam),
+                    ['id' => $cm->id] + $perpageparam
+                ),
+                'inputname' => 'search',
+                'searchstring' => get_string('searchrecipients', 'customcert'),
+                'query' => $search,
+                'extraclasses' => 'my-3',
+                'otherfields' => $clearlink,
+            ]);
+        }
+        if ($search !== '' && $numissues == 0) {
+            echo $OUTPUT->notification(get_string('norecipientsfound', 'customcert'), 'info');
+        } else {
+            echo $tablehtml;
+        }
     }
     echo $OUTPUT->footer($course);
     exit();

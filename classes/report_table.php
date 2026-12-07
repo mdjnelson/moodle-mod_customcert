@@ -58,6 +58,10 @@ class report_table extends table_sql {
      */
     protected stdClass $cm;
 
+    /**
+     * @var string $search The recipient search term, empty for no filtering.
+     */
+    protected string $search = '';
 
     /**
      * Sets up the table.
@@ -65,8 +69,9 @@ class report_table extends table_sql {
      * @param int $customcertid
      * @param stdClass $cm the course module
      * @param string|null $download The file type, null if we are not downloading
+     * @param string $search Optional recipient search term
      */
-    public function __construct($customcertid, $cm, $download = null) {
+    public function __construct($customcertid, $cm, $download = null, string $search = '') {
         parent::__construct('mod_customcert_report_table');
 
         $context = context_module::instance($cm->id);
@@ -129,6 +134,7 @@ class report_table extends table_sql {
 
         $this->customcertid = $customcertid;
         $this->cm = $cm;
+        $this->search = trim($search);
     }
 
     /**
@@ -222,7 +228,7 @@ class report_table extends table_sql {
                 'id' => $this->cm->id,
                 'deleteissue' => $user->issueid,
                 'sesskey' => sesskey(),
-            ]
+            ] + ($this->search !== '' ? ['search' => $this->search] : [])
         );
 
         return $OUTPUT->action_icon($link, $icon, null, ['class' => 'action-icon delete-icon']);
@@ -236,7 +242,7 @@ class report_table extends table_sql {
      */
     public function query_db($pagesize, $useinitialsbar = true) {
         $issuerepo = new issue_repository();
-        $total = $issuerepo->get_number_of_issues($this->customcertid, $this->cm);
+        $total = $issuerepo->get_number_of_issues($this->customcertid, $this->cm, $this->search);
 
         $this->pagesize($pagesize, $total);
 
@@ -245,7 +251,9 @@ class report_table extends table_sql {
             $this->cm,
             $this->get_page_start(),
             $this->get_page_size(),
-            $this->get_sql_sort()
+            $this->get_sql_sort(),
+            null,
+            $this->search
         );
 
         if ($useinitialsbar) {
@@ -259,7 +267,7 @@ class report_table extends table_sql {
     public function download() {
         manager::write_close();
         $issuerepo = new issue_repository();
-        $total = $issuerepo->get_number_of_issues($this->customcertid, $this->cm);
+        $total = $issuerepo->get_number_of_issues($this->customcertid, $this->cm, $this->search);
         $this->out($total, false);
         exit;
     }
