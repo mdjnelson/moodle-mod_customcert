@@ -212,6 +212,7 @@ final class issue_repository {
      * @param int $limitnum
      * @param string $sort
      * @param int|null $groupid The group to restrict to, or null to use the current user's active group in the session.
+     * @param string $search Optional recipient search term, see {@see self::get_search_sql()}.
      * @return array the users
      */
     public function get_issues(
@@ -220,7 +221,8 @@ final class issue_repository {
         int $limitfrom,
         int $limitnum,
         string $sort = '',
-        ?int $groupid = null
+        ?int $groupid = null,
+        string $search = ''
     ): array {
         global $DB;
 
@@ -229,6 +231,10 @@ final class issue_repository {
         if (empty($conditionsparams)) {
             return [];
         }
+
+        [$searchsql, $searchparams] = $this->get_search_sql($cm, $search);
+        $conditionssql .= $searchsql;
+        $conditionsparams += $searchparams;
 
         $context = context_module::instance($cm->id);
         $query = fields::for_identity($context)->with_userpic()->get_sql('u', true, '', '', false);
@@ -281,8 +287,9 @@ final class issue_repository {
      *
      * @param int $customcertid
      * @param stdClass $cm the course module
+     * @param string $search Optional recipient search term, see {@see self::get_search_sql()}.
      */
-    public function get_number_of_issues(int $customcertid, stdClass $cm): int {
+    public function get_number_of_issues(int $customcertid, stdClass $cm, string $search = ''): int {
         global $DB;
 
         [$conditionssql, $conditionsparams] = $this->get_conditional_issues_sql($cm);
@@ -290,6 +297,10 @@ final class issue_repository {
         if (empty($conditionsparams)) {
             return 0;
         }
+
+        [$searchsql, $searchparams] = $this->get_search_sql($cm, $search);
+        $conditionssql .= $searchsql;
+        $conditionsparams += $searchparams;
 
         $allparams = $conditionsparams + ['customcertid' => $customcertid];
 
@@ -301,6 +312,43 @@ final class issue_repository {
                    AND ci.customcertid = :customcertid
                        $conditionssql";
         return $DB->count_records_sql($sql, $allparams);
+    }
+
+    /**
+     * Build the recipient search condition, to be appended to the conditions from get_conditional_issues_sql().
+     *
+     * Matches (case-insensitively, as a partial match) the first name, last name, full name (in either order) and the identity
+     * fields the current viewer is allowed to see. Custom profile fields are not searched.
+     *
+     * @param stdClass $cm the course module
+     * @param string $search the search term
+     * @return array [sql, params], with empty values when the term is blank
+     */
+    private function get_search_sql(stdClass $cm, string $search): array {
+        global $DB;
+
+        $search = trim($search);
+        if ($search === '') {
+            return ['', []];
+        }
+
+        $context = context_module::instance($cm->id);
+        $identityfields = fields::for_identity($context, false)->get_required_fields();
+
+        $columns = array_unique(array_merge(['firstname', 'lastname'], $identityfields));
+        $expressions = array_map(static fn(string $column): string => "u.$column", $columns);
+        $expressions[] = $DB->sql_fullname('u.firstname', 'u.lastname');
+        $expressions[] = $DB->sql_fullname('u.lastname', 'u.firstname');
+
+        $conditions = [];
+        $params = [];
+        foreach (array_values($expressions) as $i => $expression) {
+            $param = 'search' . $i;
+            $conditions[] = $DB->sql_like($expression, ":$param", false, false);
+            $params[$param] = '%' . $DB->sql_like_escape($search) . '%';
+        }
+
+        return ['AND (' . implode(' OR ', $conditions) . ') ', $params];
     }
 
     /**

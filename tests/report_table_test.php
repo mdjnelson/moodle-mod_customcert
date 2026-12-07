@@ -81,4 +81,57 @@ final class report_table_test extends advanced_testcase {
 
         $this->assertCount(2, $table->rawdata);
     }
+
+    /**
+     * The search filters both the rows and the total, including when exporting.
+     */
+    public function test_search_filters_rows_and_total(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $customcert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+        $cm = get_coursemodule_from_instance('customcert', $customcert->id, $course->id, false, MUST_EXIST);
+
+        foreach (['Alpha', 'Alphabet', 'Bravo'] as $firstname) {
+            $student = $this->getDataGenerator()->create_user(['firstname' => $firstname]);
+            $this->getDataGenerator()->enrol_user($student->id, $course->id, 'student');
+            $DB->insert_record('customcert_issues', (object) [
+                'userid' => $student->id,
+                'customcertid' => $customcert->id,
+                'code' => 'CODE' . $firstname,
+                'emailed' => 0,
+                'timecreated' => time(),
+            ]);
+        }
+
+        $url = new moodle_url('/mod/customcert/view.php', ['id' => $cm->id, 'search' => 'alpha']);
+
+        // Page size of one: the total must reflect the filter, and the page must hold a matching row.
+        $table = new report_table($customcert->id, $cm, null, ' alpha ');
+        $table->define_baseurl($url);
+        $table->setup();
+        $table->query_db(1, false);
+        $this->assertSame(2, $table->totalrows);
+        $this->assertCount(1, $table->rawdata);
+
+        // The export uses the same filter.
+        ob_start();
+        $export = new report_table($customcert->id, $cm, 'csv', 'alpha');
+        $export->define_baseurl($url);
+        $export->setup();
+        $export->query_db(10, false);
+        ob_end_clean();
+        $this->assertSame(2, $export->totalrows);
+        $this->assertCount(2, $export->rawdata);
+
+        // Without a search, nothing is filtered.
+        $unfiltered = new report_table($customcert->id, $cm);
+        $unfiltered->define_baseurl(new moodle_url('/mod/customcert/view.php', ['id' => $cm->id]));
+        $unfiltered->setup();
+        $unfiltered->query_db(10, false);
+        $this->assertSame(3, $unfiltered->totalrows);
+    }
 }
