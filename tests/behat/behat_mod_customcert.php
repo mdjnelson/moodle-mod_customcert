@@ -276,6 +276,82 @@ class behat_mod_customcert extends behat_base {
     }
 
     /**
+     * Visits the issued certificates report of an activity with extra URL parameters, e.g. to export it.
+     *
+     * phpcs:ignore
+     * @When /^I visit the issued certificates report for "(?P<activity>(?:[^"]|\\")*)" with the parameters "(?P<params>(?:[^"]|\\")*)"$/
+     * @param string $activity
+     * @param string $params
+     */
+    public function i_visit_the_issued_certificates_report_with_parameters($activity, $params) {
+        global $DB;
+
+        $customcert = $DB->get_record('customcert', ['name' => $activity], '*', MUST_EXIST);
+        $cm = get_coursemodule_from_instance('customcert', $customcert->id, 0, false, MUST_EXIST);
+        parse_str($params, $parsed);
+        $url = new moodle_url('/mod/customcert/view.php', ['id' => $cm->id] + $parsed);
+        $this->getSession()->visit($this->locate_path($url->out_as_local_url(false)));
+    }
+
+    /**
+     * Checks the raw content of the last response, e.g. an exported report.
+     *
+     * @Then /^the response should contain "(?P<text>(?:[^"]|\\")*)"$/
+     * @param string $text
+     */
+    public function the_response_should_contain($text) {
+        if (strpos($this->getSession()->getPage()->getContent(), $text) === false) {
+            throw new ExpectationException('The response does not contain "' . $text . '"', $this->getSession());
+        }
+    }
+
+    /**
+     * Checks the raw content of the last response does not include some text.
+     *
+     * @Then /^the response should not contain "(?P<text>(?:[^"]|\\")*)"$/
+     * @param string $text
+     */
+    public function the_response_should_not_contain($text) {
+        if (strpos($this->getSession()->getPage()->getContent(), $text) !== false) {
+            throw new ExpectationException('The response contains "' . $text . '"', $this->getSession());
+        }
+    }
+
+    /**
+     * Checks which users the latest queued "download all issued certificates" request is for.
+     *
+     * phpcs:ignore
+     * @Then /^the queued issued certificates download should be for the users "(?P<usernames>(?:[^"]|\\")*)"$/
+     * @param string $usernames Comma-separated usernames.
+     */
+    public function the_queued_issued_certificates_download_should_be_for_the_users($usernames) {
+        global $DB;
+
+        $tasks = $DB->get_records(
+            'task_adhoc',
+            ['classname' => '\\mod_customcert\\task\\generate_instance_certificates_download_task'],
+            'id DESC',
+            '*',
+            0,
+            1
+        );
+        if (!$tasks) {
+            throw new ExpectationException('No download request has been queued', $this->getSession());
+        }
+        $userids = json_decode(reset($tasks)->customdata)->userids;
+        $actual = array_column($DB->get_records_list('user', 'id', $userids, '', 'id, username'), 'username');
+        $expected = array_map('trim', explode(',', $usernames));
+        sort($actual);
+        sort($expected);
+        if ($actual !== $expected) {
+            throw new ExpectationException(
+                'The download request is for "' . implode(',', $actual) . '"',
+                $this->getSession()
+            );
+        }
+    }
+
+    /**
      * Checks that the current user is refused the download link in the notification sent to a user.
      *
      * Being refused is the expected outcome here rather than a test failure, so it is checked for and navigated

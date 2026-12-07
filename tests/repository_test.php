@@ -24,6 +24,7 @@ use mod_customcert\service\template_repository;
 use mod_customcert\service\template_service;
 use dml_missing_record_exception;
 use moodle_exception;
+use stdClass;
 
 /**
  * Unit tests for customcert repositories.
@@ -445,6 +446,197 @@ final class repository_test extends advanced_testcase {
         $this->assertSame(0, $repo->get_number_of_issues((int)$customcert->id, $cm));
         $repo->create((int)$customcert->id, (int)$user->id);
         $this->assertSame(1, $repo->get_number_of_issues((int)$customcert->id, $cm));
+    }
+
+    /**
+     * Create a certificate with an issue for each given user name.
+     *
+     * @param array $names list of [firstname, lastname, extra user fields]
+     * @param array $courseoptions extra course options
+     * @return array [course, cm, users]
+     */
+    private function create_searchable_issues(array $names, array $courseoptions = []): array {
+        $course = $this->getDataGenerator()->create_course($courseoptions);
+        $customcert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+        $cm = get_coursemodule_from_instance('customcert', $customcert->id, $course->id);
+        $repo = new issue_repository();
+        $users = [];
+        foreach ($names as $name) {
+            $user = $this->getDataGenerator()->create_user([
+                'firstname' => $name[0],
+                'lastname' => $name[1],
+            ] + ($name[2] ?? []));
+            $this->getDataGenerator()->enrol_user($user->id, $course->id, 'student');
+            $repo->create((int) $customcert->id, (int) $user->id);
+            $users[$name[0] . ' ' . $name[1]] = $user;
+        }
+        return [$course, $cm, $users];
+    }
+
+    /**
+     * Run a search and check that the listing and the count agree.
+     *
+     * @param issue_repository $repo
+     * @param stdClass $cm
+     * @param string $search
+     * @return string[] the matching full names, sorted
+     */
+    private function search_names(issue_repository $repo, stdClass $cm, string $search): array {
+        $issues = $repo->get_issues((int) $cm->instance, $cm, 0, 0, '', null, $search);
+        $this->assertSame(count($issues), $repo->get_number_of_issues((int) $cm->instance, $cm, $search));
+        $names = array_map(static fn($user) => $user->firstname . ' ' . $user->lastname, $issues);
+        sort($names);
+        return array_values($names);
+    }
+
+    /**
+     * Searching matches first, last and full names, partially and case-insensitively.
+     *
+     * @covers \mod_customcert\service\issue_repository::get_issues
+     * @covers \mod_customcert\service\issue_repository::get_number_of_issues
+     * @covers \mod_customcert\service\issue_repository::get_search_sql
+     */
+    public function test_search_matches_names(): void {
+        $this->setAdminUser();
+        [, $cm] = $this->create_searchable_issues([['Alice', 'Smith'], ['Bob', 'Jones'], ['Carol', 'Smithers']]);
+        $repo = new issue_repository();
+
+        $this->assertSame(['Alice Smith'], $this->search_names($repo, $cm, 'alice'));
+        $this->assertSame(['Alice Smith', 'Carol Smithers'], $this->search_names($repo, $cm, 'SMITH'));
+        $this->assertSame(['Bob Jones'], $this->search_names($repo, $cm, 'ob jon'));
+        $this->assertSame(['Alice Smith'], $this->search_names($repo, $cm, 'Alice Smith'));
+        $this->assertSame(['Alice Smith'], $this->search_names($repo, $cm, 'Smith Alice'));
+        $this->assertSame(['Alice Smith'], $this->search_names($repo, $cm, '  alice  '));
+        $this->assertSame([], $this->search_names($repo, $cm, 'nomatch'));
+    }
+
+    /**
+     * Blank search terms behave like no search.
+     *
+     * @covers \mod_customcert\service\issue_repository::get_search_sql
+     */
+    public function test_blank_search_returns_everything(): void {
+        $this->setAdminUser();
+        [, $cm] = $this->create_searchable_issues([['Alice', 'Smith'], ['Bob', 'Jones']]);
+        $repo = new issue_repository();
+
+        $all = $this->search_names($repo, $cm, '');
+        $this->assertCount(2, $all);
+        $this->assertSame($all, $this->search_names($repo, $cm, "  \t "));
+        $this->assertSame(2, $repo->get_number_of_issues((int) $cm->instance, $cm));
+    }
+
+    /**
+     * Apostrophes, hyphens and non-ASCII characters are matched, and LIKE wildcards are literal.
+     *
+     * @covers \mod_customcert\service\issue_repository::get_search_sql
+     */
+    public function test_search_special_characters(): void {
+        $this->setAdminUser();
+        [, $cm] = $this->create_searchable_issues([
+            ['Sean', "O'Brien"],
+            ['Anne', 'Smith-Jones'],
+            ['Zoë', 'Müller'],
+            ['Pat', '100%_Done'],
+            ['Other', 'Person'],
+        ]);
+        $repo = new issue_repository();
+
+        $this->assertSame(["Sean O'Brien"], $this->search_names($repo, $cm, "o'bri"));
+        $this->assertSame(['Anne Smith-Jones'], $this->search_names($repo, $cm, 'smith-j'));
+        $this->assertSame(['Zoë Müller'], $this->search_names($repo, $cm, 'zoë'));
+        $this->assertSame(['Zoë Müller'], $this->search_names($repo, $cm, 'MÜLLER'));
+        $this->assertSame(['Pat 100%_Done'], $this->search_names($repo, $cm, '%'));
+        $this->assertSame(['Pat 100%_Done'], $this->search_names($repo, $cm, '0%_D'));
+        $this->assertSame(['Pat 100%_Done'], $this->search_names($repo, $cm, '_'));
+        $this->assertSame([], $this->search_names($repo, $cm, '\\'));
+        $this->assertSame([], $this->search_names($repo, $cm, "' OR '1'='1"));
+    }
+
+    /**
+     * The search is applied before pagination and works together with sorting.
+     *
+     * @covers \mod_customcert\service\issue_repository::get_issues
+     * @covers \mod_customcert\service\issue_repository::get_number_of_issues
+     */
+    public function test_search_with_pagination_and_sorting(): void {
+        $this->setAdminUser();
+        [, $cm] = $this->create_searchable_issues([
+            ['Anna', 'Match'], ['Ben', 'Match'], ['Cara', 'Match'], ['Dan', 'Other'],
+        ]);
+        $repo = new issue_repository();
+
+        $this->assertSame(3, $repo->get_number_of_issues((int) $cm->instance, $cm, 'match'));
+
+        $page1 = $repo->get_issues((int) $cm->instance, $cm, 0, 2, 'u.firstname DESC', null, 'match');
+        $page2 = $repo->get_issues((int) $cm->instance, $cm, 2, 2, 'u.firstname DESC', null, 'match');
+        $this->assertSame(['Cara', 'Ben'], array_values(array_map(static fn($u) => $u->firstname, $page1)));
+        $this->assertSame(['Anna'], array_values(array_map(static fn($u) => $u->firstname, $page2)));
+    }
+
+    /**
+     * Identity fields are only searched when the viewer is allowed to see them.
+     *
+     * @covers \mod_customcert\service\issue_repository::get_search_sql
+     */
+    public function test_search_identity_fields_respect_visibility(): void {
+        global $DB;
+
+        set_config('showuseridentity', 'email,idnumber');
+        [$course, $cm] = $this->create_searchable_issues([
+            ['Alice', 'Smith', ['email' => 'alice.hidden@example.com', 'idnumber' => 'ID-4242']],
+            ['Bob', 'Jones', ['email' => 'bob@example.com', 'idnumber' => 'ID-1']],
+        ]);
+        $repo = new issue_repository();
+
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'teacher');
+        $this->setUser($teacher);
+
+        $this->assertSame(['Alice Smith'], $this->search_names($repo, $cm, 'alice.hidden'));
+        $this->assertSame(['Alice Smith'], $this->search_names($repo, $cm, 'ID-4242'));
+
+        // Remove the right to see identity fields: the same searches must no longer match.
+        $teacherrole = $DB->get_field('role', 'id', ['shortname' => 'teacher'], MUST_EXIST);
+        assign_capability(
+            'moodle/site:viewuseridentity',
+            CAP_PROHIBIT,
+            $teacherrole,
+            \context_module::instance($cm->id)->id,
+            true
+        );
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $this->assertSame([], $this->search_names($repo, $cm, 'alice.hidden'));
+        $this->assertSame([], $this->search_names($repo, $cm, 'ID-4242'));
+        $this->assertSame(['Alice Smith'], $this->search_names($repo, $cm, 'Alice'));
+    }
+
+    /**
+     * Searching never reveals recipients outside the viewer's separate group.
+     *
+     * @covers \mod_customcert\service\issue_repository::get_search_sql
+     */
+    public function test_search_respects_separate_groups(): void {
+        [$course, $cm, $users] = $this->create_searchable_issues(
+            [['Alice', 'Insider'], ['Bob', 'Outsider']],
+            ['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]
+        );
+        $group1 = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $group2 = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $group1->id, 'userid' => $users['Alice Insider']->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $group2->id, 'userid' => $users['Bob Outsider']->id]);
+
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'teacher');
+        $this->getDataGenerator()->create_group_member(['groupid' => $group1->id, 'userid' => $teacher->id]);
+        $this->setUser($teacher);
+        groups_get_activity_group($cm, true);
+
+        $repo = new issue_repository();
+        $this->assertSame(['Alice Insider'], $this->search_names($repo, $cm, 'alice'));
+        $this->assertSame([], $this->search_names($repo, $cm, 'outsider'));
+        $this->assertSame(['Alice Insider'], $this->search_names($repo, $cm, 'i'));
     }
 
     /**
