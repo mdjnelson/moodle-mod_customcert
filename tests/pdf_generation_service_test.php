@@ -19,12 +19,21 @@ declare(strict_types=1);
 namespace mod_customcert;
 
 use advanced_testcase;
+use mod_customcert\service\element_factory;
 use mod_customcert\service\pdf_generation_service;
 use mod_customcert\service\template_repository;
 use mod_customcert\service\template_service;
+use mod_customcert\tests\fixtures\fake_language_packs;
+use mod_customcert\tests\fixtures\language_recording_template;
 use mod_customcert\tests\fixtures\throwing_template;
 use context_system;
 use pdf;
+use ReflectionProperty;
+use stdClass;
+
+defined('MOODLE_INTERNAL') || die();
+
+require_once(__DIR__ . '/fixtures/fake_language_packs.php');
 
 /**
  * Tests for the PDF generation service.
@@ -35,10 +44,344 @@ use pdf;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class pdf_generation_service_test extends advanced_testcase {
+    use fake_language_packs;
+
     public function setUp(): void {
         $this->resetAfterTest();
 
         parent::setUp();
+    }
+
+    public function tearDown(): void {
+        $this->remove_fake_language_packs();
+        parent::tearDown();
+    }
+
+    /**
+     * Generate a PDF and return the language that was active during generation.
+     *
+     * @param stdClass $customcert Module record.
+     * @param int $userid Recipient.
+     * @param bool $usesessionlang Interactive opt-in.
+     * @return string
+     */
+    private function generate_and_record_language(stdClass $customcert, int $userid, bool $usesessionlang): string {
+        require_once(__DIR__ . '/fixtures/language_recording_template.php');
+
+        $base = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        $template = new language_recording_template($base->get_id(), $base->get_name(), $base->get_contextid());
+        pdf_generation_service::create()->generate_pdf($template, true, $userid, true, $usesessionlang);
+        return $template->recordedlanguage;
+    }
+
+    /**
+     * Create a course and certificate with the given forced languages.
+     *
+     * @param string $activitylang
+     * @param string $courselang
+     * @return stdClass
+     */
+    private function create_certificate(string $activitylang = '', string $courselang = ''): stdClass {
+        $course = $this->getDataGenerator()->create_course(['lang' => $courselang]);
+        return $this->getDataGenerator()->create_module('customcert', [
+            'course' => $course->id,
+            'language' => $activitylang,
+        ]);
+    }
+
+    /**
+     * Provides session/profile/forced language scenarios for generate_pdf().
+     *
+     * @return array
+     */
+    public static function generate_pdf_language_provider(): array {
+        return [
+            'session beats profile (self, interactive)' => ['', '', 'es', 'fr', true, true, 'es'],
+            'english session beats french profile' => ['', '', 'en', 'fr', true, true, 'en'],
+            'activity beats session' => ['de', '', 'es', 'fr', true, true, 'de'],
+            'course beats session' => ['', 'de', 'es', 'fr', true, true, 'de'],
+            'activity beats course' => ['fr', 'de', 'es', 'es', true, true, 'fr'],
+            'no session language falls back to profile' => ['', '', '', 'fr', true, true, 'fr'],
+            'uninstalled session language falls back to profile' => ['', '', 'zz', 'fr', true, true, 'fr'],
+            'no profile language falls back to site default' => ['', '', '', '', true, true, 'en'],
+            'not opted in ignores session even for same user' => ['', '', 'es', 'fr', false, true, 'fr'],
+            'other user ignores session' => ['', '', 'es', 'fr', true, false, 'fr'],
+            'course language used without session' => ['', 'de', '', 'fr', false, true, 'de'],
+        ];
+    }
+
+    /**
+     * Language resolution for generate_pdf() across interactive and recipient-based scenarios.
+     *
+     * @dataProvider generate_pdf_language_provider
+     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
+     * @param string $activitylang
+     * @param string $courselang
+     * @param string $sessionlang
+     * @param string $profilelang
+     * @param bool $usesessionlang
+     * @param bool $isself Whether the recipient is the logged-in user.
+     * @param string $expected
+     */
+    public function test_generate_pdf_language_resolution(
+        string $activitylang,
+        string $courselang,
+        string $sessionlang,
+        string $profilelang,
+        bool $usesessionlang,
+        bool $isself,
+        string $expected
+    ): void {
+        global $SESSION;
+
+        $this->install_fake_languages(['fr', 'es', 'de']);
+        $recipient = $this->getDataGenerator()->create_user(['lang' => $profilelang]);
+        $viewer = $isself ? $recipient : $this->getDataGenerator()->create_user(['lang' => 'de']);
+        $this->setUser($viewer);
+        $SESSION->lang = $sessionlang;
+        unset($SESSION->forcelang);
+
+        $customcert = $this->create_certificate($activitylang, $courselang);
+        $original = current_language();
+
+        $language = $this->generate_and_record_language($customcert, (int)$recipient->id, $usesessionlang);
+
+        $this->assertSame($expected, $language);
+        $this->assertSame($original, current_language());
+        $this->assertEmpty($SESSION->forcelang ?? '', 'No forced language should remain.');
+        $this->assertSame($sessionlang, $SESSION->lang, 'Session language must not be modified.');
+        $this->assertSame($profilelang, \core_user::get_user($recipient->id)->lang, 'Profile language must not be modified.');
+    }
+
+    /**
+     * An unset session language falls back cleanly.
+     *
+     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
+     */
+    public function test_generate_pdf_with_unset_session_language(): void {
+        global $SESSION;
+
+        $this->install_fake_languages(['fr']);
+        $user = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $this->setUser($user);
+        unset($SESSION->lang);
+
+        $customcert = $this->create_certificate();
+
+        $this->assertSame('fr', $this->generate_and_record_language($customcert, (int)$user->id, true));
+    }
+
+    /**
+     * Provides the forced-language override present before generation ('' means none was set).
+     *
+     * @return array
+     */
+    public static function original_forcelang_provider(): array {
+        return [
+            'no forced language' => [''],
+            'existing forced language' => ['de'],
+        ];
+    }
+
+    /**
+     * The original forced-language state is preserved after successful generation.
+     *
+     * @dataProvider original_forcelang_provider
+     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
+     * @param string $originalforcelang
+     */
+    public function test_generate_pdf_preserves_forced_language_state(string $originalforcelang): void {
+        global $SESSION;
+
+        $this->install_fake_languages(['fr', 'es', 'de']);
+        $user = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $this->setUser($user);
+        $SESSION->lang = 'es';
+        unset($SESSION->forcelang);
+        $customcert = $this->create_certificate('fr');
+        force_current_language($originalforcelang);
+
+        $this->assertSame('fr', $this->generate_and_record_language($customcert, (int)$user->id, true));
+
+        $this->assertSame($originalforcelang, $SESSION->forcelang ?? '');
+    }
+
+    /**
+     * An invalid session language is not left behind as a forced language after generation.
+     *
+     * Moodle reports the invalid session value from current_language(), so restoration must reset the
+     * forced-language override rather than try to "switch back" to it.
+     *
+     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
+     */
+    public function test_generate_pdf_restores_forced_language_with_invalid_session_language(): void {
+        global $SESSION;
+
+        $this->install_fake_languages(['fr']);
+        $user = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $this->setUser($user);
+        $SESSION->lang = 'zz';
+        unset($SESSION->forcelang);
+        $customcert = $this->create_certificate();
+        $this->assertSame('zz', current_language());
+
+        $this->assertSame('fr', $this->generate_and_record_language($customcert, (int)$user->id, true));
+
+        $this->assertEmpty($SESSION->forcelang ?? '');
+        $this->assertSame('zz', current_language());
+    }
+
+    /**
+     * The original forced-language state is preserved when generation throws.
+     *
+     * @dataProvider original_forcelang_provider
+     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
+     * @param string $originalforcelang
+     */
+    public function test_generate_pdf_preserves_forced_language_state_on_exception(string $originalforcelang): void {
+        global $SESSION;
+
+        require_once(__DIR__ . '/fixtures/throwing_template.php');
+
+        $this->install_fake_languages(['fr', 'de']);
+        $user = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $this->setUser($user);
+        // The fixture expects generation to have switched to English.
+        $SESSION->lang = 'fr';
+        unset($SESSION->forcelang);
+        $customcert = $this->create_certificate('en');
+        $base = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        $template = new throwing_template($base->get_id(), $base->get_name(), $base->get_contextid());
+        force_current_language($originalforcelang);
+
+        try {
+            pdf_generation_service::create()->generate_pdf($template, true, (int)$user->id, true, true);
+            $this->fail('Expected exception was not thrown.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Intentional test exception', $exception->getMessage());
+        }
+
+        $this->assertSame($originalforcelang, $SESSION->forcelang ?? '');
+    }
+
+    /**
+     * Provides the original forced language and whether the session language requires a switch.
+     *
+     * @return array
+     */
+    public static function preview_switch_provider(): array {
+        return [
+            'session language already active (no-op)' => ['', false],
+            'different forced language (switch)' => ['de', true],
+        ];
+    }
+
+    /**
+     * create_preview_pdf() honours the session language only when opted in, and registers a shutdown
+     * restore of the original forced-language state only when it actually switches language.
+     *
+     * @dataProvider preview_switch_provider
+     * @covers \mod_customcert\service\pdf_generation_service::create_preview_pdf
+     * @param string $originalforcelang
+     * @param bool $expectswitch
+     */
+    public function test_create_preview_pdf_session_language(string $originalforcelang, bool $expectswitch): void {
+        global $SESSION;
+
+        $this->install_fake_languages(['fr', 'es', 'de']);
+        $user = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $this->setUser($user);
+        $SESSION->lang = 'es';
+        unset($SESSION->forcelang);
+        $customcert = $this->create_certificate();
+        $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        $service = pdf_generation_service::create();
+
+        $callbacks = new ReflectionProperty(\core_shutdown_manager::class, 'callbacks');
+        $originalcallbacks = $callbacks->getValue();
+        try {
+            force_current_language($originalforcelang);
+            $service->create_preview_pdf($template, $user, true);
+            $this->assertSame('es', current_language());
+
+            $registered = array_slice($callbacks->getValue(), count($originalcallbacks));
+            if ($expectswitch) {
+                // The registered shutdown callback restores the original forced-language state.
+                $this->assertCount(1, $registered);
+                [$callback, $params] = $registered[0];
+                $this->assertSame('force_current_language', $callback);
+                $this->assertSame([$originalforcelang], $params);
+                force_current_language(...$params);
+                $this->assertSame($originalforcelang, $SESSION->forcelang ?? '');
+            } else {
+                $this->assertSame([], $registered, 'No callback expected when no switch occurs.');
+                $this->assertSame($originalforcelang, $SESSION->forcelang ?? '');
+            }
+
+            // Without the opt-in the recipient's profile language is used, which always requires a switch.
+            force_current_language($originalforcelang);
+            $service->create_preview_pdf($template, $user);
+            $this->assertSame('fr', current_language());
+        } finally {
+            $callbacks->setValue(null, $originalcallbacks);
+            unset($SESSION->forcelang);
+        }
+    }
+
+    /**
+     * A multilingual Text element renders in the session language, not the stored profile language.
+     *
+     * @covers \mod_customcert\service\pdf_generation_service::create_preview_pdf
+     * @covers \customcertelement_text\element::render_html
+     */
+    public function test_multilingual_text_element_uses_session_language(): void {
+        global $DB, $SESSION;
+
+        $this->install_fake_languages(['fr']);
+        filter_set_global_state('multilang', TEXTFILTER_ON);
+        $user = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $this->setUser($user);
+        $SESSION->lang = 'en';
+        unset($SESSION->forcelang);
+
+        $customcert = $this->create_certificate();
+        $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        $page = $DB->get_record('customcert_pages', ['templateid' => $template->get_id()], '*', MUST_EXIST);
+        $record = (object)[
+            'pageid' => $page->id,
+            'element' => 'text',
+            'name' => 'Multilingual',
+            'sequence' => 1,
+            'timecreated' => time(),
+            'timemodified' => time(),
+            'data' => json_encode([
+                'text' => '<span lang="en" class="multilang">English text</span>'
+                    . '<span lang="fr" class="multilang">Texte francais</span>',
+            ]),
+        ];
+        $record->id = $DB->insert_record('customcert_elements', $record);
+        $element = element_factory::build_with_defaults()->create('text', $record);
+
+        $callbacks = new ReflectionProperty(\core_shutdown_manager::class, 'callbacks');
+        $originalcallbacks = $callbacks->getValue();
+        try {
+            $service = pdf_generation_service::create();
+
+            $service->create_preview_pdf($template, $user, true);
+            $html = $element->render_html();
+            $this->assertStringContainsString('English text', $html);
+            $this->assertStringNotContainsString('Texte francais', $html);
+
+            // Without the opt-in the recipient's profile language is used.
+            force_current_language('');
+            $service->create_preview_pdf($template, $user);
+            $html = $element->render_html();
+            $this->assertStringContainsString('Texte francais', $html);
+            $this->assertStringNotContainsString('English text', $html);
+        } finally {
+            $callbacks->setValue(null, $originalcallbacks);
+            unset($SESSION->forcelang);
+        }
     }
 
     /**
