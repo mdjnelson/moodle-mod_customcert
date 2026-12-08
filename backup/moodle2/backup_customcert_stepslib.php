@@ -22,6 +22,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use mod_customcert\service\certificate_storage_service;
+
 /**
  * Define the complete customcert structure for backup, with file and id annotations.
  *
@@ -41,7 +43,7 @@ class backup_customcert_activity_structure_step extends backup_activity_structur
             'templateid', 'name', 'intro', 'introformat', 'requiredtime', 'verifyany',
             'deliveryoption', 'usecustomfilename', 'customfilenamepattern', 'emailstudents',
             'notifystudents', 'emailteachers', 'emailothers', 'issueautomatically', 'completionemailed', 'protection',
-            'language', 'timecreated', 'timemodified']);
+            'language', 'keeplocalcopy', 'timecreated', 'timemodified']);
 
         $template = new backup_nested_element('template', ['id'], [
             'name', 'contextid', 'timecreated', 'timemodified']);
@@ -78,6 +80,7 @@ class backup_customcert_activity_structure_step extends backup_activity_structur
 
         if ($this->get_setting_value('userinfo')) {
             $issue->set_source_table('customcert_issues', ['customcertid' => backup::VAR_ACTIVITYID]);
+            $issue->annotate_files('mod_customcert', certificate_storage_service::FILEAREA, 'id');
         }
 
         $issue->annotate_ids('user', 'userid');
