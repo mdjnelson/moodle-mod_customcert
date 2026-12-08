@@ -51,6 +51,7 @@ class mod_customcert_generator extends testing_module_generator {
             'issueautomatically' => 0,
             'completionemailed' => 0,
             'protection' => '',
+            'keeplocalcopy' => 0,
         ];
 
         foreach ($defaultsettings as $name => $value) {

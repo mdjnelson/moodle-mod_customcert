@@ -158,6 +158,29 @@ final class upgrade_lts_path_test extends advanced_testcase {
     }
 
     /**
+     * The keeplocalcopy upgrade step can be repeated, for example after an interrupted upgrade or when the
+     * column was already added by the same step on another branch, without losing data.
+     *
+     * @covers ::xmldb_customcert_upgrade
+     */
+    public function test_keeplocalcopy_upgrade_step_is_idempotent(): void {
+        global $CFG, $DB;
+
+        $customcert = $this->getDataGenerator()->create_module('customcert', [
+            'course' => $this->getDataGenerator()->create_course()->id,
+            'keeplocalcopy' => 1,
+        ]);
+        set_config('version', 2026100506, 'mod_customcert');
+
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/customcert/db/upgrade.php');
+        $this->run_customcert_upgrade(2026100506);
+
+        $this->assertSame(1, (int)$DB->get_field('customcert', 'keeplocalcopy', ['id' => $customcert->id]));
+        $this->assertTrue($DB->get_manager()->field_exists(new xmldb_table('customcert'), new xmldb_field('keeplocalcopy')));
+    }
+
+    /**
      * Invoke xmldb_customcert_upgrade() while absorbing incidental CLI progress
      * output (e.g. uninstall_plugin() when the removed daterange subplugin is
      * cleaned up at savepoint 2025122600). That output is not part of the
@@ -330,6 +353,11 @@ final class upgrade_lts_path_test extends advanced_testcase {
             $dbman->drop_field($certtable, $completionemailed);
         }
 
+        $keeplocalcopy = new xmldb_field('keeplocalcopy');
+        if ($dbman->field_exists($certtable, $keeplocalcopy)) {
+            $dbman->drop_field($certtable, $keeplocalcopy);
+        }
+
         $issuestable = new xmldb_table('customcert_issues');
         $studentemailed = new xmldb_field('studentemailed');
         if ($dbman->field_exists($issuestable, $studentemailed)) {
@@ -453,6 +481,7 @@ final class upgrade_lts_path_test extends advanced_testcase {
 
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('completionemailed')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('issueautomatically')));
+        $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('keeplocalcopy')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert_issues'), new xmldb_field('studentemailed')));
     }
 
@@ -500,6 +529,7 @@ final class upgrade_lts_path_test extends advanced_testcase {
         $cert = $DB->get_record('customcert', ['id' => $customcertid], '*', MUST_EXIST);
         $this->assertSame(0, (int)$cert->completionemailed);
         $this->assertSame(0, (int)$cert->issueautomatically);
+        $this->assertSame(0, (int)$cert->keeplocalcopy);
 
         $issue = $DB->get_record('customcert_issues', ['id' => $issueid], '*', MUST_EXIST);
         // Studentemailed is nullable with no default: pre-existing issues stay NULL.
