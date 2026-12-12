@@ -24,7 +24,6 @@
  * @category   test
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     ::xmldb_customcert_upgrade
  */
 
 namespace mod_customcert;
@@ -45,9 +44,8 @@ use xmldb_table;
  * after that baseline on MOODLE_502_STABLE are completionemailed and
  * studentemailed, plus the 2025122800 visual→JSON migration that drops the
  * discrete visual columns.
- *
- * @covers ::xmldb_customcert_upgrade
  */
+#[\PHPUnit\Framework\Attributes\CoversFunction('xmldb_customcert_upgrade')]
 final class upgrade_lts_path_test extends advanced_testcase {
     /**
      * Genuine Moodle 4.5-era (MOODLE_404_STABLE) plugin version.
@@ -66,8 +64,6 @@ final class upgrade_lts_path_test extends advanced_testcase {
      * Direct LTS upgrade: seed a genuine Moodle 4.5-era schema/data state, run
      * xmldb_customcert_upgrade() from that version through the actual cumulative
      * MOODLE_502_STABLE upgrade path, and assert the supported final schema/data shape.
-     *
-     * @covers ::xmldb_customcert_upgrade
      */
     public function test_direct_moodle_45_to_52_upgrade_migrates_schema_and_element_data(): void {
         global $CFG;
@@ -85,6 +81,27 @@ final class upgrade_lts_path_test extends advanced_testcase {
         $this->assert_current_52_schema();
         $this->assert_migrated_element_data($elementids);
         $this->assert_post_upgrade_instance_and_issue_defaults($customcert->id, $issueid);
+    }
+
+    /**
+     * The keeplocalcopy upgrade step can be repeated, for example after an interrupted upgrade or when the
+     * column was already added by the same step on another branch, without losing data.
+     */
+    public function test_keeplocalcopy_upgrade_step_is_idempotent(): void {
+        global $CFG, $DB;
+
+        $customcert = $this->getDataGenerator()->create_module('customcert', [
+            'course' => $this->getDataGenerator()->create_course()->id,
+            'keeplocalcopy' => 1,
+        ]);
+        set_config('version', 2026042020, 'mod_customcert');
+
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/customcert/db/upgrade.php');
+        $this->run_customcert_upgrade(2026042020);
+
+        $this->assertSame(1, (int)$DB->get_field('customcert', 'keeplocalcopy', ['id' => $customcert->id]));
+        $this->assertTrue($DB->get_manager()->field_exists(new xmldb_table('customcert'), new xmldb_field('keeplocalcopy')));
     }
 
     /**
@@ -146,6 +163,11 @@ final class upgrade_lts_path_test extends advanced_testcase {
         $completionemailed = new xmldb_field('completionemailed');
         if ($dbman->field_exists($certtable, $completionemailed)) {
             $dbman->drop_field($certtable, $completionemailed);
+        }
+
+        $keeplocalcopy = new xmldb_field('keeplocalcopy');
+        if ($dbman->field_exists($certtable, $keeplocalcopy)) {
+            $dbman->drop_field($certtable, $keeplocalcopy);
         }
 
         $issuestable = new xmldb_table('customcert_issues');
@@ -324,6 +346,7 @@ final class upgrade_lts_path_test extends advanced_testcase {
 
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('completionemailed')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('issueautomatically')));
+        $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('keeplocalcopy')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert_issues'), new xmldb_field('studentemailed')));
     }
 
@@ -375,6 +398,7 @@ final class upgrade_lts_path_test extends advanced_testcase {
         $cert = $DB->get_record('customcert', ['id' => $customcertid], '*', MUST_EXIST);
         $this->assertSame(0, (int)$cert->completionemailed);
         $this->assertSame(0, (int)$cert->issueautomatically);
+        $this->assertSame(0, (int)$cert->keeplocalcopy);
 
         $issue = $DB->get_record('customcert_issues', ['id' => $issueid], '*', MUST_EXIST);
         // Studentemailed is nullable with no default: pre-existing issues stay NULL.
