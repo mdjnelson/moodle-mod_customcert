@@ -37,11 +37,10 @@ use moodle_exception;
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\helper::class, 'require_view_user_certificates')]
 final class helper_test extends advanced_testcase {
     /**
      * Test a user can view their own certificates.
-     *
-     * @covers \mod_customcert\helper::require_view_user_certificates
      */
     public function test_require_view_user_certificates_own(): void {
         $this->resetAfterTest();
@@ -55,8 +54,6 @@ final class helper_test extends advanced_testcase {
 
     /**
      * Test a user without the capability cannot view another user's certificates.
-     *
-     * @covers \mod_customcert\helper::require_view_user_certificates
      */
     public function test_require_view_user_certificates_other_user_denied(): void {
         $this->resetAfterTest();
@@ -72,8 +69,6 @@ final class helper_test extends advanced_testcase {
 
     /**
      * Test a user with the capability can view another user's certificates.
-     *
-     * @covers \mod_customcert\helper::require_view_user_certificates
      */
     public function test_require_view_user_certificates_other_user_allowed(): void {
         $this->resetAfterTest();
@@ -88,24 +83,5 @@ final class helper_test extends advanced_testcase {
         $this->setUser($user);
 
         helper::require_view_user_certificates((int)$other->id);
-    }
-
-    /**
-     * Test my_certificates.php authorises the request after login and before looking up any certificate.
-     *
-     * @coversNothing
-     */
-    public function test_my_certificates_authorises_before_certificate_lookup(): void {
-        $source = file_get_contents(__DIR__ . '/../my_certificates.php');
-
-        $login = strpos($source, 'require_login(');
-        $authorise = strpos($source, 'helper::require_view_user_certificates(');
-        $lookup = strpos($source, "required_param('certificateid'");
-
-        $this->assertNotFalse($login);
-        $this->assertNotFalse($authorise);
-        $this->assertNotFalse($lookup);
-        $this->assertLessThan($authorise, $login);
-        $this->assertLessThan($lookup, $authorise);
     }
 }

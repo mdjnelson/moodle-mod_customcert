@@ -29,8 +29,8 @@ use mod_customcert\element\element_payload_interface;
  * @category   test
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers \customcertelement_coursename\coursename_payload
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\customcertelement_coursename\coursename_payload::class)]
 final class coursename_payload_test extends advanced_testcase {
     /**
      * coursename_payload implements element_payload_interface.

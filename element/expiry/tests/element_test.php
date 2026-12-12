@@ -62,6 +62,21 @@ require_once($CFG->libdir . '/pdflib.php');
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\customcertelement_expiry\exporter::class)]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_expiry\element::class, 'calculate_expiry_time')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_expiry\element::class, 'normalise_data')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_expiry\element::class, 'validate')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_expiry\element::class, 'build_form')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_expiry\element::class, 'prepare_form')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_expiry\element::class, 'render_html')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_expiry\element::class, 'render')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_expiry\element::class, 'get_expiry_date')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_expiry\element::class, 'get_expiry_html')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_expiry\element::class, 'has_expiry')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_expiry\element::class, 'validate_interval')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\export\element::class, 'import')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\export\template::class, 'import')]
+#[\PHPUnit\Framework\Attributes\CoversClass(\customcertelement_expiry\element::class)]
 final class element_test extends advanced_testcase {
     /**
      * Helper to build a minimal element DB record.
@@ -100,8 +115,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that the constructor returns an instance of element.
-     *
-     * @covers \customcertelement_expiry\element::__construct
      */
     public function test_instantiation(): void {
         $el = new element($this->make_record());
@@ -110,8 +123,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that the element implements all required interfaces.
-     *
-     * @covers \customcertelement_expiry\element
      */
     public function test_implements_interfaces(): void {
         $el = new element($this->make_record());
@@ -123,8 +134,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that normalise_data() returns expected keys and values.
-     *
-     * @covers \customcertelement_expiry\element::normalise_data
      */
     public function test_normalise_data_returns_expected_keys(): void {
         $el = new element($this->make_record());
@@ -149,8 +158,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that normalise_data() handles missing fields gracefully.
-     *
-     * @covers \customcertelement_expiry\element::normalise_data
      */
     public function test_normalise_data_handles_missing_fields(): void {
         $el = new element($this->make_record());
@@ -166,8 +173,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that render_html() returns empty string when no data is set.
-     *
-     * @covers \customcertelement_expiry\element::render_html
      */
     public function test_render_html_empty_when_no_data(): void {
         $el = new element($this->make_record(['data' => null]));
@@ -176,8 +181,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that render_html() returns a non-empty string for a date-based expiry.
-     *
-     * @covers \customcertelement_expiry\element::render_html
      */
     public function test_render_html_returns_date_string(): void {
         $el = new element($this->make_record());
@@ -188,8 +191,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that render_html() returns a 'valid for' string when dateformat is 'validfor'.
-     *
-     * @covers \customcertelement_expiry\element::render_html
      */
     public function test_render_html_returns_validfor_string(): void {
         $el = new element($this->make_record([
@@ -248,8 +249,6 @@ final class element_test extends advanced_testcase {
      * Prior to the fix in cfd41a98, passing an integer dateformat to get_date_format_string()
      * caused a fatal TypeError under PHP 8.3. This test stores dateformat as an integer in the
      * JSON payload and exercises the full render_html() code path to prove the fix holds.
-     *
-     * @covers \customcertelement_expiry\element::render_html
      */
     public function test_render_html_with_legacy_integer_dateformat(): void {
         $el = new element($this->make_record([
@@ -276,8 +275,6 @@ final class element_test extends advanced_testcase {
      * Prior to the fix in cfd41a98, passing an integer dateformat to get_date_format_string()
      * caused a fatal TypeError under PHP 8.3. This test stores dateformat as an integer in the
      * JSON payload and exercises the full render() code path to prove the fix holds.
-     *
-     * @covers \customcertelement_expiry\element::render
      */
     public function test_render_with_legacy_integer_dateformat(): void {
         global $DB;
@@ -327,11 +324,10 @@ final class element_test extends advanced_testcase {
     /**
      * Test the original 1-5 year options keep their strtotime() based results.
      *
-     * @dataProvider legacy_interval_provider
-     * @covers \customcertelement_expiry\element::calculate_expiry_time
      * @param string $dateitem
      * @param string $relative
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('legacy_interval_provider')]
     public function test_calculate_expiry_time_legacy_options(string $dateitem, string $relative): void {
         $this->resetAfterTest();
         $this->setTimezone('UTC', 'UTC');
@@ -369,12 +365,11 @@ final class element_test extends advanced_testcase {
     /**
      * Test custom interval calculations.
      *
-     * @dataProvider custom_interval_provider
-     * @covers \customcertelement_expiry\element::calculate_expiry_time
      * @param array $interval Value and unit
      * @param string $start
      * @param string $expected
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('custom_interval_provider')]
     public function test_calculate_expiry_time_custom(array $interval, string $start, string $expected): void {
         $this->resetAfterTest();
         $this->setTimezone('UTC', 'UTC');
@@ -413,18 +408,15 @@ final class element_test extends advanced_testcase {
     /**
      * Test invalid configurations are handled safely.
      *
-     * @dataProvider invalid_payload_provider
-     * @covers \customcertelement_expiry\element::calculate_expiry_time
      * @param array $payload
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalid_payload_provider')]
     public function test_calculate_expiry_time_invalid_payload(array $payload): void {
         $this->assertSame(0, element::calculate_expiry_time(time(), $payload));
     }
 
     /**
      * Test normalise_data() only stores interval settings for custom intervals.
-     *
-     * @covers \customcertelement_expiry\element::normalise_data
      */
     public function test_normalise_data_custom_interval(): void {
         $el = new element($this->make_record());
@@ -453,8 +445,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test validate().
-     *
-     * @covers \customcertelement_expiry\element::validate
      */
     public function test_validate(): void {
         $el = new element($this->make_record());
@@ -477,9 +467,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test the form offers the custom option and is populated from saved data.
-     *
-     * @covers \customcertelement_expiry\element::build_form
-     * @covers \customcertelement_expiry\element::prepare_form
      */
     public function test_form_for_custom_interval(): void {
         global $CFG;
@@ -509,8 +496,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test the "Valid for" text shown in the designer preview for custom intervals.
-     *
-     * @covers \customcertelement_expiry\element::render_html
      */
     public function test_render_html_custom_validfor(): void {
         $this->resetAfterTest();
@@ -533,8 +518,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test the designer preview for a custom interval shown as a date, and invalid configuration.
-     *
-     * @covers \customcertelement_expiry\element::render_html
      */
     public function test_render_html_custom_date_and_invalid(): void {
         $this->resetAfterTest();
@@ -555,11 +538,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test PDF rendering, preview rendering and reporting for a custom interval from the award date.
-     *
-     * @covers \customcertelement_expiry\element::render
-     * @covers \customcertelement_expiry\element::get_expiry_date
-     * @covers \customcertelement_expiry\element::get_expiry_html
-     * @covers \customcertelement_expiry\element::has_expiry
      */
     public function test_custom_interval_from_award_date(): void {
         global $DB;
@@ -600,9 +578,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test a custom interval relative to course completion, including a missing completion date.
-     *
-     * @covers \customcertelement_expiry\element::get_expiry_date
-     * @covers \customcertelement_expiry\element::render
      */
     public function test_custom_interval_from_course_completion(): void {
         global $DB;
@@ -647,8 +622,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test legacy 1-5 year configurations still report the same expiry date.
-     *
-     * @covers \customcertelement_expiry\element::get_expiry_date
      */
     public function test_legacy_option_reporting(): void {
         global $DB;
@@ -688,8 +661,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test a custom interval survives a template export and import.
-     *
-     * @covers \customcertelement_expiry\exporter
      */
     public function test_export_import_custom_interval(): void {
         $exporter = $this->make_exporter();
@@ -709,8 +680,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test legacy configurations, and exports created before custom intervals, still import unchanged.
-     *
-     * @covers \customcertelement_expiry\exporter
      */
     public function test_export_import_legacy_interval(): void {
         $exporter = $this->make_exporter();
@@ -740,8 +709,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Expiry timestamps use the server timezone and never the viewing user's timezone.
-     *
-     * @covers \customcertelement_expiry\element::calculate_expiry_time
      */
     public function test_calculate_expiry_time_ignores_viewing_user_timezone(): void {
         $this->resetAfterTest();
@@ -774,8 +741,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * The site's server timezone decides which calendar day the start time falls on.
-     *
-     * @covers \customcertelement_expiry\element::calculate_expiry_time
      */
     public function test_calculate_expiry_time_uses_server_timezone(): void {
         $this->resetAfterTest();
@@ -815,12 +780,11 @@ final class element_test extends advanced_testcase {
     /**
      * Custom intervals keep the local time of day across daylight saving changes and calendar boundaries.
      *
-     * @dataProvider london_interval_provider
-     * @covers \customcertelement_expiry\element::calculate_expiry_time
      * @param array $interval Value and unit
      * @param string $start Local start time
      * @param string $expected Local expected expiry time
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('london_interval_provider')]
     public function test_calculate_expiry_time_europe_london(array $interval, string $start, string $expected): void {
         $this->resetAfterTest();
         $this->setTimezone('Europe/London', 'Europe/London');
@@ -870,15 +834,11 @@ final class element_test extends advanced_testcase {
     /**
      * Form validation, import validation and calculation all apply the same interval rules.
      *
-     * @dataProvider interval_boundary_provider
-     * @covers \customcertelement_expiry\element::validate_interval
-     * @covers \customcertelement_expiry\element::validate
-     * @covers \customcertelement_expiry\element::calculate_expiry_time
-     * @covers \customcertelement_expiry\exporter::convert_for_import
      * @param mixed $value
      * @param mixed $unit
      * @param bool $valid
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('interval_boundary_provider')]
     public function test_interval_rules_are_shared(mixed $value, mixed $unit, bool $valid): void {
         $this->resetAfterTest();
         $this->setTimezone('UTC', 'UTC');
@@ -914,8 +874,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Validation errors are reported against the matching field and are localised.
-     *
-     * @covers \customcertelement_expiry\element::validate_interval
      */
     public function test_interval_errors_per_field(): void {
         $errors = element::validate_interval(101, 'years');
@@ -959,9 +917,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Fractional and non-numeric input fails the real form submission rather than being truncated.
-     *
-     * @covers \customcertelement_expiry\element::build_form
-     * @covers \customcertelement_expiry\element::validate
      */
     public function test_form_submission_rejects_invalid_intervals(): void {
         $this->resetAfterTest();
@@ -975,9 +930,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * A valid interval passes the real form submission and is stored as an integer.
-     *
-     * @covers \customcertelement_expiry\element::build_form
-     * @covers \customcertelement_expiry\element::normalise_data
      */
     public function test_form_submission_accepts_valid_interval(): void {
         $this->resetAfterTest();
@@ -992,8 +944,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Imports of custom intervals that are missing or malformed skip the element, never defaulting.
-     *
-     * @covers \customcertelement_expiry\exporter::convert_for_import
      */
     public function test_import_custom_interval_missing_fields(): void {
         $base = [
@@ -1026,8 +976,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Stray interval fields on legacy options are ignored and never stored.
-     *
-     * @covers \customcertelement_expiry\exporter::convert_for_import
      */
     public function test_import_legacy_ignores_stray_interval_fields(): void {
         $data = [
@@ -1050,10 +998,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * The generated PDF text, the HTML preview and reporting agree for a custom interval.
-     *
-     * @covers \customcertelement_expiry\element::render
-     * @covers \customcertelement_expiry\element::render_html
-     * @covers \customcertelement_expiry\element::get_expiry_date
      */
     public function test_pdf_html_and_reporting_are_consistent(): void {
         global $DB;
@@ -1124,9 +1068,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * The PDF preview and the HTML preview show the same expiry date, calculated from the current time.
-     *
-     * @covers \customcertelement_expiry\element::render
-     * @covers \customcertelement_expiry\element::render_html
      */
     public function test_pdf_preview_matches_html_preview(): void {
         $this->resetAfterTest();
@@ -1180,12 +1121,11 @@ final class element_test extends advanced_testcase {
      * A skipped time moves forward by the gap. A repeated time resolves to the occurrence that matches
      * the UTC offset of the start time.
      *
-     * @dataProvider london_dst_edge_provider
-     * @covers \customcertelement_expiry\element::calculate_expiry_time
      * @param array $interval Value and unit
      * @param string $start Local start time
      * @param string $expected Expected expiry, with an explicit UTC offset
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('london_dst_edge_provider')]
     public function test_calculate_expiry_time_dst_edges(array $interval, string $start, string $expected): void {
         $this->resetAfterTest();
         $this->setTimezone('Europe/London', 'Europe/London');
@@ -1200,8 +1140,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test the shifted result for the skipped hour is always later than the requested local time.
-     *
-     * @covers \customcertelement_expiry\element::calculate_expiry_time
      */
     public function test_calculate_expiry_time_skipped_hour_moves_forward(): void {
         $this->resetAfterTest();
@@ -1245,19 +1183,16 @@ final class element_test extends advanced_testcase {
      * Surrounding spaces and a plus sign are accepted, like PARAM_INT. Leading zeros, decimals and
      * exponents are rejected rather than truncated or reinterpreted.
      *
-     * @dataProvider integer_input_provider
-     * @covers \customcertelement_expiry\element::validate_interval
      * @param mixed $value
      * @param bool $valid
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('integer_input_provider')]
     public function test_interval_integer_edge_cases(mixed $value, bool $valid): void {
         $this->assertSame($valid, element::validate_interval($value, 'months') === []);
     }
 
     /**
      * Accepted interval strings are stored as the integer they represent.
-     *
-     * @covers \customcertelement_expiry\element::normalise_data
      */
     public function test_accepted_interval_strings_are_stored_as_integers(): void {
         $el = new element($this->make_record());
@@ -1274,9 +1209,6 @@ final class element_test extends advanced_testcase {
      * The expiry timestamp is the same for every viewer, while its displayed date follows the viewer's timezone.
      *
      * This is the existing Moodle convention: dates are formatted with userdate().
-     *
-     * @covers \customcertelement_expiry\element::calculate_expiry_time
-     * @covers \customcertelement_expiry\element::get_expiry_html
      */
     public function test_expiry_display_follows_viewer_timezone_not_timestamp(): void {
         global $DB;
@@ -1311,10 +1243,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Importing a template whose custom interval is invalid skips only that element, with a warning.
-     *
-     * @covers \customcertelement_expiry\exporter::convert_for_import
-     * @covers \mod_customcert\export\element::import
-     * @covers \mod_customcert\export\template::import
      */
     public function test_template_import_skips_invalid_expiry_element(): void {
         global $DB;
@@ -1393,8 +1321,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Legacy 1-5 year options keep their historical strtotime() results in the server timezone.
-     *
-     * @covers \customcertelement_expiry\element::calculate_expiry_time
      */
     public function test_legacy_options_use_server_timezone_like_strtotime(): void {
         $this->resetAfterTest();
@@ -1417,8 +1343,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that get_type() returns 'expiry'.
-     *
-     * @covers \customcertelement_expiry\element
      */
     public function test_get_type(): void {
         $el = new element($this->make_record());

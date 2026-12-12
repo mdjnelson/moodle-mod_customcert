@@ -29,8 +29,8 @@ use stdClass;
  * @package    mod_customcert
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @coversDefaultClass \mod_customcert\service\certificate_email_service
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\certificate_email_service::class, 'send_issue')]
 final class certificate_email_service_group_test extends advanced_testcase {
     /**
      * Creates a course and a certificate activity with a valid template.
@@ -159,8 +159,6 @@ final class certificate_email_service_group_test extends advanced_testcase {
 
     /**
      * Separate groups: only teachers sharing a group with the student are emailed.
-     *
-     * @covers ::send_issue
      */
     public function test_separate_groups_emails_only_teachers_in_shared_group(): void {
         $this->resetAfterTest();
@@ -177,8 +175,6 @@ final class certificate_email_service_group_test extends advanced_testcase {
 
     /**
      * Teachers with moodle/site:accessallgroups are emailed for every group, including ungrouped students.
-     *
-     * @covers ::send_issue
      */
     public function test_accessallgroups_teacher_is_always_emailed(): void {
         global $DB;
@@ -200,8 +196,6 @@ final class certificate_email_service_group_test extends advanced_testcase {
 
     /**
      * Teachers or students without a group membership are not matched in a group mode.
-     *
-     * @covers ::send_issue
      */
     public function test_users_without_groups_are_not_matched(): void {
         $this->resetAfterTest();
@@ -222,8 +216,6 @@ final class certificate_email_service_group_test extends advanced_testcase {
 
     /**
      * Visible groups follows the download policy: only teachers in a shared group are emailed.
-     *
-     * @covers ::send_issue
      */
     public function test_visible_groups_follows_download_policy(): void {
         $this->resetAfterTest();
@@ -240,8 +232,6 @@ final class certificate_email_service_group_test extends advanced_testcase {
 
     /**
      * Without a group mode every eligible teacher is emailed, as before.
-     *
-     * @covers ::send_issue
      */
     public function test_no_groups_mode_emails_all_teachers(): void {
         $this->resetAfterTest();
@@ -262,8 +252,6 @@ final class certificate_email_service_group_test extends advanced_testcase {
 
     /**
      * Any shared group is enough when teacher or student belong to several.
-     *
-     * @covers ::send_issue
      */
     public function test_multiple_group_memberships(): void {
         $this->resetAfterTest();
@@ -285,8 +273,6 @@ final class certificate_email_service_group_test extends advanced_testcase {
 
     /**
      * Groups outside the activity grouping do not grant access.
-     *
-     * @covers ::send_issue
      */
     public function test_activity_grouping_is_respected(): void {
         $this->resetAfterTest();
@@ -310,8 +296,6 @@ final class certificate_email_service_group_test extends advanced_testcase {
 
     /**
      * Group mode forced at course level applies even if the activity has none.
-     *
-     * @covers ::send_issue
      */
     public function test_forced_course_group_mode_applies(): void {
         $this->resetAfterTest();
@@ -331,8 +315,6 @@ final class certificate_email_service_group_test extends advanced_testcase {
 
     /**
      * Student and additional recipient emails are unaffected by group mode.
-     *
-     * @covers ::send_issue
      */
     public function test_student_and_additional_recipients_are_unchanged(): void {
         $this->resetAfterTest();

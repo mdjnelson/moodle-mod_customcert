@@ -37,11 +37,11 @@ use ZipArchive;
  * @package    mod_customcert
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_customcert\task\generate_instance_certificates_download_task
- * @covers     \mod_customcert\task\cleanup_site_certificates_downloads_task
- * @covers     \mod_customcert\callback\file_callbacks::pluginfile
- * @covers     \mod_customcert\privacy\provider
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\task\generate_instance_certificates_download_task::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\task\cleanup_site_certificates_downloads_task::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\privacy\provider::class)]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\callback\file_callbacks::class, 'pluginfile')]
 final class generate_instance_certificates_download_task_test extends advanced_testcase {
     /**
      * The task stores a zip of the requested users' certificates and notifies the requester.
@@ -365,9 +365,9 @@ final class generate_instance_certificates_download_task_test extends advanced_t
     /**
      * Archives without a usable manifest, and the manifest itself, are never served.
      *
-     * @dataProvider invalid_manifest_provider
      * @param string|null $contents The manifest contents, or null to delete the manifest.
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalid_manifest_provider')]
     public function test_archive_is_refused_without_a_valid_manifest(?string $contents): void {
         $this->resetAfterTest();
         $this->redirectMessages();
