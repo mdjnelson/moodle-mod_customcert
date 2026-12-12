@@ -48,6 +48,7 @@ require_once(__DIR__ . '/../../../tests/fixtures/spy_element_renderer.php');
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\customcertelement_userpicture\element::class)]
 final class element_test extends advanced_testcase {
     /**
      * Helper to build a minimal element DB record.
@@ -78,8 +79,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that the element can be instantiated.
-     *
-     * @covers \customcertelement_userpicture\element
      */
     public function test_instantiation(): void {
         $el = new element($this->make_record());
@@ -88,8 +87,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that the element implements all required interfaces.
-     *
-     * @covers \customcertelement_userpicture\element
      */
     public function test_implements_interfaces(): void {
         $el = new element($this->make_record());
@@ -101,8 +98,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that normalise_data() returns width and height.
-     *
-     * @covers \customcertelement_userpicture\element::normalise_data
      */
     public function test_normalise_data_returns_expected_keys(): void {
         $el = new element($this->make_record());
@@ -114,8 +109,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that normalise_data() handles missing fields gracefully.
-     *
-     * @covers \customcertelement_userpicture\element::normalise_data
      */
     public function test_normalise_data_handles_missing_fields(): void {
         $el = new element($this->make_record());
@@ -126,8 +119,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that render_html() returns empty string when no data is set.
-     *
-     * @covers \customcertelement_userpicture\element::render_html
      */
     public function test_render_html_empty_when_no_data(): void {
         $el = new element($this->make_record());
@@ -136,8 +127,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that render_html() returns an img tag when data is set.
-     *
-     * @covers \customcertelement_userpicture\element::render_html
      */
     public function test_render_html_returns_img_tag(): void {
         $this->resetAfterTest();
@@ -154,8 +143,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that get_name() returns the element name.
-     *
-     * @covers \customcertelement_userpicture\element
      */
     public function test_get_name(): void {
         $el = new element($this->make_record());
@@ -165,8 +152,6 @@ final class element_test extends advanced_testcase {
     /**
      * PDF regression: render() must never fall back to the HTML render path when
      * a pdf_renderer passes itself in as the renderer argument.
-     *
-     * @covers \customcertelement_userpicture\element::render
      */
     public function test_render_with_pdf_renderer_does_not_call_render_html(): void {
         $el = new element($this->make_record());

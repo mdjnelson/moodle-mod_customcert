@@ -44,11 +44,15 @@ use customcertelement_text\element;
 /**
  * Tests for the element registry + bootstrap default registrations.
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_factory::class, 'create')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\element_bootstrap::class, 'register_defaults')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_registry::class, 'has')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_registry::class, 'all')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_registry::class, 'get')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_registry::class, 'register')]
 final class element_registry_test extends advanced_testcase {
     /**
      * A native element needs only the required interfaces: no base class, styling or availability hook.
-     *
-     * @covers \mod_customcert\service\element_factory::create
      */
     public function test_independent_native_element_registers_and_renders(): void {
         $record = (object)['id' => 1, 'pageid' => 2, 'name' => 'Independent', 'element' => 'independent'];
@@ -66,10 +70,6 @@ final class element_registry_test extends advanced_testcase {
 
     /**
      * Ensure default registrations register all expected keys.
-     *
-     * @covers \mod_customcert\element\element_bootstrap::register_defaults
-     * @covers \mod_customcert\service\element_registry::has
-     * @covers \mod_customcert\service\element_registry::all
      */
     public function test_register_defaults_registers_all_expected_keys(): void {
         $this->resetAfterTest();
@@ -98,9 +98,6 @@ final class element_registry_test extends advanced_testcase {
 
     /**
      * Smoke-test factory create() with a minimal stdClass record for a few types.
-     *
-     * @covers \mod_customcert\service\element_registry::create
-     * @covers \mod_customcert\service\element_registry::get
      */
     public function test_factory_create_instantiates_expected_classes(): void {
         $this->resetAfterTest();
@@ -141,8 +138,6 @@ final class element_registry_test extends advanced_testcase {
     /**
      * Registering a class that is neither a v2 element nor a legacy element subclass must
      * throw a coding_exception with a clear developer-facing message.
-     *
-     * @covers \mod_customcert\service\element_registry::register
      */
     public function test_registering_non_element_class_throws_coding_exception(): void {
         $this->resetAfterTest();

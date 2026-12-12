@@ -40,8 +40,8 @@ require_once(__DIR__ . '/fixtures/incompatible_element_fixture.php');
  * @package    mod_customcert
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_customcert\element\element_bootstrap::register_defaults
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\element_bootstrap::class, 'register_defaults')]
 final class element_bootstrap_discovery_test extends advanced_testcase {
     /**
      * Provide a fake element class for discovery (namespaced like a real plugin).

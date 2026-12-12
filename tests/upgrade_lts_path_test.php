@@ -24,7 +24,6 @@
  * @category   test
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     ::xmldb_customcert_upgrade
  */
 
 namespace mod_customcert;
@@ -44,9 +43,8 @@ use xmldb_table;
  * (font, fontsize, colour, width) alongside the data field. Columns introduced
  * after that baseline on main are completionemailed and studentemailed, plus
  * the 2025122800 visual→JSON migration that drops the discrete visual columns.
- *
- * @covers ::xmldb_customcert_upgrade
  */
+#[\PHPUnit\Framework\Attributes\CoversFunction('xmldb_customcert_upgrade')]
 final class upgrade_lts_path_test extends advanced_testcase {
     /**
      * Genuine Moodle 4.5-era (MOODLE_404_STABLE) plugin version.
@@ -75,8 +73,6 @@ final class upgrade_lts_path_test extends advanced_testcase {
      * assert the supported final schema/data shape.
      *
      * This is intentionally distinct from any 5.2 → 5.3 incremental coverage.
-     *
-     * @covers ::xmldb_customcert_upgrade
      */
     public function test_direct_moodle_45_to_53_upgrade_migrates_schema_and_element_data(): void {
         global $CFG;
@@ -105,8 +101,6 @@ final class upgrade_lts_path_test extends advanced_testcase {
      * Both paths start from the same logical 4.5-era fixture values; the 5.2
      * path pre-applies the migrations that MOODLE_502_STABLE already contained,
      * then runs only the residual main upgrade steps.
-     *
-     * @covers ::xmldb_customcert_upgrade
      */
     public function test_direct_45_and_incremental_52_paths_reach_equivalent_final_state(): void {
         global $DB, $CFG;

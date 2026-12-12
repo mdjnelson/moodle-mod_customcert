@@ -35,6 +35,9 @@ use mod_customcert\service\issue_repository;
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\callback\course_callbacks::class, 'reset_userdata')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\callback\course_callbacks::class, 'user_outline')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\callback\course_callbacks::class, 'user_complete')]
 final class course_callbacks_test extends advanced_testcase {
     /**
      * Test set up.
@@ -48,8 +51,6 @@ final class course_callbacks_test extends advanced_testcase {
     /**
      * reset_userdata() must only delete issues for the course being reset, leaving issues in
      * other courses (even ones using the same element/template shape) untouched.
-     *
-     * @covers \mod_customcert\callback\course_callbacks::reset_userdata
      */
     public function test_reset_userdata_only_deletes_issues_for_the_given_course(): void {
         $this->setAdminUser();
@@ -84,8 +85,6 @@ final class course_callbacks_test extends advanced_testcase {
     /**
      * reset_userdata() must not touch any issues, and must return an empty status array, when
      * reset_customcert was not selected.
-     *
-     * @covers \mod_customcert\callback\course_callbacks::reset_userdata
      */
     public function test_reset_userdata_noop_when_not_selected(): void {
         $this->setAdminUser();
@@ -104,9 +103,6 @@ final class course_callbacks_test extends advanced_testcase {
 
     /**
      * user_outline() and user_complete() must accept the cm_info object Moodle passes for $mod.
-     *
-     * @covers \mod_customcert\callback\course_callbacks::user_outline
-     * @covers \mod_customcert\callback\course_callbacks::user_complete
      */
     public function test_user_outline_and_complete_accept_cm_info(): void {
         $course = $this->getDataGenerator()->create_course();

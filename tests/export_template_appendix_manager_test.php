@@ -34,10 +34,9 @@ use context_system;
 
 /**
  * Tests for export\template_appendix_manager.
- *
- * @group      mod_customcert
- * @covers     \mod_customcert\export\template_appendix_manager
  */
+#[\PHPUnit\Framework\Attributes\Group('mod_customcert')]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\export\template_appendix_manager::class)]
 final class export_template_appendix_manager_test extends advanced_testcase {
     /** @var template_appendix_manager */
     private template_appendix_manager $manager;

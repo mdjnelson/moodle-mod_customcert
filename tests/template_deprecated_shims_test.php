@@ -45,6 +45,15 @@ use stdClass;
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'save')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'add_page')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'save_page')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'delete')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'delete_page')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'delete_element')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'generate_pdf')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'copy_to_template')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'move_item')]
 final class template_deprecated_shims_test extends advanced_testcase {
     public function setUp(): void {
         $this->resetAfterTest();
@@ -80,16 +89,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * All nine restored methods must match the released Moodle 5.2 declarations exactly.
-     *
-     * @covers \mod_customcert\template::save
-     * @covers \mod_customcert\template::add_page
-     * @covers \mod_customcert\template::save_page
-     * @covers \mod_customcert\template::delete
-     * @covers \mod_customcert\template::delete_page
-     * @covers \mod_customcert\template::delete_element
-     * @covers \mod_customcert\template::generate_pdf
-     * @covers \mod_customcert\template::copy_to_template
-     * @covers \mod_customcert\template::move_item
      */
     public function test_shim_declarations_match_released_52_surface(): void {
         $expectations = [
@@ -201,8 +200,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * save() should persist and rename via the service, firing template_updated for non-system contexts.
-     *
-     * @covers \mod_customcert\template::save
      */
     public function test_save_renames_template_via_service(): void {
         global $DB;
@@ -226,8 +223,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * add_page() should return the new page id and preserve the default template_updated event flag.
-     *
-     * @covers \mod_customcert\template::add_page
      */
     public function test_add_page_returns_id_and_preserves_default_event(): void {
         global $DB;
@@ -252,8 +247,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * add_page(false) should still create the page but suppress the template_updated event.
-     *
-     * @covers \mod_customcert\template::add_page
      */
     public function test_add_page_false_suppresses_template_updated_event(): void {
         global $DB;
@@ -276,8 +269,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
     /**
      * save_page() should persist page layout changes without forcing a template_updated event,
      * matching the released 5.2 delegation to template_service::save_pages() with its default flag.
-     *
-     * @covers \mod_customcert\template::save_page
      */
     public function test_save_page_persists_layout_without_template_updated_event(): void {
         global $DB;
@@ -311,8 +302,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * delete() should return true and cascade through the service, removing pages and elements.
-     *
-     * @covers \mod_customcert\template::delete
      */
     public function test_delete_returns_true_and_cascades(): void {
         global $DB;
@@ -347,8 +336,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * delete_page() must delete a page belonging to the template.
-     *
-     * @covers \mod_customcert\template::delete_page
      */
     public function test_delete_page_same_template_succeeds(): void {
         global $DB;
@@ -365,8 +352,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
     /**
      * delete_page() must reject a page belonging to a different template; the current ownership
      * check must not be bypassed by the shim.
-     *
-     * @covers \mod_customcert\template::delete_page
      */
     public function test_delete_page_rejects_foreign_page(): void {
         global $DB;
@@ -389,8 +374,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * delete_element() must delete an element belonging to the template.
-     *
-     * @covers \mod_customcert\template::delete_element
      */
     public function test_delete_element_same_template_succeeds(): void {
         global $DB;
@@ -415,8 +398,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
     /**
      * delete_element() must reject an element belonging to a different template; the current
      * ownership check must not be bypassed by the shim.
-     *
-     * @covers \mod_customcert\template::delete_element
      */
     public function test_delete_element_rejects_foreign_element(): void {
         global $DB;
@@ -447,8 +428,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * generate_pdf(..., $return = true) must return non-empty PDF bytes from the current PDF service.
-     *
-     * @covers \mod_customcert\template::generate_pdf
      */
     public function test_generate_pdf_returns_pdf_bytes(): void {
         global $DB, $USER;
@@ -482,8 +461,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
     /**
      * copy_to_template() must copy pages/elements from the source ($this) into the target,
      * leaving the source intact.
-     *
-     * @covers \mod_customcert\template::copy_to_template
      */
     public function test_copy_to_template_copies_pages_and_elements(): void {
         global $DB;
@@ -518,8 +495,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * move_item() must reorder pages belonging to the template.
-     *
-     * @covers \mod_customcert\template::move_item
      */
     public function test_move_item_reorders_pages(): void {
         global $DB;
@@ -540,8 +515,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
     /**
      * move_item() must reject a page belonging to a different template; the current ownership
      * check must not be bypassed by the shim.
-     *
-     * @covers \mod_customcert\template::move_item
      */
     public function test_move_item_rejects_foreign_page(): void {
         $templatea = template::create('Move item owner A', context_system::instance()->id);

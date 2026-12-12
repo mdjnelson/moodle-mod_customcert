@@ -56,12 +56,11 @@ require_once(__DIR__ . '/legacy_compatibility_diagnostic_test_trait.php');
 
 /**
  * Proves a real restore migrates and dispatches a legacy third-party element correctly.
- *
- * @covers \restore_customcert_activity_structure_step::process_customcert_element
- * @covers \restore_customcert_activity_task::after_restore
- * @covers \mod_customcert\element\legacy_element_adapter::after_restore_from_backup
- * @covers \mod_customcert\service\element_factory::create_from_record
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\restore_customcert_activity_structure_step::class, 'process_customcert_element')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\restore_customcert_activity_task::class, 'after_restore')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'after_restore_from_backup')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_factory::class, 'create_from_record')]
 final class restore_legacy_third_party_element_test extends advanced_testcase {
     use \mod_customcert\tests\legacy_compatibility_diagnostic_test_trait;
 

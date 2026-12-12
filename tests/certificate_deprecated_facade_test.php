@@ -42,6 +42,7 @@ use stdClass;
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\certificate::class)]
 final class certificate_deprecated_facade_test extends advanced_testcase {
     public function setUp(): void {
         $this->resetAfterTest();
@@ -78,8 +79,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
     /**
      * class_exists() and all six qualified constants resolve with their released-5.2 values and
      * declared types.
-     *
-     * @covers \mod_customcert\certificate
      */
     public function test_class_and_constants_resolve(): void {
         $this->assertTrue(class_exists(certificate::class));
@@ -108,21 +107,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
     /**
      * All 14 restored static methods must match the released Moodle 5.2 declarations exactly,
      * including the historical (non-normalised) $groupmode argument positions.
-     *
-     * @covers \mod_customcert\certificate::set_protection
-     * @covers \mod_customcert\certificate::upload_files
-     * @covers \mod_customcert\certificate::get_fonts
-     * @covers \mod_customcert\certificate::get_font_sizes
-     * @covers \mod_customcert\certificate::get_course_time
-     * @covers \mod_customcert\certificate::download_all_issues_for_instance
-     * @covers \mod_customcert\certificate::download_all_for_site
-     * @covers \mod_customcert\certificate::get_issues
-     * @covers \mod_customcert\certificate::get_number_of_issues
-     * @covers \mod_customcert\certificate::get_conditional_issues_sql
-     * @covers \mod_customcert\certificate::get_number_of_certificates_for_user
-     * @covers \mod_customcert\certificate::get_certificates_for_user
-     * @covers \mod_customcert\certificate::issue_certificate
-     * @covers \mod_customcert\certificate::generate_code
      */
     public function test_declarations_match_released_52_surface(): void {
         $expectations = [
@@ -257,8 +241,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
 
     /**
      * set_protection() matches form_service for representative protection combinations.
-     *
-     * @covers \mod_customcert\certificate::set_protection
      */
     public function test_set_protection_delegates(): void {
         $combos = [
@@ -279,8 +261,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
 
     /**
      * upload_files() retains the released 'image' default and forwards an explicit filearea.
-     *
-     * @covers \mod_customcert\certificate::upload_files
      */
     public function test_upload_files_default_and_explicit_filearea(): void {
         $this->setAdminUser();
@@ -328,9 +308,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
 
     /**
      * get_fonts()/get_font_sizes() return exactly what element_helper returns.
-     *
-     * @covers \mod_customcert\certificate::get_fonts
-     * @covers \mod_customcert\certificate::get_font_sizes
      */
     public function test_font_helpers_delegate(): void {
         $this->assertSame(element_helper::get_fonts(), certificate::get_fonts());
@@ -346,8 +323,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
 
     /**
      * get_course_time() forwards the compatibility default (userid = 0) and an explicit userid.
-     *
-     * @covers \mod_customcert\certificate::get_course_time
      */
     public function test_get_course_time_forwards_default_and_explicit_user(): void {
         $this->setAdminUser();
@@ -367,8 +342,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
 
     /**
      * get_issues() honours paging/sorting and returns the current repository row shape.
-     *
-     * @covers \mod_customcert\certificate::get_issues
      */
     public function test_get_issues_paging_sorting_and_row_shape(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -411,10 +384,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
      * A falsy legacy $groupmode argument cannot bypass current group/capability restrictions:
      * for a viewer without moodle/site:accessallgroups and no selected group, results stay
      * empty regardless of what the caller claims.
-     *
-     * @covers \mod_customcert\certificate::get_issues
-     * @covers \mod_customcert\certificate::get_number_of_issues
-     * @covers \mod_customcert\certificate::get_conditional_issues_sql
      */
     public function test_group_mode_mismatch_cannot_bypass_current_restrictions(): void {
         $course = $this->getDataGenerator()->create_course([
@@ -463,9 +432,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
      * Inverse mismatch: when the current CM/capabilities do not restrict visibility (viewer can
      * access all groups), a legacy caller falsely claiming a restrictive groupmode still gets the
      * current, unrestricted result rather than a compatibility-driven restriction.
-     *
-     * @covers \mod_customcert\certificate::get_issues
-     * @covers \mod_customcert\certificate::get_number_of_issues
      */
     public function test_group_mode_argument_ignored_when_viewer_can_access_all_groups(): void {
         $course = $this->getDataGenerator()->create_course([
@@ -501,9 +467,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
     /**
      * User certificate count/list delegate to certificate_repository, including pagination and
      * the current default sort when $sort is omitted.
-     *
-     * @covers \mod_customcert\certificate::get_number_of_certificates_for_user
-     * @covers \mod_customcert\certificate::get_certificates_for_user
      */
     public function test_user_certificate_methods_delegate(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -554,8 +517,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
     /**
      * issue_certificate() returns the inserted issue id and preserves current service semantics:
      * emailed = 0, studentemailed = 0, a populated code, and a single issue_created event.
-     *
-     * @covers \mod_customcert\certificate::issue_certificate
      */
     public function test_issue_certificate_preserves_current_semantics(): void {
         global $DB;
@@ -587,8 +548,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
     /**
      * generate_code() forwards to the current service and returns a service-generated string for
      * both supported code-generation settings.
-     *
-     * @covers \mod_customcert\certificate::generate_code
      */
     public function test_generate_code_forwards_to_service(): void {
         set_config('codegenerationmethod', '0', 'customcert');
@@ -611,8 +570,6 @@ final class certificate_deprecated_facade_test extends advanced_testcase {
      * call. Terminal archive/send behaviour remains covered by
      * tests/certificate_download_service_test.php, which injects a stub sendfile callable
      * directly into the service.
-     *
-     * @covers \mod_customcert\certificate::download_all_for_site
      */
     public function test_download_all_for_site_deprecates_and_delegates_on_empty_site(): void {
         certificate::download_all_for_site();

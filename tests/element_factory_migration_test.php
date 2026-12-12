@@ -55,11 +55,10 @@ use mod_customcert\service\element_registry;
  * @package    mod_customcert
  * @category   test
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_factory::class, 'create')]
 final class element_factory_migration_test extends advanced_testcase {
     /**
      * Ensure the factory returns the migrated element directly for all migrated types.
-     *
-     * @covers \mod_customcert\service\element_factory::create
      */
     public function test_create_returns_concrete_for_migrated_elements(): void {
         $this->resetAfterTest();

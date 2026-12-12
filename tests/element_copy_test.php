@@ -46,6 +46,9 @@ use moodle_exception;
 /**
  * Tests for consolidated element copy logic.
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'copy_element')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'copy_page')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'copy_to_template')]
 final class element_copy_test extends advanced_testcase {
     use \mod_customcert\tests\legacy_compatibility_diagnostic_test_trait;
 
@@ -98,8 +101,6 @@ final class element_copy_test extends advanced_testcase {
 
     /**
      * Test that copy_element correctly duplicates an element.
-     *
-     * @covers \mod_customcert\service\element_repository::copy_element
      */
     public function test_copy_element(): void {
         global $DB;
@@ -141,8 +142,6 @@ final class element_copy_test extends advanced_testcase {
     /**
      * Test that copy_element() invokes copy_from() on copyable elements, passes it the expected
      * source record, and that the result is reflected on the returned instance.
-     *
-     * @covers \mod_customcert\service\element_repository::copy_element
      */
     public function test_copy_element_invokes_copy_from_on_success(): void {
         global $DB;
@@ -179,8 +178,6 @@ final class element_copy_test extends advanced_testcase {
     /**
      * Test that when copy_from() returns false, the newly inserted row is cleaned up and
      * copy_element() reports failure.
-     *
-     * @covers \mod_customcert\service\element_repository::copy_element
      */
     public function test_copy_element_cleans_up_on_copy_from_failure(): void {
         global $DB;
@@ -214,8 +211,6 @@ final class element_copy_test extends advanced_testcase {
     /**
      * Native v2 copyable_element_interface takes precedence over legacy copy_element()
      * dispatch, and never triggers any legacy-copy diagnostic (#984).
-     *
-     * @covers \mod_customcert\service\element_repository::copy_element
      */
     public function test_copy_element_native_v2_copyable_takes_precedence_over_legacy_dispatch(): void {
         global $DB;
@@ -253,8 +248,6 @@ final class element_copy_test extends advanced_testcase {
      * 5.3 (#981 removed renderable_element_interface from the legacy base). copy_from() on
      * the wrapped inner element must still take precedence over the deprecated legacy
      * copy_element() dispatch, and no legacy-copy diagnostic must be emitted (#984).
-     *
-     * @covers \mod_customcert\service\element_repository::copy_element
      */
     public function test_copy_element_adapter_wrapped_copyable_uses_copy_from(): void {
         global $DB;
@@ -302,8 +295,6 @@ final class element_copy_test extends advanced_testcase {
     /**
      * The same adapter-wrapped copyable population removes the copied row and reports
      * failure when copy_from() returns false, exactly like the native v2 failure path (#984).
-     *
-     * @covers \mod_customcert\service\element_repository::copy_element
      */
     public function test_copy_element_adapter_wrapped_copyable_cleans_up_on_copy_from_failure(): void {
         global $DB;
@@ -341,8 +332,6 @@ final class element_copy_test extends advanced_testcase {
      * A genuine legacy element whose concrete class overrides the deprecated
      * element::copy_element() hook is dispatched to it, receiving the historical source
      * record, when the copy succeeds (#984).
-     *
-     * @covers \mod_customcert\service\element_repository::copy_element
      */
     public function test_copy_element_dispatches_to_legacy_copy_element_override(): void {
         global $DB;
@@ -386,8 +375,6 @@ final class element_copy_test extends advanced_testcase {
     /**
      * A genuine legacy copy_element() override returning strict false causes the copied row
      * to be removed and the copy to be reported as failed (#984).
-     *
-     * @covers \mod_customcert\service\element_repository::copy_element
      */
     public function test_copy_element_legacy_override_returning_false_removes_copy(): void {
         global $DB;
@@ -430,8 +417,6 @@ final class element_copy_test extends advanced_testcase {
 
     /**
      * Test that copy_page does not increment its count for an element whose copy_from() fails.
-     *
-     * @covers \mod_customcert\service\element_repository::copy_page
      */
     public function test_copy_page_does_not_count_copy_from_failure(): void {
         global $DB;
@@ -459,8 +444,6 @@ final class element_copy_test extends advanced_testcase {
     /**
      * Test that copy_to_template does not emit element_created for an element whose copy_from()
      * fails.
-     *
-     * @covers \mod_customcert\service\template_service::copy_to_template
      */
     public function test_copy_to_template_does_not_emit_event_on_copy_from_failure(): void {
         global $DB;
@@ -495,8 +478,6 @@ final class element_copy_test extends advanced_testcase {
 
     /**
      * Test that copy_page uses consolidated logic and does not fire events.
-     *
-     * @covers \mod_customcert\service\element_repository::copy_page
      */
     public function test_copy_page_does_not_fire_events(): void {
         global $DB;
@@ -527,8 +508,6 @@ final class element_copy_test extends advanced_testcase {
 
     /**
      * Test that copy_to_template uses consolidated logic and fires events.
-     *
-     * @covers \mod_customcert\service\template_service::copy_to_template
      */
     public function test_copy_to_template_fires_events(): void {
         global $DB;
@@ -556,8 +535,6 @@ final class element_copy_test extends advanced_testcase {
     /**
      * Characterization test: copy_page() historically let an unresolvable element type throw,
      * aborting the copy rather than silently skipping it. Verify this is preserved.
-     *
-     * @covers \mod_customcert\service\element_repository::copy_page
      */
     public function test_copy_page_throws_for_unregistered_element_type(): void {
         global $DB;
@@ -585,8 +562,6 @@ final class element_copy_test extends advanced_testcase {
      * Characterization test: copy_to_template() historically tolerated an unresolvable element
      * type by leaving the inserted row in place and skipping without emitting element_created
      * or raising an error. Verify this is preserved.
-     *
-     * @covers \mod_customcert\service\template_service::copy_to_template
      */
     public function test_copy_to_template_tolerates_unregistered_element_type(): void {
         global $DB;
