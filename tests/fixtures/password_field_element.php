@@ -41,6 +41,7 @@ class password_field_element extends form_element_test_element {
      */
     public function build_form(MoodleQuickForm $mform): void {
         $mform->addElement('text', 'label', 'Label');
+        $mform->setType('label', PARAM_TEXT);
         $mform->addElement('password', 'pin', 'PIN');
         $group = [$mform->createElement('passwordunmask', 'apikey', 'API key', [])];
         $mform->addGroup($group, 'keygroup', 'Key', ' ', false);
