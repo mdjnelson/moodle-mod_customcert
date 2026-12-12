@@ -21,9 +21,6 @@
  * @category   test
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @coversDefaultClass \mod_customcert\service\template_repository
- * @covers \mod_customcert\local\ordering
- * @covers \mod_customcert\local\paging
  */
 
 namespace mod_customcert;
@@ -37,6 +34,12 @@ use advanced_testcase;
 /**
  * Tests for template_repository behaviour (ordering, paging, validation, duplication naming).
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\local\ordering::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\local\paging::class)]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_repository::class, 'list_by_context')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_repository::class, 'create')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_repository::class, 'update')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_repository::class, 'duplicate')]
 final class template_repository_test extends advanced_testcase {
     /** @var template_repository */
     private template_repository $repo;
@@ -49,8 +52,6 @@ final class template_repository_test extends advanced_testcase {
 
     /**
      * Test ordering and paging.
-     *
-     * @covers \mod_customcert\service\template_repository::list_by_context
      */
     public function test_list_by_context_orders_and_pages(): void {
         $generator = $this->getDataGenerator();
@@ -89,9 +90,6 @@ final class template_repository_test extends advanced_testcase {
 
     /**
      * Test duplicate validation and naming.
-     *
-     * @covers \mod_customcert\service\template_repository::create
-     * @covers \mod_customcert\service\template_repository::update
      */
     public function test_create_update_duplicate_validation_and_naming(): void {
         $generator = $this->getDataGenerator();
@@ -113,8 +111,6 @@ final class template_repository_test extends advanced_testcase {
 
     /**
      * Test duplicate naming policies.
-     *
-     * @covers \mod_customcert\service\template_repository::duplicate
      */
     public function test_duplicate_naming_policy_and_empty_source_name(): void {
         global $DB;

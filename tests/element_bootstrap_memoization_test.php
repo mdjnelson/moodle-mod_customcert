@@ -32,8 +32,8 @@ use mod_customcert\tests\fixtures\fake_element_fixture;
  * @category   test
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_customcert\element\element_bootstrap::register_defaults
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\element_bootstrap::class, 'register_defaults')]
 final class element_bootstrap_memoization_test extends advanced_testcase {
     protected function setUp(): void {
         $this->resetAfterTest();
@@ -42,9 +42,8 @@ final class element_bootstrap_memoization_test extends advanced_testcase {
 
     /**
      * The second registry build should not trigger another provider scan within the same request.
-     *
-     * @runInSeparateProcess
      */
+    #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
     public function test_provider_called_once_per_request(): void {
         // Create a unique fake type for this run and alias the fixture class to it before discovery.
         $uniq = 'fakecache_' . bin2hex(random_bytes(4));

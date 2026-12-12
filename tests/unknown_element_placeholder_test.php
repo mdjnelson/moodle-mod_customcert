@@ -33,8 +33,8 @@ use context_system;
  * @category   test
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_customcert\service\element_repository::load_by_page_id
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'load_by_page_id')]
 final class unknown_element_placeholder_test extends advanced_testcase {
     protected function setUp(): void {
         $this->resetAfterTest();

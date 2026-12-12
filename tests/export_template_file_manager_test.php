@@ -43,10 +43,9 @@ use context_system;
 
 /**
  * Tests for export\template_file_manager.
- *
- * @group      mod_customcert
- * @covers     \mod_customcert\export\template_file_manager
  */
+#[\PHPUnit\Framework\Attributes\Group('mod_customcert')]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\export\template_file_manager::class)]
 final class export_template_file_manager_test extends advanced_testcase {
     /** @var clock */
     private clock $clock;
@@ -347,8 +346,6 @@ final class export_template_file_manager_test extends advanced_testcase {
      * A well-formed ZIP that contains a safe explicit directory entry (e.g. 'files/') must
      * be accepted. Some ZIP creators include these structural markers; they are skipped after
      * all safety checks pass.
-     *
-     * @covers \mod_customcert\export\template_file_manager
      */
     public function test_import_accepts_zip_with_directory_entries(): void {
         $tempdir = $this->make_hostile_zip([

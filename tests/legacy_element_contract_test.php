@@ -48,12 +48,11 @@ use stdClass;
 
 /**
  * Tests that unchanged historical elements load and work through the legacy adapter.
- *
- * @covers \mod_customcert\element
- * @covers \mod_customcert\element\legacy_element_adapter
- * @covers \mod_customcert\service\element_factory
- * @covers \mod_customcert\service\element_registry
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\element::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\element\legacy_element_adapter::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\element_factory::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\element_registry::class)]
 final class legacy_element_contract_test extends advanced_testcase {
     /** @var array<string, string|null> Cached isolated class-load failures keyed by fixture path. */
     private static array $loadresults = [];

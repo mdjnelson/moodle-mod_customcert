@@ -33,10 +33,9 @@ use stdClass;
 
 /**
  * Tests for element::get_data() BC unwrapping and element::is_generic_migration_wrapper().
- *
- * @covers \mod_customcert\element::get_data
- * @covers \mod_customcert\element::is_generic_migration_wrapper
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element::class, 'get_data')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element::class, 'is_generic_migration_wrapper')]
 final class element_bc_get_data_test extends \advanced_testcase {
     /**
      * Build a minimal element record with the given data string and optional element type.
@@ -163,10 +162,10 @@ final class element_bc_get_data_test extends \advanced_testcase {
     /**
      * Tests is_generic_migration_wrapper() with various JSON inputs.
      *
-     * @dataProvider wrapper_detection_provider
      * @param string $data
      * @param bool $expected
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('wrapper_detection_provider')]
     public function test_is_generic_migration_wrapper(string $data, bool $expected): void {
         $this->assertSame($expected, element::is_generic_migration_wrapper($data));
     }

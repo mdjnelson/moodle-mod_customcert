@@ -22,7 +22,6 @@
  * @category   test
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers \mod_customcert\element
  */
 
 declare(strict_types=1);
@@ -57,6 +56,9 @@ use stdClass;
  * Tests proving that structured-payload classification is based on the current
  * persistence contract, not plugin identity.
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\element::class)]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\export\element::class, 'import')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'create')]
 final class issue_999_structured_third_party_payload_test extends advanced_testcase {
     /**
      * Build a minimal element DB-shaped record.
@@ -103,8 +105,6 @@ final class issue_999_structured_third_party_payload_test extends advanced_testc
 
     /**
      * A migrated third-party element's wrapper-shaped JSON must stay JSON.
-     *
-     * @covers \mod_customcert\element::get_data
      */
     public function test_migrated_third_party_structured_element_returns_json(): void {
         $data = json_encode([
@@ -133,8 +133,6 @@ final class issue_999_structured_third_party_payload_test extends advanced_testc
 
     /**
      * Plugin-specific keys (not wrapper-shaped at all) also stay JSON.
-     *
-     * @covers \mod_customcert\element::get_data
      */
     public function test_migrated_third_party_element_with_custom_keys_returns_json(): void {
         $data = json_encode(['first' => 'A', 'second' => 'B']);
@@ -148,8 +146,6 @@ final class issue_999_structured_third_party_payload_test extends advanced_testc
     /**
      * Bundled elements keep their full JSON payload, proving the distinction is the
      * persistence contract, not a bundled-name allowlist.
-     *
-     * @covers \mod_customcert\element::get_data
      */
     public function test_bundled_element_with_wrapper_shaped_payload_returns_json(): void {
         $data = json_encode([
@@ -169,9 +165,6 @@ final class issue_999_structured_third_party_payload_test extends advanced_testc
 
     /**
      * Genuine legacy scalar consumers must keep unwrapping.
-     *
-     * @covers \mod_customcert\element::get_data
-     * @covers \mod_customcert\element::get_raw_data
      */
     public function test_genuine_legacy_scalar_consumer_still_unwraps(): void {
         $data = json_encode([
@@ -192,9 +185,6 @@ final class issue_999_structured_third_party_payload_test extends advanced_testc
     /**
      * A native v2 element with no custom save/normalise behaviour still keeps its
      * structured JSON: the render contract alone is also a valid "current" signal.
-     *
-     * @covers \mod_customcert\element::get_data
-     * @covers \mod_customcert\element::get_raw_data
      */
     public function test_native_v2_element_without_persistable_is_not_unwrapped(): void {
         $registry = new element_registry();
@@ -222,9 +212,6 @@ final class issue_999_structured_third_party_payload_test extends advanced_testc
 
     /**
      * A persistable third-party element's imported payload must stay structured.
-     *
-     * @covers \mod_customcert\element::get_data
-     * @covers \mod_customcert\export\element::import
      */
     public function test_imported_structured_payload_is_not_unwrapped_for_persistable_element(): void {
         global $DB;
@@ -270,9 +257,6 @@ final class issue_999_structured_third_party_payload_test extends advanced_testc
     /**
      * A renderable, non-persistable element's imported payload must stay structured,
      * even though the exporter's own field happens to be named 'value'.
-     *
-     * @covers \mod_customcert\element::get_data
-     * @covers \mod_customcert\export\element::import
      */
     public function test_imported_structured_payload_is_not_unwrapped_for_current_third_party_element(): void {
         global $DB;
@@ -319,8 +303,6 @@ final class issue_999_structured_third_party_payload_test extends advanced_testc
 
     /**
      * Full pipeline: create()/reload round trip through element_repository keeps JSON intact.
-     *
-     * @covers \mod_customcert\service\element_repository::create
      */
     public function test_migrated_third_party_element_survives_persistence_round_trip(): void {
         global $DB;
