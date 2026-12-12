@@ -53,8 +53,6 @@ final class privacy_provider_test extends provider_testcase {
 
     /**
      * Test for provider::get_contexts_for_userid().
-     *
-     * @covers \provider::get_contexts_for_userid
      */
     public function test_get_contexts_for_userid(): void {
         $this->resetAfterTest();
@@ -84,8 +82,6 @@ final class privacy_provider_test extends provider_testcase {
 
     /**
      * Test for provider::get_users_in_context().
-     *
-     * @covers \provider::get_users_in_context()
      */
     public function test_get_users_in_context(): void {
         $this->resetAfterTest();
@@ -125,8 +121,6 @@ final class privacy_provider_test extends provider_testcase {
 
     /**
      * Test for provider::get_users_in_context() with invalid context type.
-     *
-     * @covers \provider::get_users_in_context()
      */
     public function test_get_users_in_context_invalid_context_type(): void {
         $systemcontext = context_system::instance();
@@ -139,8 +133,6 @@ final class privacy_provider_test extends provider_testcase {
 
     /**
      * Test for provider::export_user_data().
-     *
-     * @covers \provider::export_user_data()
      */
     public function test_export_for_context(): void {
         $this->resetAfterTest();
@@ -176,8 +168,6 @@ final class privacy_provider_test extends provider_testcase {
 
     /**
      * Test for provider::delete_data_for_all_users_in_context().
-     *
-     * @covers \provider::delete_data_for_all_users_in_context()
      */
     public function test_delete_data_for_all_users_in_context(): void {
         global $DB;
@@ -218,8 +208,6 @@ final class privacy_provider_test extends provider_testcase {
 
     /**
      * Test for provider::delete_data_for_user().
-     *
-     * @covers \provider::delete_data_for_user()
      */
     public function test_delete_data_for_user(): void {
         global $DB;
@@ -262,8 +250,6 @@ final class privacy_provider_test extends provider_testcase {
 
     /**
      * Test for provider::delete_data_for_users().
-     *
-     * @covers \provider::delete_data_for_users()
      */
     public function test_delete_data_for_users(): void {
         global $DB;
@@ -332,8 +318,6 @@ final class privacy_provider_test extends provider_testcase {
 
     /**
      * Stored certificates are exported with the data of their recipient only.
-     *
-     * @covers \mod_customcert\privacy\provider::export_user_data
      */
     public function test_export_includes_stored_certificate(): void {
         $this->resetAfterTest();
@@ -352,8 +336,6 @@ final class privacy_provider_test extends provider_testcase {
 
     /**
      * Deleting one user's data deletes their stored certificate, not another user's.
-     *
-     * @covers \mod_customcert\privacy\provider::delete_data_for_user
      */
     public function test_delete_data_for_user_deletes_stored_certificate(): void {
         $this->resetAfterTest();
@@ -372,8 +354,6 @@ final class privacy_provider_test extends provider_testcase {
 
     /**
      * Deleting the data of some users in a context deletes their stored certificates only.
-     *
-     * @covers \mod_customcert\privacy\provider::delete_data_for_users
      */
     public function test_delete_data_for_users_deletes_stored_certificates(): void {
         $this->resetAfterTest();
@@ -389,8 +369,6 @@ final class privacy_provider_test extends provider_testcase {
 
     /**
      * Deleting all data in a context deletes every stored certificate of the activity, and no others.
-     *
-     * @covers \mod_customcert\privacy\provider::delete_data_for_all_users_in_context
      */
     public function test_delete_data_for_all_users_deletes_stored_certificates(): void {
         $this->resetAfterTest();

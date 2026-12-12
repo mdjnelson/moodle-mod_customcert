@@ -24,7 +24,6 @@
  * @category   test
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     ::xmldb_customcert_upgrade
  */
 
 namespace mod_customcert;
@@ -45,9 +44,8 @@ use xmldb_table;
  * after that baseline on MOODLE_502_STABLE are completionemailed and
  * studentemailed, plus the 2025122800 visual→JSON migration that drops the
  * discrete visual columns.
- *
- * @covers ::xmldb_customcert_upgrade
  */
+#[\PHPUnit\Framework\Attributes\CoversFunction('xmldb_customcert_upgrade')]
 final class upgrade_lts_path_test extends advanced_testcase {
     /**
      * Genuine Moodle 4.5-era (MOODLE_404_STABLE) plugin version.
@@ -66,8 +64,6 @@ final class upgrade_lts_path_test extends advanced_testcase {
      * Direct LTS upgrade: seed a genuine Moodle 4.5-era schema/data state, run
      * xmldb_customcert_upgrade() from that version through the actual cumulative
      * MOODLE_502_STABLE upgrade path, and assert the supported final schema/data shape.
-     *
-     * @covers ::xmldb_customcert_upgrade
      */
     public function test_direct_moodle_45_to_52_upgrade_migrates_schema_and_element_data(): void {
         global $CFG;
@@ -90,8 +86,6 @@ final class upgrade_lts_path_test extends advanced_testcase {
     /**
      * The keeplocalcopy upgrade step can be repeated, for example after an interrupted upgrade or when the
      * column was already added by the same step on another branch, without losing data.
-     *
-     * @covers ::xmldb_customcert_upgrade
      */
     public function test_keeplocalcopy_upgrade_step_is_idempotent(): void {
         global $CFG, $DB;

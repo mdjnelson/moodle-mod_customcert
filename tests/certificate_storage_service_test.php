@@ -37,8 +37,8 @@ require_once(__DIR__ . '/fixtures/stored_certificate_helpers.php');
  * @package    mod_customcert
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_customcert\service\certificate_storage_service
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\certificate_storage_service::class)]
 final class certificate_storage_service_test extends advanced_testcase {
     use stored_certificate_helpers;
 
