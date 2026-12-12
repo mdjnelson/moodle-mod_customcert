@@ -140,6 +140,17 @@ final class issue_968_raw_data_persistence_test extends advanced_testcase {
     }
 
     /**
+     * Assert the debugging message raised when an element still relies on the deprecated save_unique_data().
+     */
+    private function assert_legacy_save_unique_data_deprecated(): void {
+        $this->assertDebuggingCalled(
+            "save_unique_data() is deprecated since Moodle 5.2. Implement " .
+            "mod_customcert\\element\\persistable_element_interface::normalise_data() instead.",
+            DEBUG_DEVELOPER
+        );
+    }
+
+    /**
      * (a) Legacy save: repository save() must preserve the full JSON object in the DB,
      * while get_data() must still return the historical scalar compatibility value.
      */
@@ -308,6 +319,7 @@ final class issue_968_raw_data_persistence_test extends advanced_testcase {
         ];
 
         $normaliseddata = persistence_helper::to_json_data($transient, $formdata);
+        $this->assert_legacy_save_unique_data_deprecated();
         $decoded = json_decode($normaliseddata, true);
 
         // Must remain structured: "first"/"second" as top-level keys, never a
@@ -386,6 +398,7 @@ final class issue_968_raw_data_persistence_test extends advanced_testcase {
         ];
 
         $normaliseddata = persistence_helper::to_json_data($existing, $formdata);
+        $this->assert_legacy_save_unique_data_deprecated();
         $decoded = json_decode($normaliseddata, true);
         $this->assertArrayNotHasKey('value', $decoded);
         $this->assertArrayNotHasKey('stale', $decoded, 'Stale previous plugin-specific fields must not be resurrected.');
@@ -449,18 +462,22 @@ final class issue_968_raw_data_persistence_test extends advanced_testcase {
 
         $formdata = (object) ['value' => '[1,2,3]'];
         $decoded = json_decode(persistence_helper::to_json_data($transient, $formdata), true);
+        $this->assert_legacy_save_unique_data_deprecated();
         $this->assertSame('[1,2,3]', $decoded['value'], 'A JSON list string must not be treated as a structured object.');
 
         $formdata = (object) ['value' => '42'];
         $decoded = json_decode(persistence_helper::to_json_data($transient, $formdata), true);
+        $this->assert_legacy_save_unique_data_deprecated();
         $this->assertSame('42', $decoded['value'], 'A JSON scalar-number string must not be treated as a structured object.');
 
         $formdata = (object) ['value' => 'true'];
         $decoded = json_decode(persistence_helper::to_json_data($transient, $formdata), true);
+        $this->assert_legacy_save_unique_data_deprecated();
         $this->assertSame('true', $decoded['value'], 'A JSON boolean string must not be treated as a structured object.');
 
         $formdata = (object) ['value' => 'plain-string'];
         $decoded = json_decode(persistence_helper::to_json_data($transient, $formdata), true);
+        $this->assert_legacy_save_unique_data_deprecated();
         $this->assertSame('plain-string', $decoded['value']);
     }
 
@@ -548,6 +565,7 @@ final class issue_968_raw_data_persistence_test extends advanced_testcase {
         ];
 
         $json = persistence_helper::to_json_data($blank, $formdata);
+        $this->assert_legacy_save_unique_data_deprecated();
 
         $record = (object) [
             'id' => 0,
@@ -617,6 +635,7 @@ final class issue_968_raw_data_persistence_test extends advanced_testcase {
 
         // Real production call.
         $normaliseddata = persistence_helper::to_json_data($existing, $formdata);
+        $this->assert_legacy_save_unique_data_deprecated();
 
         $this->assertJson($normaliseddata);
         $decoded = json_decode($normaliseddata, true);
@@ -691,6 +710,7 @@ final class issue_968_raw_data_persistence_test extends advanced_testcase {
         ];
 
         $normaliseddata = persistence_helper::to_json_data($existing, $formdata);
+        $this->assert_legacy_save_unique_data_deprecated();
         $decoded = json_decode($normaliseddata, true);
 
         $this->assertSame('after-partial-edit', $decoded['value']);
@@ -737,6 +757,7 @@ final class issue_968_raw_data_persistence_test extends advanced_testcase {
         ];
 
         $normaliseddata = persistence_helper::to_json_data($existing, $formdata);
+        $this->assert_legacy_save_unique_data_deprecated();
         $decoded = json_decode($normaliseddata, true);
 
         $this->assertSame('after', $decoded['value']);
@@ -815,6 +836,7 @@ final class issue_968_raw_data_persistence_test extends advanced_testcase {
         ];
 
         $normaliseddata = persistence_helper::to_json_data($existing, $formdata);
+        $this->assert_legacy_save_unique_data_deprecated();
         $decoded = json_decode($normaliseddata, true);
 
         $this->assertSame('after', $decoded['value']);
@@ -864,6 +886,7 @@ final class issue_968_raw_data_persistence_test extends advanced_testcase {
         ];
 
         $normaliseddata = persistence_helper::to_json_data($transient, $formdata);
+        $this->assert_legacy_save_unique_data_deprecated();
 
         $this->assertJson($normaliseddata);
         $decoded = json_decode($normaliseddata, true);
