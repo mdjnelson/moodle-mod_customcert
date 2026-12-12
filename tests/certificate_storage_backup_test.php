@@ -41,9 +41,9 @@ require_once(__DIR__ . '/fixtures/stored_certificate_helpers.php');
  * @package    mod_customcert
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \backup_customcert_activity_structure_step
- * @covers     \restore_customcert_activity_structure_step
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\backup_customcert_activity_structure_step::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\restore_customcert_activity_structure_step::class)]
 final class certificate_storage_backup_test extends advanced_testcase {
     use stored_certificate_helpers;
 
