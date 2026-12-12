@@ -70,8 +70,6 @@ final class certificate_storage_delivery_test extends advanced_testcase {
 
     /**
      * The activity bulk download stores each certificate and zips the stored bytes.
-     *
-     * @covers \mod_customcert\service\certificate_download_service::generate_issues_zip
      */
     public function test_activity_zip_uses_stored_certificates(): void {
         global $DB;
@@ -98,8 +96,6 @@ final class certificate_storage_delivery_test extends advanced_testcase {
 
     /**
      * Without the setting, bulk downloads generate certificates dynamically and store nothing.
-     *
-     * @covers \mod_customcert\service\certificate_download_service::generate_issues_zip
      */
     public function test_activity_zip_does_not_store_when_disabled(): void {
         $this->resetAfterTest();
@@ -116,8 +112,6 @@ final class certificate_storage_delivery_test extends advanced_testcase {
     /**
      * The site-wide download stores and reuses certificates of activities that keep copies, and
      * leaves the others dynamic.
-     *
-     * @covers \mod_customcert\service\certificate_download_service::generate_all_for_site_zip
      */
     public function test_site_zip_uses_stored_certificates(): void {
         $this->resetAfterTest();
@@ -138,8 +132,6 @@ final class certificate_storage_delivery_test extends advanced_testcase {
 
     /**
      * An emailed certificate is stored, and later emails attach the stored copy.
-     *
-     * @covers \mod_customcert\service\certificate_email_service::send_issue
      */
     public function test_email_attachment_is_the_stored_certificate(): void {
         global $DB;
@@ -176,8 +168,6 @@ final class certificate_storage_delivery_test extends advanced_testcase {
 
     /**
      * The web service returns the stored certificate.
-     *
-     * @covers \mod_customcert\external::list_issues
      */
     public function test_web_service_returns_the_stored_certificate(): void {
         $this->resetAfterTest();

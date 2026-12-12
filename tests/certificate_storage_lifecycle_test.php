@@ -38,8 +38,8 @@ require_once(__DIR__ . '/../lib.php');
  * @package    mod_customcert
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_customcert\service\issue_repository
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\issue_repository::class)]
 final class certificate_storage_lifecycle_test extends advanced_testcase {
     use stored_certificate_helpers;
 
