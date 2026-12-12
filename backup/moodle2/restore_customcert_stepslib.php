@@ -23,6 +23,7 @@
  */
 
 use mod_customcert\local\upgrade\row_migrator;
+use mod_customcert\service\certificate_storage_service;
 
 /**
  * Define the complete customcert structure for restore, with file and id annotations.
@@ -231,7 +232,7 @@ class restore_customcert_activity_structure_step extends restore_activity_struct
         $data->userid = $this->get_mappingid('user', $data->userid);
 
         $newitemid = $DB->insert_record('customcert_issues', $data);
-        $this->set_mapping('customcert_issue', $oldid, $newitemid);
+        $this->set_mapping('customcert_issue', $oldid, $newitemid, true);
     }
 
     /**
@@ -241,6 +242,9 @@ class restore_customcert_activity_structure_step extends restore_activity_struct
         parent::after_execute();
 
         $this->add_related_files('mod_customcert', 'intro', null);
+
+        // Only present in backups taken with user data; the issue ids are remapped to the restored issues.
+        $this->add_related_files('mod_customcert', certificate_storage_service::FILEAREA, 'customcert_issue');
 
         // Note - we can't use get_old_contextid() as it refers to the module context.
         $this->add_related_files('mod_customcert', 'image', null, $this->get_task()->get_info()->original_course_contextid);

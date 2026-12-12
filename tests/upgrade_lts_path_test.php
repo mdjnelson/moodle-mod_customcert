@@ -24,7 +24,6 @@
  * @category   test
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     ::xmldb_customcert_upgrade
  */
 
 namespace mod_customcert;
@@ -39,9 +38,8 @@ use xmldb_table;
  * Tests the direct Moodle 4.5 upgrade to current main (6.0 development) from MOODLE_404_STABLE version 2024042224.
  * The baseline has usecustomfilename, customfilenamepattern and issueautomatically;
  * upgrades add completionemailed/studentemailed and migrate visual columns to JSON.
- *
- * @covers ::xmldb_customcert_upgrade
  */
+#[\PHPUnit\Framework\Attributes\CoversFunction('xmldb_customcert_upgrade')]
 final class upgrade_lts_path_test extends advanced_testcase {
     /**
      * Genuine Moodle 4.5-era (MOODLE_404_STABLE) plugin version.
@@ -70,8 +68,6 @@ final class upgrade_lts_path_test extends advanced_testcase {
      * assert the supported final schema/data shape.
      *
      * This is intentionally distinct from any 5.2 → current main incremental coverage.
-     *
-     * @covers ::xmldb_customcert_upgrade
      */
     public function test_direct_moodle_45_to_53_upgrade_migrates_schema_and_element_data(): void {
         global $CFG;
@@ -94,8 +90,6 @@ final class upgrade_lts_path_test extends advanced_testcase {
     /**
      * Direct 4.5 and incremental 5.2 upgrades must produce identical schema and data.
      * Both use the same fixture values; the 5.2 path starts with its migrations already applied.
-     *
-     * @covers ::xmldb_customcert_upgrade
      */
     public function test_direct_45_and_incremental_52_paths_reach_equivalent_final_state(): void {
         global $DB, $CFG;
@@ -144,6 +138,27 @@ final class upgrade_lts_path_test extends advanced_testcase {
         $this->assertSame((int)$directcert->issueautomatically, (int)$cert52->issueautomatically);
         $this->assertNull($directissue->studentemailed);
         $this->assertNull($issue52->studentemailed);
+    }
+
+    /**
+     * The keeplocalcopy upgrade step can be repeated, for example after an interrupted upgrade or when the
+     * column was already added by the same step on another branch, without losing data.
+     */
+    public function test_keeplocalcopy_upgrade_step_is_idempotent(): void {
+        global $CFG, $DB;
+
+        $customcert = $this->getDataGenerator()->create_module('customcert', [
+            'course' => $this->getDataGenerator()->create_course()->id,
+            'keeplocalcopy' => 1,
+        ]);
+        set_config('version', 2026102101, 'mod_customcert');
+
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/customcert/db/upgrade.php');
+        $this->run_customcert_upgrade(2026102101);
+
+        $this->assertSame(1, (int)$DB->get_field('customcert', 'keeplocalcopy', ['id' => $customcert->id]));
+        $this->assertTrue($DB->get_manager()->field_exists(new xmldb_table('customcert'), new xmldb_field('keeplocalcopy')));
     }
 
     /**
@@ -317,6 +332,11 @@ final class upgrade_lts_path_test extends advanced_testcase {
             $dbman->drop_field($certtable, $completionemailed);
         }
 
+        $keeplocalcopy = new xmldb_field('keeplocalcopy');
+        if ($dbman->field_exists($certtable, $keeplocalcopy)) {
+            $dbman->drop_field($certtable, $keeplocalcopy);
+        }
+
         $issuestable = new xmldb_table('customcert_issues');
         $studentemailed = new xmldb_field('studentemailed');
         if ($dbman->field_exists($issuestable, $studentemailed)) {
@@ -440,6 +460,7 @@ final class upgrade_lts_path_test extends advanced_testcase {
 
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('completionemailed')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('issueautomatically')));
+        $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('keeplocalcopy')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert_issues'), new xmldb_field('studentemailed')));
     }
 
@@ -487,6 +508,7 @@ final class upgrade_lts_path_test extends advanced_testcase {
         $cert = $DB->get_record('customcert', ['id' => $customcertid], '*', MUST_EXIST);
         $this->assertSame(0, (int)$cert->completionemailed);
         $this->assertSame(0, (int)$cert->issueautomatically);
+        $this->assertSame(0, (int)$cert->keeplocalcopy);
 
         $issue = $DB->get_record('customcert_issues', ['id' => $issueid], '*', MUST_EXIST);
         // Studentemailed is nullable with no default: pre-existing issues stay NULL.
