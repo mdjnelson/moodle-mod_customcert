@@ -20,6 +20,8 @@ namespace mod_customcert;
 
 use advanced_testcase;
 use core\task\manager;
+use mod_customcert\service\certificate_issuer_service;
+use mod_customcert\service\certificate_repository;
 use mod_customcert\task\email_certificate_task;
 use mod_customcert\task\issue_certificates_task;
 use stdClass;
@@ -30,9 +32,9 @@ use stdClass;
  * @package    mod_customcert
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_customcert\service\certificate_repository::list_for_issuance_run
- * @covers     \mod_customcert\service\certificate_issuer_service::process_email_issuance_run
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(certificate_repository::class, 'list_for_issuance_run')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(certificate_issuer_service::class, 'process_email_issuance_run')]
 final class automatic_issuance_without_email_test extends advanced_testcase {
     /**
      * Test set up.

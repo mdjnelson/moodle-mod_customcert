@@ -23,7 +23,6 @@
  * @category   test
  * @copyright  2025 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_customcert\local\upgrade\row_migrator
  */
 
 namespace mod_customcert;
@@ -43,8 +42,8 @@ require_once(__DIR__ . '/fixtures/minimal_test_element.php');
  *
  * @package   mod_customcert
  * @category  test
- * @covers    \mod_customcert\local\upgrade\row_migrator::migrate_row
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\local\upgrade\row_migrator::class)]
 final class upgrade_visuals_migration_test extends advanced_testcase {
     /**
      * Data provider for migrate_row cases.
@@ -162,7 +161,6 @@ final class upgrade_visuals_migration_test extends advanced_testcase {
     /**
      * A data provider for migrate_row cases.
      *
-     * @dataProvider migrate_row_provider
      *
      * @param mixed $data
      * @param ?int $width
@@ -171,6 +169,7 @@ final class upgrade_visuals_migration_test extends advanced_testcase {
      * @param ?string $colour
      * @param array $expected
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('migrate_row_provider')]
     public function test_migrate_row_cases(
         $data,
         ?int $width,
@@ -188,8 +187,6 @@ final class upgrade_visuals_migration_test extends advanced_testcase {
 
     /**
      * Old text is literal, including values that look like a current payload.
-     *
-     * @covers \mod_customcert\local\upgrade\row_migrator::migrate_text_row
      */
     public function test_migrate_legacy_literal_text(): void {
         foreach (['false', 'true', 'null', '1e3', '"quoted"', '[1,2]', '{"text":"nested"}', '  text  '] as $text) {
@@ -244,8 +241,6 @@ final class upgrade_visuals_migration_test extends advanced_testcase {
     /**
      * Test migrate_border_row handles legacy border scalar-width promotion and other cases.
      *
-     * @covers \mod_customcert\local\upgrade\row_migrator::migrate_border_row
-     * @dataProvider migrate_border_row_provider
      *
      * @param mixed $data
      * @param ?int $width
@@ -254,6 +249,7 @@ final class upgrade_visuals_migration_test extends advanced_testcase {
      * @param ?string $colour
      * @param array $expected
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('migrate_border_row_provider')]
     public function test_migrate_border_row_cases(
         $data,
         ?int $width,
@@ -325,8 +321,6 @@ final class upgrade_visuals_migration_test extends advanced_testcase {
     /**
      * Test that scalar legacy data is migrated into the element-specific canonical key.
      *
-     * @dataProvider element_scalar_key_provider
-     * @covers \mod_customcert\local\upgrade\row_migrator::migrate_row
      *
      * @param string $data
      * @param string $element
@@ -336,6 +330,7 @@ final class upgrade_visuals_migration_test extends advanced_testcase {
      * @param ?string $colour
      * @param array $expected
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('element_scalar_key_provider')]
     public function test_migrate_row_element_specific_scalar_key(
         string $data,
         string $element,

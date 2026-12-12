@@ -34,9 +34,8 @@ use stdClass;
 
 /**
  * Tests for the deprecated \mod_customcert\element_factory BC shim.
- *
- * @covers \mod_customcert\element_factory
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\element_factory::class)]
 final class element_factory_shim_test extends advanced_testcase {
     /**
      * The shim method must exist with the original name.

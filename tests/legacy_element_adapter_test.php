@@ -64,19 +64,31 @@ require_once(__DIR__ . '/fixtures/new_restorable_element.php');
 /**
  * Tests for the legacy adapter mapping of getters.
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\element::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\customcertelement_qrcode\element::class)]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'get_inner')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'get_id')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'get_pageid')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'get_name')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'get_data')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'get_font')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'get_fontsize')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'get_colour')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'get_width')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'set_edit_element_form')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'build_form')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'has_save_and_continue')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'validate_form_elements')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'render_html')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'save_unique_data')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'definition_after_data')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'after_restore_from_backup')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element\legacy_element_adapter::class, 'delete')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_factory::class, 'wrap_legacy')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'copy_page')]
 final class legacy_element_adapter_test extends advanced_testcase {
     /**
      * Ensure adapter delegates all getters to the wrapped legacy element.
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::get_inner
-     * @covers \mod_customcert\element\legacy_element_adapter::get_id
-     * @covers \mod_customcert\element\legacy_element_adapter::get_pageid
-     * @covers \mod_customcert\element\legacy_element_adapter::get_name
-     * @covers \mod_customcert\element\legacy_element_adapter::get_data
-     * @covers \mod_customcert\element\legacy_element_adapter::get_font
-     * @covers \mod_customcert\element\legacy_element_adapter::get_fontsize
-     * @covers \mod_customcert\element\legacy_element_adapter::get_colour
-     * @covers \mod_customcert\element\legacy_element_adapter::get_width
      */
     public function test_adapter_mirrors_legacy_getters(): void {
         $this->resetAfterTest();
@@ -125,8 +137,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * Ensure factory's helper wraps a legacy element in the adapter.
-     *
-     * @covers \mod_customcert\service\element_factory::wrap_legacy
      */
     public function test_factory_wraps_legacy(): void {
         $this->resetAfterTest();
@@ -155,8 +165,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * Ensure adapter delegates set_edit_element_form to inner element.
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::set_edit_element_form
      */
     public function test_adapter_delegates_set_edit_element_form(): void {
         $this->resetAfterTest();
@@ -183,8 +191,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * Ensure adapter build_form() bridges to inner element's render_form_elements().
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::build_form
      */
     public function test_adapter_build_form_delegates_to_render_form_elements(): void {
         $this->resetAfterTest();
@@ -213,8 +219,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * Ensure adapter delegates has_save_and_continue to inner element when method exists.
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::has_save_and_continue
      */
     public function test_adapter_delegates_has_save_and_continue(): void {
         $this->resetAfterTest();
@@ -236,8 +240,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
     /**
      * Adapter must NOT call validate_form_elements() or emit a deprecation when the inner
      * element only inherits the base no-op (i.e. does not override the method).
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::validate_form_elements
      */
     public function test_adapter_skips_validate_form_elements_when_not_overridden(): void {
         $this->resetAfterTest();
@@ -263,8 +265,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * Adapter must delegate to validate_form_elements() when the inner element actually overrides it.
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::validate_form_elements
      */
     public function test_adapter_delegates_validate_form_elements_when_overridden(): void {
         $this->resetAfterTest();
@@ -289,8 +289,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * Ensure adapter delegates render_html to inner element.
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::render_html
      */
     public function test_adapter_delegates_render_html(): void {
         global $DB;
@@ -335,8 +333,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * Ensure adapter delegates save_unique_data to inner element when method exists.
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::save_unique_data
      */
     public function test_adapter_delegates_save_unique_data(): void {
         $this->resetAfterTest();
@@ -367,8 +363,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * Ensure adapter delegates definition_after_data to inner element when method exists.
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::definition_after_data
      */
     public function test_adapter_delegates_definition_after_data(): void {
         $this->resetAfterTest();
@@ -404,8 +398,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
      * The adapter implements restorable_element_interface so the restore task hits the
      * instanceof branch and never emits a deprecation warning. The inner legacy element's
      * after_restore() is called silently by the adapter as the designated compatibility bridge.
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::after_restore_from_backup
      */
     public function test_adapter_delegates_after_restore(): void {
         $this->resetAfterTest();
@@ -437,8 +429,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
     /**
      * When the inner element already implements restorable_element_interface, the adapter
      * must delegate to after_restore_from_backup() directly without emitting any deprecation.
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::after_restore_from_backup
      */
     public function test_adapter_delegates_to_new_restorable_interface_without_deprecation(): void {
         $this->resetAfterTest();
@@ -461,8 +451,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * Ensure element::delete() emits deprecation notice and still removes the record.
-     *
-     * @covers \mod_customcert\element::delete
      */
     public function test_element_delete_emits_deprecation_and_removes_record(): void {
         global $DB;
@@ -508,8 +496,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * Ensure adapter delegates delete to inner element.
-     *
-     * @covers \mod_customcert\element\legacy_element_adapter::delete
      */
     public function test_adapter_delegates_delete(): void {
         global $DB;
@@ -557,8 +543,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * Deprecated legacy hooks listed in CHANGES must still exist on the base element class.
-     *
-     * @covers \mod_customcert\element
      */
     public function test_deprecated_legacy_hooks_still_exist_on_base_class(): void {
         $this->assertTrue(method_exists(element::class, 'save_unique_data'));
@@ -573,8 +557,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * copy_element() on the base class emits a deprecation notice.
-     *
-     * @covers \mod_customcert\element::copy_element
      */
     public function test_copy_element_emits_deprecation_notice(): void {
         $record = (object) ['id' => 1, 'pageid' => 1, 'name' => 'Test', 'data' => null];
@@ -592,8 +574,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * can_add() returns true by default.
-     *
-     * @covers \mod_customcert\element::can_add
      */
     public function test_can_add_returns_true(): void {
         $this->assertTrue(text_element::can_add());
@@ -601,8 +581,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * form_buildable_interface must not exist — it was never released and has been fully deleted.
-     *
-     * @covers \mod_customcert\element
      */
     public function test_form_buildable_interface_does_not_exist(): void {
         $this->assertFalse(
@@ -616,8 +594,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
      *
      * Old third-party copy_element() implementations may have no return statement (void-returning).
      * Only an explicit false return should abort the copy; null/void must be treated as success.
-     *
-     * @covers \mod_customcert\service\element_repository::copy_page
      */
     public function test_legacy_void_copy_element_treated_as_success(): void {
         global $DB;
@@ -674,8 +650,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * A legacy element with old untyped non-render hook signatures can still class-load without a PHP fatal.
-     *
-     * @covers \mod_customcert\element
      */
     public function test_legacy_untyped_non_render_hooks_class_loads(): void {
         require_once(__DIR__ . '/fixtures/legacy_old_signature_element.php');
@@ -684,8 +658,6 @@ final class legacy_element_adapter_test extends advanced_testcase {
 
     /**
      * The QR code element class loads successfully, confirming the context import is present.
-     *
-     * @covers \customcertelement_qrcode\element
      */
     public function test_qrcode_element_class_loads_with_context_import(): void {
         $this->assertTrue(class_exists(customcertelement_qrcode_element::class));

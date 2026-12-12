@@ -54,6 +54,19 @@ use stdClass;
  * @package   mod_customcert
  * @category  test
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\event\issue_created::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\event\issue_deleted::class)]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'create')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'update')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'add_page')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'move_item')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'delete')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'delete_page')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'save_pages')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'copy_to_template')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'delete_element')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element::class, 'save_form_elements')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\certificate_issue_service::class, 'issue_certificate')]
 final class events_test extends advanced_testcase {
     public function setUp(): void {
         $this->resetAfterTest();
@@ -62,8 +75,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests the events are fired correctly when creating a template.
-     *
-     * @covers \mod_customcert\template::create
      */
     public function test_creating_a_template(): void {
         $sink = $this->redirectEvents();
@@ -80,8 +91,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests the events are fired correctly when updating a template.
-     *
-     * @covers \mod_customcert\service\template_service::update
      */
     public function test_updating_a_template(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -108,8 +117,6 @@ final class events_test extends advanced_testcase {
     /**
      * Tests the events are fired correctly when updating a template with no
      * changes.
-     *
-     * @covers \mod_customcert\service\template_service::update
      */
     public function test_updating_a_template_no_change(): void {
         $template = template::create('Test name', context_system::instance()->id);
@@ -130,8 +137,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests the events are fired correctly when creating a page via the service.
-     *
-     * @covers \mod_customcert\service\template_service::add_page
      */
     public function test_creating_a_page_via_service(): void {
         $template = template::create('Test name', context_system::instance()->id);
@@ -158,8 +163,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests the events are fired correctly when moving an item via the service.
-     *
-     * @covers \mod_customcert\service\template_service::move_item
      */
     public function test_moving_item_via_service(): void {
         $template = template::create('Test name', context_system::instance()->id);
@@ -181,8 +184,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests the events are fired correctly when deleting a template.
-     *
-     * @covers \mod_customcert\service\template_service::delete
      */
     public function test_deleting_a_template(): void {
         global $DB;
@@ -224,8 +225,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests the events are fired correctly when deleting a page.
-     *
-     * @covers \mod_customcert\service\template_service::delete_page
      */
     public function test_deleting_a_page(): void {
         $template = template::create('Test name', context_system::instance()->id);
@@ -253,8 +252,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests the events are fired correctly when saving a page.
-     *
-     * @covers \mod_customcert\service\template_service::save_pages
      */
     public function test_updating_a_page(): void {
         $template = template::create('Test name', context_system::instance()->id);
@@ -289,8 +286,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests the events are fired correctly when saving form elements.
-     *
-     * @covers \mod_customcert\element::save_form_elements
      */
     public function test_save_form_elements_insert(): void {
         $template = template::create('Test name', context_system::instance()->id);
@@ -322,8 +317,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests the events are fired correctly when saving form elements.
-     *
-     * @covers \mod_customcert\element::save_form_elements
      */
     public function test_save_form_elements_update(): void {
         global $DB;
@@ -364,8 +357,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests the events are fired correctly when copying to a template.
-     *
-     * @covers \mod_customcert\service\template_service::copy_to_template
      */
     public function test_copy_to_template(): void {
         global $DB;
@@ -406,8 +397,6 @@ final class events_test extends advanced_testcase {
     /**
      * Tests the events are fired correctly when loading a template into a
      * course-level certificate.
-     *
-     * @covers \mod_customcert\service\template_service::copy_to_template
      */
     public function test_load_template(): void {
         global $DB;
@@ -453,8 +442,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests the events are fired correctly when deleting an element
-     *
-     * @covers \mod_customcert\service\template_service::delete_element
      */
     public function test_deleting_an_element(): void {
         global $DB;
@@ -493,9 +480,6 @@ final class events_test extends advanced_testcase {
 
     /**
      * Tests that the issue_created event is fired correctly.
-     *
-     * @covers \mod_customcert\service\certificate_issue_service::issue_certificate
-     * @covers \mod_customcert\event\issue_created
      */
     public function test_issue_created_event(): void {
         $this->resetAfterTest();
@@ -523,9 +507,6 @@ final class events_test extends advanced_testcase {
     /**
      * Tests that the issue_deleted event is fired correctly.
      * This simulates the deletion process that happens in view.php.
-     *
-     * @covers \mod_customcert\service\certificate_issue_service::issue_certificate
-     * @covers \mod_customcert\event\issue_deleted
      */
     public function test_issue_deleted_event(): void {
         global $DB;

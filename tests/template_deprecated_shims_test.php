@@ -31,6 +31,14 @@ use mod_customcert\service\template_service;
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'add_page')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'save')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'delete_page')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'delete_element')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'move_item')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'delete')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'generate_pdf')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'copy_to_template')]
 final class template_deprecated_shims_test extends advanced_testcase {
     public function setUp(): void {
         $this->resetAfterTest();
@@ -39,8 +47,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * Deprecated add_page shim should emit debugging.
-     *
-     * @covers \mod_customcert\template::add_page
      */
     public function test_add_page_shim_emits_debugging(): void {
         $template = template::create('Shim', context_system::instance()->id);
@@ -53,8 +59,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * Deprecated save shim should emit debugging.
-     *
-     * @covers \mod_customcert\template::save
      */
     public function test_save_shim_emits_debugging(): void {
         $template = template::create('Shim', context_system::instance()->id);
@@ -70,8 +74,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * Deprecated delete_page shim should emit debugging.
-     *
-     * @covers \mod_customcert\template::delete_page
      */
     public function test_delete_page_shim_emits_debugging(): void {
         $template = template::create('Shim', context_system::instance()->id);
@@ -86,8 +88,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * Deprecated delete_element shim should emit debugging.
-     *
-     * @covers \mod_customcert\template::delete_element
      */
     public function test_delete_element_shim_emits_debugging(): void {
         global $DB;
@@ -113,8 +113,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * Deprecated move_item shim should emit debugging.
-     *
-     * @covers \mod_customcert\template::move_item
      */
     public function test_move_item_shim_emits_debugging(): void {
         $template = template::create('Shim', context_system::instance()->id);
@@ -130,8 +128,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * Deprecated delete shim should emit debugging and still remove the record.
-     *
-     * @covers \mod_customcert\template::delete
      */
     public function test_delete_shim_emits_debugging(): void {
         global $DB;
@@ -149,8 +145,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * Deprecated generate_pdf shim should emit debugging while returning PDF contents.
-     *
-     * @covers \mod_customcert\template::generate_pdf
      */
     public function test_generate_pdf_shim_emits_debugging(): void {
         global $DB, $USER;
@@ -182,8 +176,6 @@ final class template_deprecated_shims_test extends advanced_testcase {
 
     /**
      * Deprecated copy_to_template shim should emit debugging and copy pages/elements.
-     *
-     * @covers \mod_customcert\template::copy_to_template
      */
     public function test_copy_to_template_shim_emits_debugging(): void {
         global $DB;

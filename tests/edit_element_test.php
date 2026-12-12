@@ -42,9 +42,12 @@ use mod_customcert\service\template_repository;
 
 /**
  * Request-level ownership tests for edit_element.php.
- *
- * @group mod_customcert
  */
+#[\PHPUnit\Framework\Attributes\Group('mod_customcert')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'get_for_template_or_fail')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\page_repository::class, 'get_for_template_or_fail')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_digitalsignature\element::class, 'normalise_data')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\edit_element_form::class, 'get_password_field_names')]
 final class edit_element_test extends advanced_testcase {
     /**
      * Helper to create a course, template, page, and element.
@@ -89,8 +92,6 @@ final class edit_element_test extends advanced_testcase {
 
     /**
      * Simulates the 'edit' action in edit_element.php: tid from course A, id from course B should fail.
-     *
-     * @covers \mod_customcert\service\element_repository::get_for_template_or_fail
      */
     public function test_edit_action_mismatched_tid_and_id_throws(): void {
         $this->resetAfterTest();
@@ -110,8 +111,6 @@ final class edit_element_test extends advanced_testcase {
 
     /**
      * Simulates the 'add' action in edit_element.php: tid from course A, pageid from course B should fail.
-     *
-     * @covers \mod_customcert\service\page_repository::get_for_template_or_fail
      */
     public function test_add_action_mismatched_tid_and_pageid_throws(): void {
         $this->resetAfterTest();
@@ -131,8 +130,6 @@ final class edit_element_test extends advanced_testcase {
 
     /**
      * Simulates the 'edit' action in edit_element.php: matching tid and id should succeed.
-     *
-     * @covers \mod_customcert\service\element_repository::get_for_template_or_fail
      */
     public function test_edit_action_matching_tid_and_id_succeeds(): void {
         $this->resetAfterTest();
@@ -147,8 +144,6 @@ final class edit_element_test extends advanced_testcase {
 
     /**
      * Simulates the 'add' action in edit_element.php: matching tid and pageid should succeed.
-     *
-     * @covers \mod_customcert\service\page_repository::get_for_template_or_fail
      */
     public function test_add_action_matching_tid_and_pageid_succeeds(): void {
         $this->resetAfterTest();
@@ -164,8 +159,6 @@ final class edit_element_test extends advanced_testcase {
     /**
      * Mirrors edit_element.php: the element used for normalisation carries the stored payload,
      * not just the submitted fields, so a blank signing password is preserved.
-     *
-     * @covers \customcertelement_digitalsignature\element::normalise_data
      */
     public function test_edit_preserves_stored_signature_password(): void {
         global $DB;
@@ -195,8 +188,6 @@ final class edit_element_test extends advanced_testcase {
 
     /**
      * Password inputs of any element, including those nested in groups, are discoverable from the form.
-     *
-     * @covers \mod_customcert\edit_element_form::get_password_field_names
      */
     public function test_form_reports_password_fields(): void {
         $this->resetAfterTest();
