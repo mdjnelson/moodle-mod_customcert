@@ -33,8 +33,8 @@ use stdClass;
  * @category   test
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @coversNothing
  */
+#[\PHPUnit\Framework\Attributes\CoversNothing]
 final class persistence_json_test extends advanced_testcase {
     /**
      * Create a minimal template + page and return their IDs.

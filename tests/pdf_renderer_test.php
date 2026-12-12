@@ -40,6 +40,10 @@ use pdf;
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\pdf_renderer::class, 'render_content')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\pdf_renderer::class, 'set_pdf')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\pdf_renderer::class, 'render_html')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\pdf_renderer::class, 'render_pdf')]
 final class pdf_renderer_test extends advanced_testcase {
     /**
      * Test set up.
@@ -94,8 +98,6 @@ final class pdf_renderer_test extends advanced_testcase {
 
     /**
      * render_content() must refuse to run before set_pdf() has been called.
-     *
-     * @covers \mod_customcert\service\pdf_renderer::render_content
      */
     public function test_render_content_throws_when_pdf_not_set(): void {
         $renderer = new pdf_renderer();
@@ -107,9 +109,6 @@ final class pdf_renderer_test extends advanced_testcase {
 
     /**
      * render_content() delegates to element_helper::render_content() once a pdf is set.
-     *
-     * @covers \mod_customcert\service\pdf_renderer::set_pdf
-     * @covers \mod_customcert\service\pdf_renderer::render_content
      */
     public function test_render_content_delegates_once_pdf_is_set(): void {
         global $CFG;
@@ -129,8 +128,6 @@ final class pdf_renderer_test extends advanced_testcase {
 
     /**
      * render_html() is not used by the PDF renderer; it must always return an empty string.
-     *
-     * @covers \mod_customcert\service\pdf_renderer::render_html
      */
     public function test_render_html_always_returns_empty_string(): void {
         $renderer = new pdf_renderer();
@@ -142,8 +139,6 @@ final class pdf_renderer_test extends advanced_testcase {
     /**
      * render_pdf() delegates to the element's own render() method, passing itself through
      * as the renderer so the element can call back into render_content().
-     *
-     * @covers \mod_customcert\service\pdf_renderer::render_pdf
      */
     public function test_render_pdf_delegates_to_element_render(): void {
         global $CFG, $USER;

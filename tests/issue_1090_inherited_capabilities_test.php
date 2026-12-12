@@ -53,12 +53,11 @@ use MoodleQuickForm;
 
 /**
  * Tests capability dispatch for adapted released-5.2 v2 elements.
- *
- * @covers \mod_customcert\service\persistence_helper
- * @covers \mod_customcert\service\form_service
- * @covers \mod_customcert\service\validation_service
- * @covers \mod_customcert\service\element_repository
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\persistence_helper::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\form_service::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\validation_service::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\element_repository::class)]
 final class issue_1090_inherited_capabilities_test extends advanced_testcase {
     use \mod_customcert\tests\legacy_compatibility_diagnostic_test_trait;
 

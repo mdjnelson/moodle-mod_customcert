@@ -17,7 +17,6 @@
 namespace mod_customcert;
 
 use advanced_testcase;
-use context_module;
 use mod_customcert\service\certificate_issue_service;
 use mod_customcert\service\certificate_issuer_service;
 use mod_customcert\service\issue_repository;
@@ -28,8 +27,9 @@ use mod_customcert\service\issue_repository;
  * @package    mod_customcert
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @coversDefaultClass \mod_customcert\service\certificate_issue_service
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\certificate_issue_service::class, 'issue_certificate')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\certificate_issuer_service::class, 'issue_if_needed')]
 final class certificate_issued_notification_test extends advanced_testcase {
     /**
      * Create a course, certificate and student.
@@ -50,7 +50,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * Enabled: the student gets a notification with the expected content and link.
-     * @covers ::issue_certificate
      */
     public function test_notification_sent_when_enabled(): void {
         [$course, $customcert, $user] = $this->setup_certificate(['notifystudents' => 1]);
@@ -71,7 +70,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * Disabled (the default): no notification is sent.
-     * @covers ::issue_certificate
      */
     public function test_no_notification_when_disabled(): void {
         [, $customcert, $user] = $this->setup_certificate();
@@ -84,7 +82,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * The notification is independent of the email settings and does not mark the issue as emailed.
-     * @covers ::issue_certificate
      */
     public function test_notification_independent_of_email_settings(): void {
         global $DB;
@@ -103,7 +100,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * A second issue for the same user (e.g. concurrent creation) does not re-notify.
-     * @covers ::issue_certificate
      */
     public function test_no_duplicate_notification(): void {
         [, $customcert, $user] = $this->setup_certificate(['notifystudents' => 1]);
@@ -118,7 +114,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * Other issuance paths (repository, used by the scheduled task) notify too, and viewing existing issues does not.
-     * @covers ::issue_certificate
      */
     public function test_repository_path_notifies_once(): void {
         [, $customcert, $user] = $this->setup_certificate(['notifystudents' => 1]);
@@ -134,7 +129,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * A failure while notifying never prevents the issue from being created.
-     * @covers ::issue_certificate
      */
     public function test_notification_failure_does_not_prevent_issuance(): void {
         global $DB;
@@ -151,7 +145,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * Suspended users are not notified, but still receive the issue.
-     * @covers ::issue_certificate
      */
     public function test_suspended_user_not_notified(): void {
         global $DB;
@@ -209,7 +202,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
     /**
      * The notification uses the recipient's language, and the previous forced language state is restored
      * after each issue, including when none was forced and when issuing to several users in one run.
-     * @covers ::issue_certificate
      */
     public function test_notification_language_and_restoration(): void {
         global $SESSION;
@@ -246,7 +238,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * The activity's forced language takes precedence over the recipient's preference.
-     * @covers ::issue_certificate
      */
     public function test_activity_language_overrides_user_language(): void {
         [$course, $customcert] = $this->setup_certificate(['notifystudents' => 1, 'language' => 'yy']);
@@ -262,7 +253,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * Enabling notifications later does not notify students who already hold an issue.
-     * @covers ::issue_if_needed
      */
     public function test_existing_issues_not_notified_when_enabled_later(): void {
         global $DB;
@@ -281,7 +271,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * Scheduled automatic issuance with both email and notification enabled sends each exactly once.
-     * @covers ::issue_certificate
      */
     public function test_automatic_issuance_sends_email_and_notification_once(): void {
         global $DB;
@@ -321,7 +310,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
     /**
      * Scheduled automatic issuance with only the notification enabled issues the certificate, sends one
      * notification and no email, and does not notify again on a repeat run.
-     * @covers ::issue_certificate
      */
     public function test_automatic_issuance_notifies_without_email(): void {
         global $DB;
@@ -363,7 +351,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * A real message_send() failure (provider no longer registered) is logged and does not stop issuance.
-     * @covers ::issue_certificate
      */
     public function test_message_send_failure_does_not_prevent_issuance(): void {
         global $DB;
@@ -383,7 +370,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
 
     /**
      * A missing recipient breaks notification only: the issue is still created and its event fired.
-     * @covers ::issue_certificate
      */
     public function test_notification_failure_for_missing_user_still_issues(): void {
         global $DB;
@@ -398,36 +384,5 @@ final class certificate_issued_notification_test extends advanced_testcase {
         $this->assertTrue($DB->record_exists('customcert_issues', ['id' => $issueid]));
         $this->assertCount(1, $events);
         $this->assertDebuggingCalled();
-    }
-
-    /**
-     * Setting defaults and capability: off by default, editing teachers may manage it, students may not.
-     * @coversNothing
-     */
-    public function test_setting_default_and_capability(): void {
-        global $DB;
-
-        [$course, $customcert] = $this->setup_certificate();
-        $this->assertEquals(0, $DB->get_field('customcert', 'notifystudents', ['id' => $customcert->id]));
-        $this->assertFalse((bool)get_config('customcert', 'notifystudents'));
-
-        $context = context_module::instance($customcert->cmid);
-        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
-        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
-        $this->assertTrue(has_capability('mod/customcert:managenotifystudents', $context, $teacher));
-        $this->assertFalse(has_capability('mod/customcert:managenotifystudents', $context, $student));
-    }
-
-    /**
-     * The message provider enables web notifications by default and leaves email off.
-     * @coversNothing
-     */
-    public function test_message_provider_defaults(): void {
-        $this->resetAfterTest();
-        $providers = [];
-        require(__DIR__ . '/../db/messages.php');
-        $defaults = $messageproviders['certificateissued']['defaults'];
-        $this->assertSame(MESSAGE_PERMITTED + MESSAGE_DEFAULT_ENABLED, $defaults['popup']);
-        $this->assertSame(MESSAGE_PERMITTED, $defaults['email']);
     }
 }

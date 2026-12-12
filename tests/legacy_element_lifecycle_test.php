@@ -81,16 +81,15 @@ use stdClass;
 
 /**
  * Permanent lifecycle regression tests for supported legacy third-party elements.
- *
- * @covers \mod_customcert\element\legacy_element_adapter
- * @covers \mod_customcert\service\element_factory
- * @covers \mod_customcert\service\element_repository
- * @covers \mod_customcert\service\form_service
- * @covers \mod_customcert\service\validation_service
- * @covers \mod_customcert\service\persistence_helper
- * @covers \mod_customcert\service\pdf_renderer
- * @covers \mod_customcert\service\html_renderer
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\element\legacy_element_adapter::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\element_factory::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\element_repository::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\form_service::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\validation_service::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\persistence_helper::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\pdf_renderer::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\html_renderer::class)]
 final class legacy_element_lifecycle_test extends advanced_testcase {
     use \mod_customcert\tests\legacy_compatibility_diagnostic_test_trait;
 

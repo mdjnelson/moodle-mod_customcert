@@ -29,8 +29,10 @@ use stdClass;
  * @package    mod_customcert
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @coversDefaultClass \mod_customcert\download_access
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\download_access::class, 'can_download_for_user')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\download_access::class, 'require_download_for_user')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\mobile_access::class, 'require_access')]
 final class download_access_test extends advanced_testcase {
     /**
      * Creates a course without enrolment welcome messages, which would initialise the page theme.
@@ -132,8 +134,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * A teacher cannot download for a student in another group, and can for a student in their own group.
-     *
-     * @covers ::can_download_for_user
      */
     public function test_separate_groups_limits_teacher_to_own_group(): void {
         $this->resetAfterTest();
@@ -151,8 +151,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * Users with moodle/site:accessallgroups can download for any group.
-     *
-     * @covers ::can_download_for_user
      */
     public function test_accessallgroups_can_download_any_group(): void {
         $this->resetAfterTest();
@@ -172,8 +170,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * A teacher who belongs to no group is denied.
-     *
-     * @covers ::can_download_for_user
      */
     public function test_requester_without_group_is_denied(): void {
         $this->resetAfterTest();
@@ -190,8 +186,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * A recipient who belongs to no group is not visible to a restricted teacher.
-     *
-     * @covers ::can_download_for_user
      */
     public function test_recipient_without_group_is_denied(): void {
         $this->resetAfterTest();
@@ -206,8 +200,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * Sharing a course group outside the activity grouping does not grant access.
-     *
-     * @covers ::can_download_for_user
      */
     public function test_activity_grouping_is_respected(): void {
         global $DB;
@@ -242,8 +234,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * Any shared group is enough when the requester or recipient belongs to several.
-     *
-     * @covers ::can_download_for_user
      */
     public function test_multiple_group_memberships(): void {
         $this->resetAfterTest();
@@ -264,8 +254,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * Visible groups follows the report, which lists only members of the viewer's own groups.
-     *
-     * @covers ::can_download_for_user
      */
     public function test_visible_groups_limits_teacher_to_own_group(): void {
         $this->resetAfterTest();
@@ -285,8 +273,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * Without groups every report viewer keeps access.
-     *
-     * @covers ::can_download_for_user
      */
     public function test_no_groups_mode_allows_report_viewers(): void {
         $this->resetAfterTest();
@@ -304,8 +290,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * A group mode forced by the course applies even if the activity has none.
-     *
-     * @covers ::can_download_for_user
      */
     public function test_forced_course_group_mode_applies(): void {
         $this->resetAfterTest();
@@ -324,8 +308,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * Users can always download their own certificate, even when outside every group.
-     *
-     * @covers ::can_download_for_user
      */
     public function test_own_certificate_is_always_allowed(): void {
         $this->resetAfterTest();
@@ -340,8 +322,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * A user without viewreport is still refused by the mobile route before any group check.
-     *
-     * @covers \mod_customcert\mobile_access::require_access
      */
     public function test_viewreport_is_still_required(): void {
         $this->resetAfterTest();
@@ -358,8 +338,6 @@ final class download_access_test extends advanced_testcase {
 
     /**
      * A denied request throws instead of allowing a PDF, with the same error whether or not an issue exists.
-     *
-     * @covers ::require_download_for_user
      */
     public function test_denied_request_throws_without_revealing_issue(): void {
         $this->resetAfterTest();

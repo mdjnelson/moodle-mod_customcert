@@ -36,10 +36,9 @@ use mod_customcert\export\template_appendix_manager_interface;
 
 /**
  * Tests for export\element.
- *
- * @group      mod_customcert
- * @covers     \mod_customcert\export\element
  */
+#[\PHPUnit\Framework\Attributes\Group('mod_customcert')]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\export\element::class)]
 final class export_element_test extends advanced_testcase {
     /** @var clock */
     private clock $clock;

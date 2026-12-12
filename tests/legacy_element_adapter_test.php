@@ -50,11 +50,10 @@ use stdClass;
 
 /**
  * Focused tests for the Moodle 5.3 legacy element compatibility adapter.
- *
- * @covers \mod_customcert\element\legacy_element_adapter
- * @covers \mod_customcert\service\element_factory
- * @covers \mod_customcert\element
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\element\legacy_element_adapter::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\element_factory::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\element::class)]
 final class legacy_element_adapter_test extends advanced_testcase {
     use \mod_customcert\tests\legacy_compatibility_diagnostic_test_trait;
 

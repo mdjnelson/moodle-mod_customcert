@@ -30,14 +30,14 @@ use mod_customcert\export\datatypes\format_exception;
  *
  * @package    mod_customcert
  * @category   test
- * @group      mod_customcert
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_customcert\export\datatypes\string_field
- * @covers     \mod_customcert\export\datatypes\int_field
- * @covers     \mod_customcert\export\datatypes\float_field
- * @covers     \mod_customcert\export\datatypes\enum_field
  */
+#[\PHPUnit\Framework\Attributes\Group('mod_customcert')]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\export\datatypes\string_field::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\export\datatypes\int_field::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\export\datatypes\float_field::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\export\datatypes\enum_field::class)]
 final class export_datatype_fields_test extends advanced_testcase {
     // String_field tests.
 

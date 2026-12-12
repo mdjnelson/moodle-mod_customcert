@@ -42,9 +42,8 @@ use Throwable;
 
 /**
  * Tests for the restored historical static compatibility entry point.
- *
- * @covers \mod_customcert\element_factory
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\element_factory::class)]
 final class historical_element_factory_test extends advanced_testcase {
     /**
      * Build a minimal historical DB-shaped record.

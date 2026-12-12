@@ -39,6 +39,9 @@ use pdf;
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\html_renderer::class, 'render_pdf')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\html_renderer::class, 'render_html')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\html_renderer::class, 'render_content')]
 final class html_renderer_test extends advanced_testcase {
     /**
      * Test set up.
@@ -94,8 +97,6 @@ final class html_renderer_test extends advanced_testcase {
     /**
      * render_pdf() must be a genuine no-op: passing a pdf object with no page added must not
      * throw, which it would if the renderer tried to actually write content to it.
-     *
-     * @covers \mod_customcert\service\html_renderer::render_pdf
      */
     public function test_render_pdf_is_a_noop(): void {
         global $CFG, $USER;
@@ -113,8 +114,6 @@ final class html_renderer_test extends advanced_testcase {
 
     /**
      * render_html() delegates to the element's own render_html() method.
-     *
-     * @covers \mod_customcert\service\html_renderer::render_html
      */
     public function test_render_html_delegates_to_element(): void {
         $renderer = new html_renderer();
@@ -128,8 +127,6 @@ final class html_renderer_test extends advanced_testcase {
 
     /**
      * render_content() delegates to element_helper::render_html_content().
-     *
-     * @covers \mod_customcert\service\html_renderer::render_content
      */
     public function test_render_content_delegates_to_element_helper(): void {
         $renderer = new html_renderer();

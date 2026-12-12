@@ -29,8 +29,8 @@ use stdClass;
  * @package    mod_customcert
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_customcert\report_table
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\report_table::class)]
 final class report_table_test extends advanced_testcase {
     /**
      * Sorting by the expiry column must not break the recipients query.
