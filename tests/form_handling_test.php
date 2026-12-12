@@ -34,14 +34,12 @@ use mod_customcert\service\validation_service;
 
 /**
  * Tests for form handling.
- *
- * @group mod_customcert
  */
+#[\PHPUnit\Framework\Attributes\Group('mod_customcert')]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\validation_service::class)]
 final class form_handling_test extends advanced_testcase {
     /**
      * Test validation service.
-     *
-     * @covers \mod_customcert\service\validation_service
      */
     public function test_validation_service(): void {
         global $DB;

@@ -50,10 +50,9 @@ require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
 
 /**
  * Proves a missing third-party element type survives restore intact and degrades gracefully.
- *
- * @covers \restore_customcert_activity_structure_step::process_customcert_element
- * @covers \mod_customcert\service\element_repository::load_by_page_id
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\restore_customcert_activity_structure_step::class, 'process_customcert_element')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'load_by_page_id')]
 final class restore_missing_third_party_element_test extends advanced_testcase {
     /** The fictitious type standing in for an uninstalled third-party plugin. */
     private const MISSING_TYPE = 'missing959notinstalled';

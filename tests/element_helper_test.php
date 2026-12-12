@@ -42,6 +42,16 @@ use stdClass;
  * @copyright  2017 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_courseid')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_context')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_grade_items')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_mod_grade_info')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_course_grade_info')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_grade_item_info')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_fonts')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_font_sizes')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_date_format_string')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_available_element_types')]
 final class element_helper_test extends advanced_testcase {
     /**
      * Test set up.
@@ -54,8 +64,6 @@ final class element_helper_test extends advanced_testcase {
 
     /**
      * Tests we are returning the correct course id for an element in a course customcert activity.
-     *
-     * @covers \element_helper::get_courseid
      */
     public function test_get_courseid_element_in_course_certificate(): void {
         global $DB;
@@ -90,8 +98,6 @@ final class element_helper_test extends advanced_testcase {
 
     /**
      * Tests we are returning the correct course id for an element in a site template.
-     *
-     * @covers \element_helper::get_courseid
      */
     public function test_get_courseid_element_in_site_template(): void {
         global $DB, $SITE;
@@ -119,8 +125,6 @@ final class element_helper_test extends advanced_testcase {
 
     /**
      * Tests we are returning the correct course module id for an element in a course customcert activity.
-     *
-     * @covers \element_helper::get_context
      */
     public function test_get_context_element_in_course_certificate(): void {
         global $DB;
@@ -158,8 +162,6 @@ final class element_helper_test extends advanced_testcase {
 
     /**
      * Tests we are returning the correct course module id for an element in a site template.
-     *
-     * @covers \element_helper::get_context
      */
     public function test_get_context_element_in_site_template(): void {
         global $DB;
@@ -187,8 +189,6 @@ final class element_helper_test extends advanced_testcase {
 
     /**
      * Test we return the correct grade items in a course.
-     *
-     * @covers \element_helper::get_grade_items
      */
     public function test_get_grade_items(): void {
         global $DB;
@@ -230,8 +230,6 @@ final class element_helper_test extends advanced_testcase {
 
     /**
      * Test we return the correct grade information for an activity.
-     *
-     * @covers \element_helper::get_mod_grade_info
      */
     public function test_get_mod_grade_info(): void {
         // Create a course.
@@ -301,8 +299,6 @@ final class element_helper_test extends advanced_testcase {
 
     /**
      * Test we return the correct grade information for a course.
-     *
-     * @covers \element_helper::get_course_grade_info
      */
     public function test_get_course_grade_info(): void {
         // Create a course.
@@ -363,8 +359,6 @@ final class element_helper_test extends advanced_testcase {
 
     /**
      * Test we return the correct grade information for a grade item.
-     *
-     * @covers \element_helper::get_grade_item_info
      */
     public function test_get_grade_item_info(): void {
         // Create a course.
@@ -426,8 +420,6 @@ final class element_helper_test extends advanced_testcase {
 
     /**
      * get_fonts returns a non-empty array of font names.
-     *
-     * @covers \mod_customcert\element_helper::get_fonts
      */
     public function test_get_fonts_returns_non_empty_array(): void {
         $fonts = element_helper::get_fonts();
@@ -442,8 +434,6 @@ final class element_helper_test extends advanced_testcase {
 
     /**
      * get_font_sizes returns a non-empty array mapping size to size.
-     *
-     * @covers \mod_customcert\element_helper::get_font_sizes
      */
     public function test_get_font_sizes_returns_non_empty_array(): void {
         $sizes = element_helper::get_font_sizes();
@@ -474,10 +464,9 @@ final class element_helper_test extends advanced_testcase {
     /**
      * get_date_format_string returns a non-empty string for all supported formats.
      *
-     * @dataProvider get_date_format_string_provider
-     * @covers \mod_customcert\element_helper::get_date_format_string
      * @param string $dateformat
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('get_date_format_string_provider')]
     public function test_get_date_format_string_returns_non_empty_string(string $dateformat): void {
         $date = mktime(12, 0, 0, 6, 15, 2020);
         $result = element_helper::get_date_format_string($date, $dateformat);
@@ -490,8 +479,6 @@ final class element_helper_test extends advanced_testcase {
      * as a plain numeric string or as the result of casting an int to string — this is the
      * backwards-compatibility regression test for legacy JSON data that stored dateformat as
      * an integer (e.g. {"dateformat": 1}).
-     *
-     * @covers \mod_customcert\element_helper::get_date_format_string
      */
     public function test_get_date_format_string_int_cast_to_string_matches_string(): void {
         $date = mktime(12, 0, 0, 6, 15, 2020);
@@ -505,8 +492,6 @@ final class element_helper_test extends advanced_testcase {
 
     /**
      * Legacy-only elements must not appear in the Add element dropdown.
-     *
-     * @covers \mod_customcert\element_helper::get_available_element_types
      */
     public function test_get_available_element_types_excludes_legacy_only_element(): void {
         global $CFG;

@@ -48,8 +48,8 @@ require_once(__DIR__ . '/fixtures/new_restorable_element.php');
  * @category   test
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @coversNothing
  */
+#[\PHPUnit\Framework\Attributes\CoversNothing]
 final class restore_hooks_json_test extends advanced_testcase {
     /**
      * Create minimal template/page and return page id.
@@ -284,10 +284,10 @@ final class restore_hooks_json_test extends advanced_testcase {
      * Verify the production JSON-detection logic in restore_customcert_stepslib correctly
      * classifies each data shape as legacy or not.
      *
-     * @dataProvider json_detection_cases
      * @param string|null $rawdata
      * @param bool $expectedlegacy
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('json_detection_cases')]
     public function test_json_detection_classifies_data_correctly(?string $rawdata, bool $expectedlegacy): void {
         $decoded = null;
         $isjson = false;

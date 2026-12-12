@@ -54,11 +54,10 @@ use stdClass;
 
 /**
  * Lifecycle regression tests for the v2 factory/repository after legacy runtime removal.
- *
- * @covers \mod_customcert\element
- * @covers \mod_customcert\service\element_factory
- * @covers \mod_customcert\service\element_repository
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\element::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\element_factory::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\element_repository::class)]
 final class legacy_element_lifecycle_test extends advanced_testcase {
     /** Registry type key for the genuine 4.5-era fixture. */
     private const TYPE_LEGACY45 = 'legacy45';

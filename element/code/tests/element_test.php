@@ -42,6 +42,7 @@ use stdClass;
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\customcertelement_code\element::class)]
 final class element_test extends advanced_testcase {
     /**
      * Helper to build a minimal element DB record.
@@ -77,8 +78,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that the constructor returns an instance of element.
-     *
-     * @covers \customcertelement_code\element::__construct
      */
     public function test_constructor_returns_instance(): void {
         $el = new element($this->make_record());
@@ -87,8 +86,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that the element implements all required interfaces.
-     *
-     * @covers \customcertelement_code\element
      */
     public function test_implements_interfaces(): void {
         $el = new element($this->make_record());
@@ -100,8 +97,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that normalise_data() returns expected keys and values.
-     *
-     * @covers \customcertelement_code\element::normalise_data
      */
     public function test_normalise_data_returns_expected_keys(): void {
         $el = new element($this->make_record());
@@ -120,8 +115,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that normalise_data() handles missing fields gracefully.
-     *
-     * @covers \customcertelement_code\element::normalise_data
      */
     public function test_normalise_data_handles_missing_fields(): void {
         $el = new element($this->make_record());
@@ -134,8 +127,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that render_html() returns a non-empty string (generates a code).
-     *
-     * @covers \customcertelement_code\element::render_html
      */
     public function test_render_html_returns_non_empty_string(): void {
         $this->resetAfterTest();
@@ -147,8 +138,6 @@ final class element_test extends advanced_testcase {
 
     /**
      * Test that get_type() returns 'code'.
-     *
-     * @covers \customcertelement_code\element
      */
     public function test_get_type(): void {
         $el = new element($this->make_record());

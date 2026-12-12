@@ -34,6 +34,32 @@ use stdClass;
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'get_issues')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'get_number_of_issues')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'get_search_sql')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'create')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'mark_emailed')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'list_emailed_users')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'mark_student_emailed')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'mark_student_email_failed')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'get_by_id_or_fail')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'delete')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'list_by_user_certificate')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'exists_for_user')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'list_by_certificate')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'delete_by_certificate')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'delete_by_course')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'delete_for_certificate')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_repository::class, 'get_conditional_issues_sql')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(certificate_repository::class, 'get_for_processing')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(certificate_repository::class, 'has_elements')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(certificate_repository::class, 'get_by_template_id_or_fail')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(certificate_repository::class, 'get_number_of_certificates_for_user')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(certificate_repository::class, 'get_certificates_for_user')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_email_repository::class, 'get_customcert_for_email')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(issue_email_repository::class, 'get_user_for_issue')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(template_repository::class, 'get_by_id')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('xmldb_customcert_upgrade')]
 final class repository_test extends advanced_testcase {
     protected function setUp(): void {
         parent::setUp();
@@ -42,10 +68,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures issues can be created, marked emailed, and listed.
-     *
-     * @covers \mod_customcert\service\issue_repository::create
-     * @covers \mod_customcert\service\issue_repository::mark_emailed
-     * @covers \mod_customcert\service\issue_repository::list_emailed_users
      */
     public function test_issue_repository_marks_and_lists_emailed(): void {
         global $DB;
@@ -77,9 +99,6 @@ final class repository_test extends advanced_testcase {
     /**
      * With emailstudents enabled, list_emailed_users() must treat studentemailed = 0 as still a
      * candidate, and both 1 and NULL (legacy/unknown) as handled.
-     *
-     * @covers \mod_customcert\service\issue_repository::list_emailed_users
-     * @covers \mod_customcert\service\issue_repository::mark_student_emailed
      */
     public function test_list_emailed_users_requires_studentemailed_when_emailstudents_enabled(): void {
         global $DB;
@@ -108,8 +127,6 @@ final class repository_test extends advanced_testcase {
     /**
      * mark_student_email_failed() moves studentemailed from NULL to the explicit, retryable 0
      * state.
-     *
-     * @covers \mod_customcert\service\issue_repository::mark_student_email_failed
      */
     public function test_mark_student_email_failed_sets_explicit_zero(): void {
         global $DB;
@@ -132,9 +149,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Verifies certificate retrieval and element presence checks.
-     *
-     * @covers \mod_customcert\service\certificate_repository::get_for_processing
-     * @covers \mod_customcert\service\certificate_repository::has_elements
      */
     public function test_certificate_repository_gets_and_checks_elements(): void {
         global $DB;
@@ -161,8 +175,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures get_by_template_id_or_fail() returns the record when it exists.
-     *
-     * @covers \mod_customcert\service\certificate_repository::get_by_template_id_or_fail
      */
     public function test_get_by_template_id_or_fail_returns_record(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -174,8 +186,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures get_by_template_id_or_fail() throws when no record exists.
-     *
-     * @covers \mod_customcert\service\certificate_repository::get_by_template_id_or_fail
      */
     public function test_get_by_template_id_or_fail_throws_when_missing(): void {
         $repository = new certificate_repository();
@@ -185,9 +195,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures email repository can load certificate and issued user records.
-     *
-     * @covers \mod_customcert\service\issue_email_repository::get_customcert_for_email
-     * @covers \mod_customcert\service\issue_email_repository::get_user_for_issue
      */
     public function test_issue_email_repository_loads_customcert_and_user(): void {
         global $DB;
@@ -222,8 +229,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures get_by_id_or_fail throws when issue does not exist.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_by_id_or_fail
      */
     public function test_issue_repository_get_by_id_or_fail_throws_when_missing(): void {
         $this->expectException(dml_missing_record_exception::class);
@@ -232,8 +237,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures get_by_id_or_fail returns the record when it exists.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_by_id_or_fail
      */
     public function test_issue_repository_get_by_id_or_fail_returns_record(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -249,8 +252,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures delete removes the issue record.
-     *
-     * @covers \mod_customcert\service\issue_repository::delete
      */
     public function test_issue_repository_delete_removes_record(): void {
         global $DB;
@@ -267,8 +268,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures list_by_user_certificate returns all issues for a user/certificate pair.
-     *
-     * @covers \mod_customcert\service\issue_repository::list_by_user_certificate
      */
     public function test_issue_repository_list_by_user_certificate(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -284,8 +283,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures exists_for_user returns correct boolean.
-     *
-     * @covers \mod_customcert\service\issue_repository::exists_for_user
      */
     public function test_issue_repository_exists_for_user(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -300,8 +297,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures list_by_certificate returns all issues for a certificate.
-     *
-     * @covers \mod_customcert\service\issue_repository::list_by_certificate
      */
     public function test_issue_repository_list_by_certificate(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -319,8 +314,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures delete_by_certificate removes all issues for a certificate.
-     *
-     * @covers \mod_customcert\service\issue_repository::delete_by_certificate
      */
     public function test_issue_repository_delete_by_certificate(): void {
         global $DB;
@@ -337,8 +330,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures delete_by_course removes all issues for all certificates in a course.
-     *
-     * @covers \mod_customcert\service\issue_repository::delete_by_course
      */
     public function test_issue_repository_delete_by_course(): void {
         global $DB;
@@ -357,8 +348,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Ensures template_repository::get_by_id returns null when not found and the record when found.
-     *
-     * @covers \mod_customcert\service\template_repository::get_by_id
      */
     public function test_template_repository_get_by_id(): void {
         $repo = new template_repository();
@@ -372,9 +361,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Email repository should return null for missing records.
-     *
-     * @covers \mod_customcert\service\issue_email_repository::get_customcert_for_email
-     * @covers \mod_customcert\service\issue_email_repository::get_user_for_issue
      */
     public function test_issue_email_repository_handles_missing_records(): void {
         $emailrepo = new issue_email_repository();
@@ -384,8 +370,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * delete_for_certificate deletes the issue when it belongs to the certificate.
-     *
-     * @covers \mod_customcert\service\issue_repository::delete_for_certificate
      */
     public function test_delete_for_certificate_deletes_matching_issue(): void {
         global $DB;
@@ -400,8 +384,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * delete_for_certificate throws an exception when the issue does not belong to the certificate.
-     *
-     * @covers \mod_customcert\service\issue_repository::delete_for_certificate
      */
     public function test_delete_for_certificate_throws_for_wrong_certificate(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -416,8 +398,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * get_issues returns issued users for a certificate.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_issues
      */
     public function test_get_issues_returns_issued_users(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -434,8 +414,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * get_number_of_issues returns the correct count.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_number_of_issues
      */
     public function test_get_number_of_issues_returns_correct_count(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -491,10 +469,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Searching matches first, last and full names, partially and case-insensitively.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_issues
-     * @covers \mod_customcert\service\issue_repository::get_number_of_issues
-     * @covers \mod_customcert\service\issue_repository::get_search_sql
      */
     public function test_search_matches_names(): void {
         $this->setAdminUser();
@@ -512,8 +486,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Blank search terms behave like no search.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_search_sql
      */
     public function test_blank_search_returns_everything(): void {
         $this->setAdminUser();
@@ -528,8 +500,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Apostrophes, hyphens and non-ASCII characters are matched, and LIKE wildcards are literal.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_search_sql
      */
     public function test_search_special_characters(): void {
         $this->setAdminUser();
@@ -555,9 +525,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * The search is applied before pagination and works together with sorting.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_issues
-     * @covers \mod_customcert\service\issue_repository::get_number_of_issues
      */
     public function test_search_with_pagination_and_sorting(): void {
         $this->setAdminUser();
@@ -576,8 +543,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Identity fields are only searched when the viewer is allowed to see them.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_search_sql
      */
     public function test_search_identity_fields_respect_visibility(): void {
         global $DB;
@@ -614,8 +579,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * Searching never reveals recipients outside the viewer's separate group.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_search_sql
      */
     public function test_search_respects_separate_groups(): void {
         [$course, $cm, $users] = $this->create_searchable_issues(
@@ -641,8 +604,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * get_number_of_certificates_for_user returns the correct count.
-     *
-     * @covers \mod_customcert\service\certificate_repository::get_number_of_certificates_for_user
      */
     public function test_get_number_of_certificates_for_user(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -658,10 +619,6 @@ final class repository_test extends advanced_testcase {
     /**
      * In separate groups mode, a viewer without accessallgroups and no selected current group
      * sees no issues, and get_conditional_issues_sql() reflects the same restriction.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_issues
-     * @covers \mod_customcert\service\issue_repository::get_number_of_issues
-     * @covers \mod_customcert\service\issue_repository::get_conditional_issues_sql
      */
     public function test_group_restrictions_hide_issues_without_accessallgroups(): void {
         $course = $this->getDataGenerator()->create_course([
@@ -694,8 +651,6 @@ final class repository_test extends advanced_testcase {
     /**
      * A viewer who can access all groups (e.g. an admin) sees every issue regardless of the
      * course's separate-groups configuration.
-     *
-     * @covers \mod_customcert\service\issue_repository::get_number_of_issues
      */
     public function test_group_restrictions_do_not_apply_with_accessallgroups(): void {
         $course = $this->getDataGenerator()->create_course([
@@ -721,8 +676,6 @@ final class repository_test extends advanced_testcase {
 
     /**
      * get_certificates_for_user returns the certificates issued to a user.
-     *
-     * @covers \mod_customcert\service\certificate_repository::get_certificates_for_user
      */
     public function test_get_certificates_for_user(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -742,8 +695,6 @@ final class repository_test extends advanced_testcase {
      * The upgrade step that introduced studentemailed must leave pre-existing issues NULL
      * (legacy/unknown), never 0. Drops the column to simulate a site upgrading from before it
      * existed, then re-runs the upgrade step against a table that already has data.
-     *
-     * @covers ::xmldb_customcert_upgrade
      */
     public function test_upgrade_leaves_historical_issues_studentemailed_null(): void {
         global $DB, $CFG;
@@ -779,8 +730,6 @@ final class repository_test extends advanced_testcase {
     /**
      * The upgrade step that introduced issueautomatically must default existing certificates to
      * 0 (disabled), preserving the #672 behaviour for sites that have not opted in.
-     *
-     * @covers ::xmldb_customcert_upgrade
      */
     public function test_upgrade_defaults_issueautomatically_to_disabled(): void {
         global $DB, $CFG;

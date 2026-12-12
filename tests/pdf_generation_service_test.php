@@ -43,6 +43,13 @@ require_once(__DIR__ . '/fixtures/fake_language_packs.php');
  * @copyright 2026 Mark Nelson <mdjnelson@gmail.com>
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\pdf_generation_service::class, 'generate_pdf')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\pdf_generation_service::class, 'create_preview_pdf')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_text\element::class, 'render_html')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\pdf_generation_service::class, 'compute_filename_for_user')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_image\element::class, 'render')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_qrcode\element::class, 'render')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\customcertelement_userpicture\element::class, 'render')]
 final class pdf_generation_service_test extends advanced_testcase {
     use fake_language_packs;
 
@@ -113,8 +120,6 @@ final class pdf_generation_service_test extends advanced_testcase {
     /**
      * Language resolution for generate_pdf() across interactive and recipient-based scenarios.
      *
-     * @dataProvider generate_pdf_language_provider
-     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
      * @param string $activitylang
      * @param string $courselang
      * @param string $sessionlang
@@ -123,6 +128,7 @@ final class pdf_generation_service_test extends advanced_testcase {
      * @param bool $isself Whether the recipient is the logged-in user.
      * @param string $expected
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('generate_pdf_language_provider')]
     public function test_generate_pdf_language_resolution(
         string $activitylang,
         string $courselang,
@@ -155,8 +161,6 @@ final class pdf_generation_service_test extends advanced_testcase {
 
     /**
      * An unset session language falls back cleanly.
-     *
-     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
      */
     public function test_generate_pdf_with_unset_session_language(): void {
         global $SESSION;
@@ -186,10 +190,9 @@ final class pdf_generation_service_test extends advanced_testcase {
     /**
      * The original forced-language state is preserved after successful generation.
      *
-     * @dataProvider original_forcelang_provider
-     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
      * @param string $originalforcelang
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('original_forcelang_provider')]
     public function test_generate_pdf_preserves_forced_language_state(string $originalforcelang): void {
         global $SESSION;
 
@@ -211,8 +214,6 @@ final class pdf_generation_service_test extends advanced_testcase {
      *
      * Moodle reports the invalid session value from current_language(), so restoration must reset the
      * forced-language override rather than try to "switch back" to it.
-     *
-     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
      */
     public function test_generate_pdf_restores_forced_language_with_invalid_session_language(): void {
         global $SESSION;
@@ -234,10 +235,9 @@ final class pdf_generation_service_test extends advanced_testcase {
     /**
      * The original forced-language state is preserved when generation throws.
      *
-     * @dataProvider original_forcelang_provider
-     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
      * @param string $originalforcelang
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('original_forcelang_provider')]
     public function test_generate_pdf_preserves_forced_language_state_on_exception(string $originalforcelang): void {
         global $SESSION;
 
@@ -280,11 +280,10 @@ final class pdf_generation_service_test extends advanced_testcase {
      * create_preview_pdf() honours the session language only when opted in, and registers a shutdown
      * restore of the original forced-language state only when it actually switches language.
      *
-     * @dataProvider preview_switch_provider
-     * @covers \mod_customcert\service\pdf_generation_service::create_preview_pdf
      * @param string $originalforcelang
      * @param bool $expectswitch
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('preview_switch_provider')]
     public function test_create_preview_pdf_session_language(string $originalforcelang, bool $expectswitch): void {
         global $SESSION;
 
@@ -330,9 +329,6 @@ final class pdf_generation_service_test extends advanced_testcase {
 
     /**
      * A multilingual Text element renders in the session language, not the stored profile language.
-     *
-     * @covers \mod_customcert\service\pdf_generation_service::create_preview_pdf
-     * @covers \customcertelement_text\element::render_html
      */
     public function test_multilingual_text_element_uses_session_language(): void {
         global $DB, $SESSION;
@@ -386,8 +382,6 @@ final class pdf_generation_service_test extends advanced_testcase {
 
     /**
      * create_preview_pdf should return a configured PDF instance without debugging notices.
-     *
-     * @covers \mod_customcert\service\pdf_generation_service::create_preview_pdf
      */
     public function test_create_preview_pdf_service(): void {
         global $USER;
@@ -408,8 +402,6 @@ final class pdf_generation_service_test extends advanced_testcase {
 
     /**
      * generate_pdf should produce a PDF string when returning output and avoid debugging.
-     *
-     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
      */
     public function test_generate_pdf_service_preview_returns_string(): void {
         global $DB, $USER;
@@ -443,9 +435,6 @@ final class pdf_generation_service_test extends advanced_testcase {
 
     /**
      * System templates without a backing customcert record should still generate PDFs and safe filenames.
-     *
-     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
-     * @covers \mod_customcert\service\pdf_generation_service::compute_filename_for_user
      */
     public function test_generate_pdf_system_template_without_customcert(): void {
         global $DB, $USER, $CFG;
@@ -484,8 +473,6 @@ final class pdf_generation_service_test extends advanced_testcase {
 
     /**
      * compute_filename_for_user should honour custom filename patterns without debugging.
-     *
-     * @covers \mod_customcert\service\pdf_generation_service::compute_filename_for_user
      */
     public function test_compute_filename_for_user_service(): void {
         global $CFG, $DB;
@@ -542,10 +529,6 @@ final class pdf_generation_service_test extends advanced_testcase {
 
     /**
      * Image, QR code and user picture elements must render directly to PDF without errors or diagnostics.
-     *
-     * @covers \customcertelement_image\element::render
-     * @covers \customcertelement_qrcode\element::render
-     * @covers \customcertelement_userpicture\element::render
      */
     public function test_image_qrcode_userpicture_render_on_pdf_without_error(): void {
         global $DB, $USER;
@@ -575,8 +558,6 @@ final class pdf_generation_service_test extends advanced_testcase {
 
     /**
      * compute_filename_for_user should drop GROUP_NAME when no course/group data is available.
-     *
-     * @covers \mod_customcert\service\pdf_generation_service::compute_filename_for_user
      */
     public function test_compute_filename_for_user_without_group_data(): void {
         $this->setAdminUser();
@@ -606,8 +587,6 @@ final class pdf_generation_service_test extends advanced_testcase {
 
     /**
      * Test that the runtime language is restored even if an exception occurs during PDF generation.
-     *
-     * @covers \mod_customcert\service\pdf_generation_service::generate_pdf
      */
     public function test_generate_pdf_restores_language_on_exception(): void {
         global $CFG, $USER;
