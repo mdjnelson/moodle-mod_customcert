@@ -18,6 +18,8 @@ declare(strict_types=1);
 
 namespace mod_customcert\export\datatypes;
 
+use coding_exception;
+
 /**
  * Handles integer-specific import functionality for certificate subplugin fields.
  *
@@ -46,7 +48,7 @@ class int_field extends float_field {
      * The rounded value is not checked against the other bound, so fractional bounds may produce a value outside them.
      *
      * @return float The rounded bound, as a whole number held in a float.
-     * @throws \Error If neither bound is configured, as the unqualified Exception class does not resolve in this namespace.
+     * @throws coding_exception If neither bound is configured.
      */
     #[\Override]
     public function get_fallback(): mixed {
@@ -56,6 +58,6 @@ class int_field extends float_field {
             return floor($this->max);
         }
 
-        throw new Exception("This should never happen");
+        throw new coding_exception('int_field requires at least one of $min or $max to be set');
     }
 }

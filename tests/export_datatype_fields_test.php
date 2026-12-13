@@ -169,6 +169,15 @@ final class export_datatype_fields_test extends advanced_testcase {
         $this->assertSame(9.0, $field->get_fallback());
     }
 
+    /**
+     * Test int_field fallback throws when neither bound is configured.
+     */
+    public function test_int_field_fallback_throws_without_bounds(): void {
+        $field = new int_field();
+        $this->expectException(\coding_exception::class);
+        $field->get_fallback();
+    }
+
     // Enum_field tests.
 
     /**
