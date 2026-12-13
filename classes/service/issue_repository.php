@@ -32,6 +32,18 @@ use stdClass;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class issue_repository {
+    /** @var certificate_storage_service|null Storage for the copies of generated certificates, created when first needed. */
+    private ?certificate_storage_service $storage;
+
+    /**
+     * issue_repository constructor.
+     *
+     * @param certificate_storage_service|null $storage
+     */
+    public function __construct(?certificate_storage_service $storage = null) {
+        $this->storage = $storage;
+    }
+
     /**
      * Find an issue for a user/certificate pair.
      *
@@ -112,14 +124,20 @@ final class issue_repository {
     }
 
     /**
-     * Delete an issue by id.
+     * Delete an issue by id, together with its stored PDF.
      *
      * @param int $id
      * @return bool True on success.
      */
     public function delete(int $id): bool {
         global $DB;
-        return $DB->delete_records('customcert_issues', ['id' => $id]);
+
+        $customcertid = $DB->get_field('customcert_issues', 'customcertid', ['id' => $id]);
+        if ($customcertid === false) {
+            return true;
+        }
+
+        return $this->delete_with_stored_pdfs((int)$customcertid, 'id = :id', ['id' => $id]);
     }
 
     /**
@@ -177,19 +195,40 @@ final class issue_repository {
     }
 
     /**
-     * Delete all issues for a certificate.
+     * Delete all issues for a certificate, together with their stored PDFs.
      *
      * @param int $customcertid
      * @return bool True on success.
      */
     public function delete_by_certificate(int $customcertid): bool {
-        global $DB;
-
-        return $DB->delete_records('customcert_issues', ['customcertid' => $customcertid]);
+        return $this->delete_with_stored_pdfs($customcertid, 'customcertid = :customcertid', ['customcertid' => $customcertid]);
     }
 
     /**
-     * Delete all issues for all certificates in a course.
+     * Delete the issues of some users for a certificate, together with their stored PDFs.
+     *
+     * @param int $customcertid
+     * @param int[] $userids
+     * @return bool True on success.
+     */
+    public function delete_by_certificate_and_users(int $customcertid, array $userids): bool {
+        global $DB;
+
+        if (empty($userids)) {
+            return true;
+        }
+
+        [$usersql, $userparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'user');
+
+        return $this->delete_with_stored_pdfs(
+            $customcertid,
+            "customcertid = :customcertid AND userid $usersql",
+            ['customcertid' => $customcertid] + $userparams
+        );
+    }
+
+    /**
+     * Delete all issues for all certificates in a course, together with their stored PDFs.
      *
      * @param int $courseid
      * @return bool True on success.
@@ -197,10 +236,52 @@ final class issue_repository {
     public function delete_by_course(int $courseid): bool {
         global $DB;
 
-        $sql = "SELECT cert.id
-                  FROM {customcert} cert
-                 WHERE cert.course = :courseid";
-        return $DB->delete_records_select('customcert_issues', "customcertid IN ($sql)", ['courseid' => $courseid]);
+        foreach ($DB->get_fieldset('customcert', 'id', ['course' => $courseid]) as $customcertid) {
+            $this->delete_by_certificate((int)$customcertid);
+        }
+
+        return true;
+    }
+
+    /**
+     * Delete the issues of a certificate matching a condition, together with their stored PDFs.
+     *
+     * Each issue is deleted under its lock, whatever the current value of the activity's setting: a PDF may be
+     * being generated for it by a request that read the setting before it was changed. Holding the lock means
+     * that PDF is either stored first and deleted here, or never stored. The stored PDF and the issue record
+     * are deleted in one transaction, file first, so a failure leaves both in place to be retried.
+     *
+     * @param int $customcertid
+     * @param string $select SQL condition on the issues.
+     * @param array $params Named parameters of the condition.
+     * @return bool True on success.
+     */
+    private function delete_with_stored_pdfs(int $customcertid, string $select, array $params): bool {
+        global $DB;
+
+        $storage = $this->storage ??= certificate_storage_service::create();
+
+        $contextid = $storage->get_context_id($customcertid);
+        if ($contextid === null) {
+            // Without a course module nothing can be stored for the issues.
+            return $DB->delete_records_select('customcert_issues', $select, $params);
+        }
+
+        foreach ($DB->get_fieldset_select('customcert_issues', 'id', $select, $params) as $issueid) {
+            $storage->with_issue_lock((int)$issueid, function () use ($DB, $storage, $contextid, $issueid): void {
+                $transaction = $DB->start_delegated_transaction();
+                try {
+                    // The file rows are removed here; Moodle's cleanup task removes the file content later.
+                    $storage->delete_pdf($contextid, (int)$issueid);
+                    $DB->delete_records('customcert_issues', ['id' => $issueid]);
+                    $transaction->allow_commit();
+                } catch (\Throwable $e) {
+                    $transaction->rollback($e);
+                }
+            });
+        }
+
+        return true;
     }
 
     /**
