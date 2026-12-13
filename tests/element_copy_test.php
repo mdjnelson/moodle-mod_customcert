@@ -44,9 +44,7 @@ use moodle_exception;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'copy_page')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\template_service::class, 'copy_to_template')]
 final class element_copy_test extends advanced_testcase {
-    /**
-     * Set up the test.
-     */
+    #[\Override]
     public function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();

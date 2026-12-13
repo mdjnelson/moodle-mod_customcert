@@ -32,13 +32,7 @@
  * @license http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class mod_customcert_generator extends testing_module_generator {
-    /**
-     * Creates an instance of the custom certificate.
-     *
-     * @param array|stdClass|null $record
-     * @param array|null $options
-     * @return stdClass
-     */
+    #[\Override]
     public function create_instance($record = null, ?array $options = null) {
         $record = (object)(array)$record;
 

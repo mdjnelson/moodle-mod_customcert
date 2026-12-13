@@ -50,6 +50,7 @@ final class element extends legacy_base_element {
      * @param stdClass $data The form data.
      * @return string JSON object string.
      */
+    #[\Override]
     public function save_unique_data($data): string {
         return json_encode([
             'first' => $data->first ?? null,

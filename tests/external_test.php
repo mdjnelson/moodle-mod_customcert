@@ -48,9 +48,7 @@ use moodle_exception;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\external::class, 'list_issues')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\external::class, 'delete_issue')]
 final class external_test extends advanced_testcase {
-    /**
-     * Test set up.
-     */
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
 

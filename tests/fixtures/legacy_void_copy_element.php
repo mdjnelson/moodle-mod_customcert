@@ -62,15 +62,12 @@ class legacy_void_copy_element extends element {
      *
      * @param mixed $data
      */
+    #[\Override]
     public function copy_element($data) {
         // Do some copy work but return nothing — simulates old third-party code.
     }
 
-    /**
-     * Whether this element can be added.
-     *
-     * @return bool
-     */
+    #[\Override]
     public static function can_add(): bool {
         return true;
     }

@@ -32,11 +32,7 @@ use mod_customcert\local\upgrade\row_migrator;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class restore_customcert_activity_structure_step extends restore_activity_structure_step {
-    /**
-     * Define the different items to restore.
-     *
-     * @return array the restore paths
-     */
+    #[\Override]
     protected function define_structure() {
         $paths = [];
 
@@ -234,9 +230,7 @@ class restore_customcert_activity_structure_step extends restore_activity_struct
         $this->set_mapping('customcert_issue', $oldid, $newitemid);
     }
 
-    /**
-     * Called immediately after all the other restore functions.
-     */
+    #[\Override]
     protected function after_execute() {
         parent::after_execute();
 

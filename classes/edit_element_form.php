@@ -69,6 +69,7 @@ class edit_element_form extends moodleform {
     /**
      * Form definition.
      */
+    #[\Override]
     public function definition() {
         $mform =& $this->_form;
 
@@ -118,9 +119,7 @@ class edit_element_form extends moodleform {
         $mform->addGroup($buttonarray, 'buttonar', '', [' '], false);
     }
 
-    /**
-     * Fill in the current page data for this customcert.
-     */
+    #[\Override]
     public function definition_after_data() {
         $mform = $this->_form;
 
@@ -186,13 +185,7 @@ class edit_element_form extends moodleform {
         return $names;
     }
 
-    /**
-     * Validation.
-     *
-     * @param array $data
-     * @param array $files
-     * @return array the errors that were found
-     */
+    #[\Override]
     public function validation($data, $files) {
         $errors = [];
 

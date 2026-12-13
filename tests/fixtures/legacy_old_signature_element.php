@@ -63,6 +63,7 @@ class legacy_old_signature_element extends \mod_customcert\element {
      *
      * @param mixed $mform
      */
+    #[\Override]
     public function render_form_elements($mform) {
         // No-op fixture.
     }
@@ -74,6 +75,7 @@ class legacy_old_signature_element extends \mod_customcert\element {
      * @param mixed $files
      * @return array
      */
+    #[\Override]
     public function validate_form_elements($data, $files) {
         return [];
     }
@@ -84,15 +86,12 @@ class legacy_old_signature_element extends \mod_customcert\element {
      * @param mixed $data
      * @return bool
      */
+    #[\Override]
     public function copy_element($data) {
         return true;
     }
 
-    /**
-     * Whether this element can be added.
-     *
-     * @return bool
-     */
+    #[\Override]
     public static function can_add(): bool {
         return true;
     }

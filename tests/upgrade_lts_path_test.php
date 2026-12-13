@@ -55,6 +55,7 @@ final class upgrade_lts_path_test extends advanced_testcase {
      */
     private const int VERSION_MOODLE_45_ERA = 2024042224;
 
+    #[\Override]
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();

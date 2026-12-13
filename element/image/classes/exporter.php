@@ -30,11 +30,7 @@ use mod_customcert\export\subplugin_exportable;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class exporter extends subplugin_exportable {
-    /**
-     * Defines the custom data fields
-     *
-     * @return field_interface[] plugin-specific custom data fields
-     */
+    #[\Override]
     protected function get_fields(): array {
         return [
             'width' => new float_field(0),

@@ -39,9 +39,7 @@ use stdClass;
  */
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\task\issue_certificates_task::class)]
 final class issue_certificates_task_test extends advanced_testcase {
-    /**
-     * Test set up.
-     */
+    #[\Override]
     public function setUp(): void {
         parent::setUp();
 

@@ -56,6 +56,7 @@ final class unknown_element extends element implements element_interface, render
      * @param element_renderer|null $renderer
      * @return void
      */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         // Do not render anything to PDF to avoid altering certificate output.
     }
@@ -67,6 +68,7 @@ final class unknown_element extends element implements element_interface, render
      * @return string
      * @throws \coding_exception
      */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         $label = get_string('unknownelementtype', 'mod_customcert');
         $message = $label . ': ' . s($this->unknowntype);

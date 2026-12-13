@@ -45,6 +45,7 @@ class legacy_after_restore_element extends element {
      * @param mixed $restore
      * @return void
      */
+    #[\Override]
     public function after_restore($restore) {
         $this->called = true;
     }

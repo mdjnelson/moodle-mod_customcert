@@ -46,6 +46,7 @@ class legacy_definition_after_data_element extends element {
      * @param MoodleQuickForm $mform
      * @return void
      */
+    #[\Override]
     public function definition_after_data($mform) {
         $this->called = true;
     }

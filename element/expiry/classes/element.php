@@ -102,12 +102,7 @@ class element extends base_element implements
         self::UNIT_YEARS => 100,
     ];
 
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         global $CFG, $COURSE;
 
@@ -155,12 +150,7 @@ class element extends base_element implements
         element_helper::render_common_form_elements($mform, $this->showposxy);
     }
 
-    /**
-     * Normalise expiry element data.
-     *
-     * @param stdClass $formdata Form submission data
-     * @return array JSON-serialisable payload
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         $data = [
             'dateitem' => (string)($formdata->dateitem ?? ''),
@@ -183,11 +173,12 @@ class element extends base_element implements
     }
 
     /**
-     * Validate the custom interval settings.
+     * Validates the custom interval settings; other expiry options need no validation.
      *
      * @param array $data Submitted form data
      * @return array<string,string> Errors keyed by form field name
      */
+    #[\Override]
     public function validate(array $data): array {
         if (($data['dateitem'] ?? '') !== self::EXPIRY_CUSTOM) {
             return [];
@@ -219,12 +210,7 @@ class element extends base_element implements
         return [];
     }
 
-    /**
-     * Prepare the form by populating the dateitem, dateformat, and startfrom fields from stored data.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         if (!empty($this->get_data())) {
             $payload = $this->get_payload();
@@ -246,14 +232,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Handles rendering the element on the pdf.
-     *
-     * @param pdf $pdf the pdf object
-     * @param bool $preview true if it is a preview, false otherwise
-     * @param stdClass $user the user we are rendering this for
-     * @param element_renderer|null $renderer the renderer service
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         if (empty($this->get_data())) {
             return;
@@ -294,12 +273,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Render the element in html for the drag and drop interface.
-     *
-     * @param element_renderer|null $renderer the renderer service
-     * @return string the html
-     */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         if (empty($this->get_data())) {
             return '';
@@ -342,10 +316,14 @@ class element extends base_element implements
 
 
     /**
-     * Remap a grade item date reference to its restored id, as ids change on restore.
+     * Remaps a stored 'gradeitem:<id>' date item to the restored grade item.
+     *
+     * Other date items, such as the relative expiry constants and custom intervals, are not
+     * course-specific and are left unchanged. This preserves legacy payloads that reference a grade item.
      *
      * @param restore_customcert_activity_task $restore
      */
+    #[\Override]
     public function after_restore_from_backup(restore_customcert_activity_task $restore): void {
         global $DB;
 

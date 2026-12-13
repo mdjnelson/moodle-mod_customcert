@@ -69,11 +69,12 @@ class element extends \customcertelement_image\element {
     }
 
     /**
-     * Render the element in html for preview positioning.
+     * Renders an empty positioned block in the designer through the renderer, if supplied; the signature is only drawn in the PDF.
      *
      * @param element_renderer|null $renderer
      * @return string
      */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         if ($renderer) {
             return (string)$renderer->render_content($this, '');
@@ -81,12 +82,7 @@ class element extends \customcertelement_image\element {
         return '';
     }
 
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $mform->addElement('select', 'fileid', get_string('image', 'customcertelement_image'), self::get_images());
 
@@ -150,11 +146,13 @@ class element extends \customcertelement_image\element {
     }
 
     /**
-     * Prepare form defaults and draft areas for the digital signature element.
+     * Populates the form from the stored payload and prepares the image and signature draft areas.
+     *
+     * The stored signature password is not populated into the form.
      *
      * @param MoodleQuickForm $mform
-     * @return void
      */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         global $COURSE, $SITE;
 
@@ -220,10 +218,11 @@ class element extends \customcertelement_image\element {
     }
 
     /**
-     * Returns the configured width for this element from JSON data.
+     * Returns the configured width for this element from its JSON data, not the standard width column.
      *
-     * @return int|null
+     * @return int|null Width in mm, or null if not set.
      */
+    #[\Override]
     public function get_width(): ?int {
         $payload = $this->get_payload();
         if (empty($payload)) {
@@ -233,10 +232,11 @@ class element extends \customcertelement_image\element {
     }
 
     /**
-     * Returns the configured height for this element from JSON data.
+     * Returns the configured height for this element from its JSON data.
      *
-     * @return int|null
+     * @return int|null Height in mm, or null if not set.
      */
+    #[\Override]
     public function get_height(): ?int {
         $payload = $this->get_payload();
         if (empty($payload)) {
@@ -245,12 +245,7 @@ class element extends \customcertelement_image\element {
         return isset($payload['height']) && $payload['height'] !== '' ? (int)$payload['height'] : null;
     }
 
-    /**
-     * Normalise digital signature element data.
-     *
-     * @param stdClass $formdata Form submission data
-     * @return array JSON-serialisable payload
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         global $COURSE, $SITE;
 
@@ -307,14 +302,7 @@ class element extends \customcertelement_image\element {
         return $arrtostore;
     }
 
-    /**
-     * Handles rendering the element on the pdf.
-     *
-     * @param pdf $pdf the pdf object
-     * @param bool $preview true if it is a preview, false otherwise
-     * @param stdClass $user the user we are rendering this for
-     * @param element_renderer|null $renderer the renderer service
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         if (empty($this->get_data())) {
             return;
@@ -479,11 +467,7 @@ class element extends \customcertelement_image\element {
         );
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return bool
-     */
+    #[\Override]
     public function has_save_and_continue(): bool {
         return true;
     }

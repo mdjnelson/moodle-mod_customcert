@@ -75,13 +75,7 @@ class admin_setting_link extends admin_setting_configtext {
         parent::__construct($name, $visiblename, $description, $defaultsetting, $paramtype, $size);
     }
 
-    /**
-     * Output the link to the upload image page.
-     *
-     * @param mixed $data
-     * @param string $query
-     * @return string
-     */
+    #[\Override]
     public function output_html($data, $query = ''): string {
         // Create a dummy variable for this field to avoid being redirected back to the upgrade settings page.
         $this->config_write($this->name, '');

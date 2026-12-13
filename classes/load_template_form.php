@@ -43,9 +43,7 @@ require_once($CFG->libdir . '/formslib.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class load_template_form extends moodleform {
-    /**
-     * Form definition.
-     */
+    #[\Override]
     public function definition() {
         $mform =& $this->_form;
 

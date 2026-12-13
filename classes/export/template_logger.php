@@ -39,11 +39,7 @@ class template_logger implements template_import_logger_interface {
      */
     private array $infos = [];
 
-    /**
-     * Logs a warning message, outputting to CLI or storing for later web display.
-     *
-     * @param string $message The warning message.
-     */
+    #[\Override]
     public function warning(string $message): void {
         if (CLI_SCRIPT) {
             mtrace($message);
@@ -53,11 +49,7 @@ class template_logger implements template_import_logger_interface {
         $this->warnings[] = $message;
     }
 
-    /**
-     * Logs an informational message, outputting to CLI or storing for later web display.
-     *
-     * @param string $message The informational message.
-     */
+    #[\Override]
     public function info(string $message): void {
         if (CLI_SCRIPT) {
             mtrace($message);
@@ -67,9 +59,7 @@ class template_logger implements template_import_logger_interface {
         $this->infos[] = $message;
     }
 
-    /**
-     * Outputs all stored warning and info messages using Moodle’s notification system.
-     */
+    #[\Override]
     public function print_notification(): void {
         foreach ($this->warnings as $message) {
             notification::warning($message);

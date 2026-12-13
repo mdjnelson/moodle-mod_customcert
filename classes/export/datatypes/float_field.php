@@ -56,14 +56,13 @@ class float_field implements field_interface {
     }
 
     /**
-     * Validates and imports a float value from structured input.
-     *
-     * Checks that the value falls within the defined range, if applicable.
+     * Validates a numeric value against the configured minimum and maximum bounds.
      *
      * @param array $data Associative array with a 'value' key.
-     * @return float The validated float value.
-     * @throws format_exception If the value is not numeric or is outside the defined bounds.
+     * @return int|float|string The original numeric input, not cast to float.
+     * @throws format_exception If the value is not numeric or is outside the configured bounds.
      */
+    #[\Override]
     public function import(array $data): mixed {
         $value = $data['value'];
 
@@ -81,12 +80,7 @@ class float_field implements field_interface {
         return $value;
     }
 
-    /**
-     * Exports the internal value to a structured array format.
-     *
-     * @param mixed $value The internal field value.
-     * @return array Exported array structure containing the value.
-     */
+    #[\Override]
     public function export(mixed $value): array {
         return [
             'value' => $value,
@@ -94,10 +88,12 @@ class float_field implements field_interface {
     }
 
     /**
-     * Returns a valid value in the range
+     * Returns the minimum bound if set, otherwise the maximum bound.
      *
-     * @return float Default value
+     * @return float The fallback value.
+     * @throws coding_exception If neither bound is configured.
      */
+    #[\Override]
     public function get_fallback(): mixed {
         if ($this->min !== null) {
             return $this->min;

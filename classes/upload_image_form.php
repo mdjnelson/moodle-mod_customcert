@@ -42,9 +42,7 @@ class upload_image_form extends moodleform {
     /** @var array the filemanager options */
     protected array $filemanageroptions = [];
 
-    /**
-     * Form definition.
-     */
+    #[\Override]
     public function definition() {
         global $CFG;
 
@@ -64,9 +62,7 @@ class upload_image_form extends moodleform {
         $this->add_action_buttons();
     }
 
-    /**
-     * Fill in the current page data for this customcert.
-     */
+    #[\Override]
     public function definition_after_data() {
         $mform = $this->_form;
 

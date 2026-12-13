@@ -60,69 +60,37 @@ final class minimal_restore_task extends restore_customcert_activity_task {
         $this->aid = $aid;
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return void
-     */
+    #[\Override]
     protected function define_my_settings() {
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return void
-     */
+    #[\Override]
     protected function define_my_steps() {
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return void
-     */
+    #[\Override]
     public static function define_decode_contents() {
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return void
-     */
+    #[\Override]
     public static function define_decode_rules() {
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return void
-     */
+    #[\Override]
     public static function define_restore_log_rules() {
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return int
-     */
+    #[\Override]
     public function get_activityid() {
         return $this->aid;
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_restoreid() {
         return $this->rid;
     }
 
-    /**
-     * {@inheritdoc}
-     *
-     * @return int
-     */
+    #[\Override]
     public function get_courseid() {
         return $this->cid;
     }
@@ -150,6 +118,7 @@ final class minimal_restore_task extends restore_customcert_activity_task {
      * @param bool $ifnotfound
      * @return int|false
      */
+    #[\Override]
     public function get_mappingid($itemname, $oldid, $ifnotfound = false) {
         return $this->map[$itemname][$oldid] ?? false;
     }
