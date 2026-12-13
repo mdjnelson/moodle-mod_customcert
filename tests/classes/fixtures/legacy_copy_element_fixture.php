@@ -65,6 +65,7 @@ class legacy_copy_element_fixture extends element implements renderable_element_
      * @param mixed $data legacy form/element data
      * @return bool returns true if the data was copied successfully, false otherwise
      */
+    #[\Override]
     public function copy_element($data) {
         self::$calls++;
         self::$lastdata = $data;
@@ -77,6 +78,7 @@ class legacy_copy_element_fixture extends element implements renderable_element_
      * @param MoodleQuickForm $mform
      * @return void
      */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
     }
 
@@ -89,6 +91,7 @@ class legacy_copy_element_fixture extends element implements renderable_element_
      * @param element_renderer|null $renderer Optional renderer
      * @return void
      */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
     }
 
@@ -98,6 +101,7 @@ class legacy_copy_element_fixture extends element implements renderable_element_
      * @param element_renderer|null $renderer Optional renderer
      * @return string HTML
      */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         return '';
     }

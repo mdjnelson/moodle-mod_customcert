@@ -66,11 +66,13 @@ final class dummy_validatable_element extends element implements element_interfa
     }
 
     /**
-     * Validate submitted form data for this element.
+     * Returns the configured errors, or throws when the test has configured it to do so.
      *
-     * @param array $data
-     * @return array<string,string>
+     * @param array $data Submitted form data.
+     * @return array<string,string> Errors keyed by form field name.
+     * @throws RuntimeException If configured with set_throw_on_validate().
      */
+    #[\Override]
     public function validate(array $data): array {
         if ($this->throwonvalidate) {
             throw new RuntimeException('Boom');

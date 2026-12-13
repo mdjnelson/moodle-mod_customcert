@@ -50,6 +50,7 @@ class new_restorable_element extends element implements restorable_element_inter
      * @param restore_customcert_activity_task $restore
      * @return void
      */
+    #[\Override]
     public function after_restore_from_backup(restore_customcert_activity_task $restore): void {
         $this->called = true;
     }

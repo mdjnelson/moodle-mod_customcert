@@ -38,6 +38,7 @@ class legacy_save_unique_data_element extends element {
      * @param stdClass $data
      * @return string
      */
+    #[\Override]
     public function save_unique_data($data) {
         return $data->testfield ?? 'default';
     }

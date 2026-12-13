@@ -49,11 +49,7 @@ use stored_file;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class generate_instance_certificates_download_task extends adhoc_task {
-    /**
-     * Get a descriptive name for this task (shown to admins).
-     *
-     * @return string
-     */
+    #[\Override]
     public function get_name(): string {
         return get_string('taskgenerateinstancecertificatesdownload', 'customcert');
     }
@@ -86,6 +82,7 @@ class generate_instance_certificates_download_task extends adhoc_task {
      * The adhoc task runner sets up $USER to match the userid set on this task, and no interactive
      * session exists, so the group is taken from the custom data rather than the session.
      */
+    #[\Override]
     public function execute(): void {
         global $CFG, $DB;
 

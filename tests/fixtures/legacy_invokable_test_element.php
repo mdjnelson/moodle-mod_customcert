@@ -42,6 +42,7 @@ class legacy_invokable_test_element extends legacy_only_test_element {
      * @param MoodleQuickForm $mform
      * @return void
      */
+    #[\Override]
     public function render_form_elements($mform) {
         $this->called = true;
     }

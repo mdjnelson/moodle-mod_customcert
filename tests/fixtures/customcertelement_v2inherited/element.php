@@ -58,50 +58,28 @@ class element extends \mod_customcert\element implements
     /** @var array|null Arguments received by render(). */
     public $renderargs = null;
 
-    /**
-     * Build the form.
-     *
-     * @param MoodleQuickForm $mform
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $mform->addElement('text', 'v2value', 'Value');
         $mform->setType('v2value', PARAM_TEXT);
     }
 
-    /**
-     * Normalise the form data.
-     *
-     * @param stdClass $formdata
-     * @return array
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         return ['v2value' => (string) ($formdata->v2value ?? ''), 'items' => [['a' => 1], ['b' => 2]]];
     }
 
-    /**
-     * Prepare the form.
-     *
-     * @param MoodleQuickForm $mform
-     */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         $this->prepared = true;
     }
 
-    /**
-     * Validate the submitted data.
-     *
-     * @param array $data
-     * @return array
-     */
+    #[\Override]
     public function validate(array $data): array {
         return (($data['v2value'] ?? '') === 'bad') ? ['v2value' => 'Invalid value'] : [];
     }
 
-    /**
-     * Handle backup restore.
-     *
-     * @param restore_customcert_activity_task $restore
-     */
+    #[\Override]
     public function after_restore_from_backup(restore_customcert_activity_task $restore): void {
         $this->restored = true;
     }
@@ -112,6 +90,7 @@ class element extends \mod_customcert\element implements
      * @param stdClass $source
      * @return bool
      */
+    #[\Override]
     public function copy_from(stdClass $source): bool {
         $this->copied = true;
         return true;

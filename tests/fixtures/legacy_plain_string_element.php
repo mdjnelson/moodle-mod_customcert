@@ -43,6 +43,7 @@ final class legacy_plain_string_element extends legacy_base_element {
      * @param stdClass $data Raw form data.
      * @return string
      */
+    #[\Override]
     public function save_unique_data($data) { // phpcs:ignore
         return 'plainstring';
     }

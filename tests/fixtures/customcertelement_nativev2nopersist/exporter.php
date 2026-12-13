@@ -36,11 +36,7 @@ use mod_customcert\export\subplugin_exportable;
  * Exporter with a plugin-specific 'value' field plus the standard visual keys.
  */
 final class exporter extends subplugin_exportable {
-    /**
-     * Define the exported fields.
-     *
-     * @return array
-     */
+    #[\Override]
     protected function get_fields(): array {
         return [
             'value' => new string_field(true),

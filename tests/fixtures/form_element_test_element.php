@@ -42,12 +42,7 @@ class form_element_test_element extends element implements element_interface, fo
      */
     public bool $called = false;
 
-    /**
-     * Build the form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $this->called = true;
         $mform->addElement('text', 'customfield', 'Custom field', []);

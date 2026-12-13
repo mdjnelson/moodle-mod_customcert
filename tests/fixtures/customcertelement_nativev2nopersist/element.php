@@ -45,6 +45,7 @@ final class element extends base_element implements renderable_element_interface
      * @param element_renderer|null $renderer Optional renderer.
      * @return void
      */
+    #[\Override]
     public function render(\pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
     }
 
@@ -54,6 +55,7 @@ final class element extends base_element implements renderable_element_interface
      * @param element_renderer|null $renderer Optional renderer.
      * @return string
      */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         return '';
     }

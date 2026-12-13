@@ -50,12 +50,13 @@ class enum_field implements field_interface {
     }
 
     /**
-     * Import an allowed enum value.
+     * Accepts the value only if it is one of the permitted options.
      *
-     * @param array $data Associative array containing a 'value' key.
-     * @return mixed The validated input value.
-     * @throws format_exception If the input is not a valid option.
+     * @param array $data Associative array with a 'value' key.
+     * @return mixed The validated option, unchanged.
+     * @throws format_exception If the value is not one of the permitted options.
      */
+    #[\Override]
     public function import(array $data): mixed {
         $option = $data['value'];
 
@@ -66,12 +67,7 @@ class enum_field implements field_interface {
         return $option;
     }
 
-    /**
-     * Exports the internal value to a structured array format.
-     *
-     * @param mixed $value The internal field value.
-     * @return array Exported array structure containing the value.
-     */
+    #[\Override]
     public function export(mixed $value): array {
         return [
             'value' => $value,
@@ -79,10 +75,12 @@ class enum_field implements field_interface {
     }
 
     /**
-     * Fallback value for select.
+     * Returns the first permitted option if the first option is to be used as the default, otherwise null.
      *
-     * @return mixed Returns the first element as fallback
+     * @return mixed The first option, null if the first option is not used as the default,
+     *               or false if the first option is used as the default but there are no options.
      */
+    #[\Override]
     public function get_fallback(): mixed {
         if ($this->firstasdefault) {
             return reset($this->options);

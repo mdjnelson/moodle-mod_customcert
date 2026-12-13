@@ -62,6 +62,7 @@ final class element extends legacy_base_element {
      * @param stdClass $data The form data.
      * @return string
      */
+    #[\Override]
     public function save_unique_data($data): string {
         return (string) ($data->value ?? '');
     }

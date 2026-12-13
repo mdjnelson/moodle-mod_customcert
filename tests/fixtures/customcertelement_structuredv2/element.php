@@ -37,12 +37,7 @@ use stdClass;
  * Third-party fixture with a custom form persistence contract.
  */
 final class element extends base_element implements persistable_element_interface, renderable_element_interface {
-    /**
-     * Normalise submitted form data into the structured payload this plugin persists.
-     *
-     * @param stdClass $formdata
-     * @return array
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         return ['value' => (string) ($formdata->value ?? '')];
     }
@@ -56,6 +51,7 @@ final class element extends base_element implements persistable_element_interfac
      * @param element_renderer|null $renderer Optional renderer.
      * @return void
      */
+    #[\Override]
     public function render(\pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
     }
 
@@ -65,6 +61,7 @@ final class element extends base_element implements persistable_element_interfac
      * @param element_renderer|null $renderer Optional renderer.
      * @return string
      */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         return (string) $this->get_value();
     }

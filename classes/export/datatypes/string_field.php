@@ -50,12 +50,13 @@ class string_field implements field_interface {
     }
 
     /**
-     * Imports a string value from input data, validating its presence if required.
+     * Accepts the string value, rejecting an empty string unless empty values are allowed.
      *
      * @param array $data Associative array with a 'value' key containing the string.
-     * @return string The validated string value.
+     * @return string The imported value, unchanged.
      * @throws format_exception If the value is empty and empty values are not allowed.
      */
+    #[\Override]
     public function import(array $data): mixed {
         if ($data['value'] === '' && !$this->emptyallowed) {
             throw new format_exception('is empty');
@@ -64,12 +65,7 @@ class string_field implements field_interface {
         return $data['value'];
     }
 
-    /**
-     * Exports the internal value to a structured array format.
-     *
-     * @param mixed $value The internal field value.
-     * @return array Exported array structure containing the value.
-     */
+    #[\Override]
     public function export(mixed $value): array {
         return [
             'value' => $value,
@@ -77,10 +73,11 @@ class string_field implements field_interface {
     }
 
     /**
-     * Get predefined default from subplugin
+     * Returns the default value configured for this field.
      *
-     * @return string predefined default
+     * @return string The configured default.
      */
+    #[\Override]
     public function get_fallback(): mixed {
         return $this->default;
     }

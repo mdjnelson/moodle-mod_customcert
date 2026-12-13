@@ -40,6 +40,7 @@ use mod_customcert\service\template_service;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'generate_pdf')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\template::class, 'copy_to_template')]
 final class template_deprecated_shims_test extends advanced_testcase {
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
         parent::setUp();

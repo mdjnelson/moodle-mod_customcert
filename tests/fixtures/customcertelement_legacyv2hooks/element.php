@@ -42,41 +42,23 @@ class element extends \mod_customcert\element implements
     /** @var bool Whether prepare_form() was called. */
     public $prepared = false;
 
-    /**
-     * Build the form.
-     *
-     * @param MoodleQuickForm $mform
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         $mform->addElement('text', 'v2value', 'Value');
         $mform->setType('v2value', PARAM_TEXT);
     }
 
-    /**
-     * Normalise the form data.
-     *
-     * @param stdClass $formdata
-     * @return array
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         return ['v2value' => (string) ($formdata->v2value ?? ''), 'nested' => ['a' => 1]];
     }
 
-    /**
-     * Prepare the form.
-     *
-     * @param MoodleQuickForm $mform
-     */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         $this->prepared = true;
     }
 
-    /**
-     * Validate the submitted data.
-     *
-     * @param array $data
-     * @return array
-     */
+    #[\Override]
     public function validate(array $data): array {
         return (($data['v2value'] ?? '') === 'bad') ? ['v2value' => 'Invalid value'] : [];
     }

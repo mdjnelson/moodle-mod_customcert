@@ -52,11 +52,7 @@ require_once(__DIR__ . '/fixtures/dummy_element_interface_element.php');
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'update_name')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'save')]
 final class element_repository_events_test extends advanced_testcase {
-    /**
-     * Test set up.
-     *
-     * @return void
-     */
+    #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
         parent::setUp();

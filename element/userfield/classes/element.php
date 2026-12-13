@@ -59,12 +59,7 @@ class element extends base_element implements
         'idnumber', 'institution', 'department', 'phone1', 'phone2', 'address',
     ];
 
-    /**
-     * Build the configuration form for this element.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
         global $PAGE;
 
@@ -93,12 +88,7 @@ class element extends base_element implements
         element_helper::render_common_form_elements($mform, $this->showposxy);
     }
 
-    /**
-     * Normalise userfield element data.
-     *
-     * @param stdClass $formdata Form submission data
-     * @return array JSON-serialisable payload
-     */
+    #[\Override]
     public function normalise_data(stdClass $formdata): array {
         // Persist the selected user field identifier under the key 'userfield'.
         return [
@@ -110,12 +100,7 @@ class element extends base_element implements
         ];
     }
 
-    /**
-     * Prepare the form by populating the userfield field from stored data.
-     *
-     * @param MoodleQuickForm $mform
-     * @return void
-     */
+    #[\Override]
     public function prepare_form(MoodleQuickForm $mform): void {
         $payload = $this->get_payload();
         if (isset($payload['userfield'])) {
@@ -123,14 +108,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Handles rendering the element on the pdf.
-     *
-     * @param pdf $pdf the pdf object
-     * @param bool $preview true if it is a preview, false otherwise
-     * @param stdClass $user the user we are rendering this for
-     * @param element_renderer|null $renderer the renderer service
-     */
+    #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
         $value = $this->get_user_field_value($user, $preview);
         if ($renderer) {
@@ -140,12 +118,7 @@ class element extends base_element implements
         }
     }
 
-    /**
-     * Render the element in html for the drag and drop interface.
-     *
-     * @param element_renderer|null $renderer the renderer service
-     * @return string the html
-     */
+    #[\Override]
     public function render_html(?element_renderer $renderer = null): string {
         global $USER;
 

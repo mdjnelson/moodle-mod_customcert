@@ -30,30 +30,34 @@ namespace mod_customcert\export\datatypes;
  */
 class unimported_field implements field_interface {
     /**
-     * Throws an exception to indicate that this field is not importable.
+     * Importing is not supported for this field.
      *
-     * @param array $data Input data array (ignored).
-     * @throws format_exception Always thrown to block import attempts.
+     * @param array $data Ignored.
+     * @return mixed Never returns.
+     * @throws format_exception Always thrown.
      */
+    #[\Override]
     public function import(array $data): mixed {
         throw new format_exception('can not be imported');
     }
 
     /**
-     * Returns an empty array as this field has no exportable data.
+     * This field has no exportable data.
      *
-     * @param mixed $value Ignored value.
-     * @return array Always returns an empty array.
+     * @param mixed $value Ignored.
+     * @return array Always an empty array.
      */
+    #[\Override]
     public function export(mixed $value): array {
         return [];
     }
 
     /**
-     * Empty cause import not possible
+     * Returns an empty string, as the field cannot be imported.
      *
-     * @return string Empty fallback.
+     * @return string An empty string.
      */
+    #[\Override]
     public function get_fallback(): mixed {
         return "";
     }

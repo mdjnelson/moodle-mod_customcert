@@ -50,11 +50,7 @@ class element extends \mod_customcert\element {
         ];
     }
 
-    /**
-     * Render the form elements.
-     *
-     * @param \MoodleQuickForm $mform
-     */
+    #[\Override]
     public function render_form_elements($mform) {
         $mform->addElement('text', 'legacyvalue', 'Legacy value');
         $mform->setType('legacyvalue', PARAM_TEXT);
@@ -65,6 +61,7 @@ class element extends \mod_customcert\element {
      *
      * @param \MoodleQuickForm $mform
      */
+    #[\Override]
     public function definition_after_data($mform) {
         parent::definition_after_data($mform);
         $stored = json_decode((string) $this->get_data());
@@ -73,13 +70,7 @@ class element extends \mod_customcert\element {
         }
     }
 
-    /**
-     * Validate the submitted data.
-     *
-     * @param array $data
-     * @param array $files
-     * @return array
-     */
+    #[\Override]
     public function validate_form_elements($data, $files) {
         $errors = [];
         if (isset($data['legacyvalue']) && $data['legacyvalue'] === 'bad') {
@@ -94,6 +85,7 @@ class element extends \mod_customcert\element {
      * @param \stdClass $data
      * @return string
      */
+    #[\Override]
     public function save_unique_data($data) {
         return json_encode(['legacyvalue' => (string) ($data->legacyvalue ?? '')]);
     }
@@ -129,6 +121,7 @@ class element extends \mod_customcert\element {
      *
      * @param \restore_customcert_activity_task $restore
      */
+    #[\Override]
     public function after_restore($restore) {
         $this->restored = true;
     }

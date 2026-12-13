@@ -42,6 +42,7 @@ class legacy_validate_form_elements_element extends element {
      * @param array $files
      * @return array
      */
+    #[\Override]
     public function validate_form_elements($data, $files) {
         $this->called = true;
         return [];
