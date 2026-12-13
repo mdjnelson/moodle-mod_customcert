@@ -491,5 +491,16 @@ function xmldb_customcert_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026100506, 'customcert');
     }
 
+    if ($oldversion < 2026100507) {
+        // Keep a stored copy of each generated certificate (#38).
+        $table = new xmldb_table('customcert');
+        $field = new xmldb_field('keeplocalcopy', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'language');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        upgrade_mod_savepoint(true, 2026100507, 'customcert');
+    }
+
     return true;
 }
