@@ -12,6 +12,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Added the `modulename_summary` string for the Moodle 5.2+ activity chooser (#1200).
 - Added a "Notify students" activity setting that sends a Moodle notification when a certificate is issued, independently of email (#624).
 - Added a custom interval option (a number of days, months or years) to the Expiry element, alongside the existing 1–5 year options (#642).
+- Added a "Keep a copy of generated certificates" activity setting, with a site default, that stores the PDF of each issued certificate the first time it is generated and uses the stored copy from then on, including for emails and bulk downloads (#38).
 
 ### Changed
 
