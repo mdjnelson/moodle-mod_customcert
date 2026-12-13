@@ -21,8 +21,10 @@ namespace mod_customcert\service;
 use dml_exception;
 use mod_customcert\local\preview_renderer;
 use mod_customcert\template;
+use moodle_exception;
 use pdf;
 use stdClass;
+use stored_file;
 
 /**
  * Handles PDF generation for customcert templates.
@@ -51,6 +53,12 @@ final class pdf_generation_service {
     /** @var issue_repository Repository for issue records. */
     private issue_repository $issues;
 
+    /** @var certificate_storage_service Storage for the copies of generated certificates. */
+    private certificate_storage_service $storage;
+
+    /** @var callable Sends a stored PDF to the browser: function (stored_file $file, string $filename, bool $forcedownload). */
+    private $sendstoredfile;
+
     /**
      * Create a pdf_generation_service with default dependencies.
      *
@@ -66,15 +74,38 @@ final class pdf_generation_service {
      * @param page_repository $pages
      * @param certificate_repository $certificates
      * @param issue_repository $issues
+     * @param certificate_storage_service|null $storage
+     * @param callable|null $sendstoredfile Sends a stored PDF to the browser, replaceable in tests.
      */
-    public function __construct(page_repository $pages, certificate_repository $certificates, issue_repository $issues) {
+    public function __construct(
+        page_repository $pages,
+        certificate_repository $certificates,
+        issue_repository $issues,
+        ?certificate_storage_service $storage = null,
+        ?callable $sendstoredfile = null
+    ) {
         $this->pages = $pages;
         $this->certificates = $certificates;
         $this->issues = $issues;
+        $this->storage = $storage ?? certificate_storage_service::create();
+        $this->sendstoredfile = $sendstoredfile ?? static function (
+            stored_file $file,
+            string $filename,
+            bool $forcedownload
+        ): void {
+            global $CFG;
+
+            require_once($CFG->libdir . '/filelib.php');
+            send_stored_file($file, 0, 0, $forcedownload, ['filename' => $filename, 'dontdie' => true]);
+        };
     }
 
     /**
      * Generate a PDF for the given template/user.
+     *
+     * When the activity keeps a copy of generated certificates, the PDF of an issued certificate is generated
+     * once, stored, and served from storage from then on. Previews and certificates without an issue are
+     * always generated dynamically.
      *
      * @param template $template
      * @param bool $preview
@@ -84,6 +115,7 @@ final class pdf_generation_service {
      *                             ignores it unless the target user is the current user.
      * @return string|void
      * @throws dml_exception
+     * @throws moodle_exception If a copy of the certificate cannot be stored.
      */
     public function generate_pdf(
         template $template,
@@ -100,24 +132,156 @@ final class pdf_generation_service {
         require_once($CFG->libdir . '/pdflib.php');
         require_once($CFG->dirroot . '/mod/customcert/lib.php');
 
-        $pages = $this->pages->list_by_template($template->get_id());
-        if (empty($pages)) {
+        $customcert = $this->certificates->get_by_template_id($template->get_id());
+
+        if (!$preview && $customcert && !empty($customcert->keeplocalcopy)) {
+            $issue = $this->issues->find_by_user_certificate((int)$customcert->id, (int)$user->id);
+            if ($issue) {
+                $file = $this->get_or_store_pdf($template, $customcert, $issue, $user, $usesessionlang);
+                if ($file) {
+                    return $this->deliver_stored_pdf($file, $template, $user, $customcert, $return, $usesessionlang);
+                }
+            }
+        }
+
+        $rendered = $this->render_pdf($template, $customcert, $user, $preview, $usesessionlang);
+        if ($rendered === null) {
             return $return ? '' : null;
         }
 
-        $pdf = new pdf();
+        if ($return) {
+            return $rendered['pdf']->Output('', 'S');
+        }
 
-        $customcert = $this->certificates->get_by_template_id($template->get_id());
+        $rendered['pdf']->Output($rendered['filename'], $this->get_delivery_option($customcert));
+    }
+
+    /**
+     * Get the stored PDF of an issue, generating and storing it first if it does not exist yet.
+     *
+     * @param template $template
+     * @param stdClass $customcert
+     * @param stdClass $issue
+     * @param stdClass $user The issue's recipient.
+     * @param bool $usesessionlang
+     * @return stored_file|null Null when there is nothing to store: the issue no longer exists, or the
+     *                          certificate has no pages.
+     * @throws moodle_exception If the PDF cannot be stored, or another request holds the issue's lock too long.
+     */
+    private function get_or_store_pdf(
+        template $template,
+        stdClass $customcert,
+        stdClass $issue,
+        stdClass $user,
+        bool $usesessionlang
+    ): ?stored_file {
+        $contextid = $this->storage->get_context_id((int)$customcert->id);
+        if ($contextid === null) {
+            return null;
+        }
+
+        $file = $this->storage->get_pdf($contextid, (int)$issue->id);
+        if ($file) {
+            return $file;
+        }
+
+        return $this->storage->with_issue_lock((int)$issue->id, function () use (
+            $template,
+            $customcert,
+            $issue,
+            $user,
+            $usesessionlang,
+            $contextid
+        ): ?stored_file {
+            // Check again now the lock is held: another request may have stored the PDF while this one waited,
+            // or the issue may have been deleted, in which case nothing may be stored for it.
+            $file = $this->storage->get_pdf($contextid, (int)$issue->id);
+            if ($file) {
+                return $file;
+            }
+            $current = $this->issues->find_by_user_certificate((int)$customcert->id, (int)$user->id);
+            if (!$current || (int)$current->id !== (int)$issue->id) {
+                return null;
+            }
+
+            $rendered = $this->render_pdf($template, $customcert, $user, false, $usesessionlang);
+            if ($rendered === null) {
+                return null;
+            }
+
+            return $this->storage->store_pdf($contextid, $current, $rendered['pdf']->Output('', 'S'));
+        });
+    }
+
+    /**
+     * Deliver a stored PDF the way a freshly generated one would be.
+     *
+     * @param stored_file $file
+     * @param template $template
+     * @param stdClass $user
+     * @param stdClass $customcert
+     * @param bool $return Return the content instead of sending it to the browser.
+     * @param bool $usesessionlang
+     * @return string|null
+     */
+    private function deliver_stored_pdf(
+        stored_file $file,
+        template $template,
+        stdClass $user,
+        stdClass $customcert,
+        bool $return,
+        bool $usesessionlang
+    ): ?string {
+        if ($return) {
+            return $file->get_content();
+        }
+
+        // The filename is computed in the certificate's language, as it is when the PDF is rendered.
+        $previousforcelang = $this->apply_runtime_language_for_user($customcert, $user, false, $usesessionlang);
+        try {
+            $filename = $this->compute_filename_for_user($template, $user, $customcert);
+        } finally {
+            $this->restore_runtime_language($previousforcelang);
+        }
+
+        ($this->sendstoredfile)(
+            $file,
+            $filename,
+            $this->get_delivery_option($customcert) === self::DELIVERY_OPTION_DOWNLOAD
+        );
+
+        return null;
+    }
+
+    /**
+     * Render the PDF of a template for a user.
+     *
+     * @param template $template
+     * @param stdClass|null $customcert
+     * @param stdClass $user
+     * @param bool $preview
+     * @param bool $usesessionlang
+     * @return array{pdf: pdf, filename: string}|null Null when the template has no pages.
+     */
+    private function render_pdf(
+        template $template,
+        ?stdClass $customcert,
+        stdClass $user,
+        bool $preview,
+        bool $usesessionlang
+    ): ?array {
+        $pages = $this->pages->list_by_template($template->get_id());
+        if (empty($pages)) {
+            return null;
+        }
+
+        $pdf = new pdf();
 
         $previousforcelang = $this->apply_runtime_language_for_user($customcert, $user, false, $usesessionlang);
         try {
             $this->configure_pdf_for_customcert($pdf, $customcert);
 
-            $deliveryoption = ($customcert && !empty($customcert->deliveryoption))
-                ? $customcert->deliveryoption
-                : self::DELIVERY_OPTION_INLINE;
             $filename = $this->compute_filename_for_user($template, $user, $customcert);
-
             $pdf->SetTitle($filename);
 
             $previewrenderer = preview_renderer::create();
@@ -128,11 +292,19 @@ final class pdf_generation_service {
             $this->restore_runtime_language($previousforcelang);
         }
 
-        if ($return) {
-            return $pdf->Output('', 'S');
-        }
+        return ['pdf' => $pdf, 'filename' => $filename];
+    }
 
-        $pdf->Output($filename, $deliveryoption);
+    /**
+     * Get the delivery option of a certificate.
+     *
+     * @param stdClass|null $customcert
+     * @return string
+     */
+    private function get_delivery_option(?stdClass $customcert): string {
+        return ($customcert && !empty($customcert->deliveryoption))
+            ? $customcert->deliveryoption
+            : self::DELIVERY_OPTION_INLINE;
     }
 
     /**
