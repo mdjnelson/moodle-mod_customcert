@@ -16,6 +16,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 ### Changed
 
 - Downloading all issued certificates for a certificate activity is now asynchronous; a notification with a download link is sent when the archive is ready (#1181).
+- Clarified the help text for the automatic issuing and email settings (#1227).
 
 ### Fixed
 
