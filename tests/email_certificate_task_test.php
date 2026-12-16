@@ -835,77 +835,268 @@ final class email_certificate_task_test extends advanced_testcase {
     }
 
     /**
-     * process_email_issuance_run should respect certificatesperrun and advance/reset the offset.
+     * Create an emailstudents certificate in a course, optionally with an element.
+     *
+     * @param int $courseid
+     * @param array $options Extra module options.
+     * @param bool $withelement Whether to add an element to the certificate.
+     * @return stdClass
      */
-    public function test_process_run_respects_limit_and_offset(): void {
-        global $CFG, $DB;
+    private function create_paginated_certificate(int $courseid, array $options = [], bool $withelement = true): stdClass {
+        global $DB;
 
-        set_config('certificatesperrun', 2, 'customcert');
-        set_config('certificate_offset', 0, 'customcert');
-        set_config('useadhoc', 0, 'customcert');
-
-        $course = $this->getDataGenerator()->create_course();
-        $student = $this->getDataGenerator()->create_user();
-        $this->getDataGenerator()->enrol_user($student->id, $course->id);
-
-        $customcerts = [];
-        for ($i = 0; $i < 3; $i++) {
-            $customcerts[] = $this->getDataGenerator()->create_module('customcert', [
-                'course' => $course->id,
-                'emailstudents' => 1,
+        $customcert = $this->getDataGenerator()->create_module('customcert', $options + [
+            'course' => $courseid,
+            'emailstudents' => 1,
+        ]);
+        if ($withelement) {
+            $pageid = $DB->insert_record('customcert_pages', (object)[
+                'templateid' => $customcert->templateid, 'width' => 210, 'height' => 297, 'leftmargin' => 0,
+                'rightmargin' => 0, 'sequence' => 1, 'timecreated' => time(), 'timemodified' => time(),
             ]);
-        }
-
-        foreach ($customcerts as $customcert) {
-            $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
-            $templateservice = template_service::create();
-            $pageid = $templateservice->add_page($template);
-            $this->assertDebuggingNotCalled();
             $DB->insert_record('customcert_elements', (object)['pageid' => $pageid, 'name' => 'E']);
         }
 
-        // First run should process only two certificates.
-        $sink = $this->redirectEmails();
-        $task = new issue_certificates_task();
-        $task->execute();
-        $firstemails = $sink->get_messages();
-        $sink->close();
+        return $customcert;
+    }
 
-        $this->assertCount(2, $firstemails);
-        $this->assertEquals(2, get_config('customcert', 'certificate_offset'));
-        $this->assertCount(2, $DB->get_records('customcert_issues'));
+    /**
+     * Create a course with an enrolled student and the given number of eligible certificates. An ineligible
+     * certificate is created before each eligible one so the eligible ids are not contiguous.
+     *
+     * @param int $count
+     * @return int[] The eligible certificate ids in ascending order.
+     */
+    private function create_paginated_certificates(int $count): array {
+        $course = $this->getDataGenerator()->create_course();
+        $this->getDataGenerator()->create_and_enrol($course, 'student');
 
-        // Second run should process the remaining certificate.
-        $sink = $this->redirectEmails();
-        $task->execute();
-        $secondemails = $sink->get_messages();
-        $sink->close();
-
-        $this->assertCount(1, $secondemails);
-        $this->assertEquals(4, get_config('customcert', 'certificate_offset'));
-        $this->assertCount(3, $DB->get_records('customcert_issues'));
-
-        // Third run should no-op and reset the offset back to zero.
-        $sink = $this->redirectEmails();
-        $task->execute();
-        $thirdemails = $sink->get_messages();
-        $sink->close();
-
-        $this->assertCount(0, $thirdemails);
-        $this->assertEquals(0, get_config('customcert', 'certificate_offset'));
-        $this->assertCount(3, $DB->get_records('customcert_issues'));
-
-        // Ensure emails were sent to the expected recipient each time.
-        $allrunemails = array_merge($firstemails, $secondemails, $thirdemails);
-        $addresses = array_map(fn($email) => $email->to, $allrunemails);
-        foreach ($addresses as $to) {
-            $this->assertEquals($student->email, $to);
+        $ids = [];
+        for ($i = 0; $i < $count; $i++) {
+            $this->create_paginated_certificate((int)$course->id, ['emailstudents' => 0]);
+            $ids[] = (int)$this->create_paginated_certificate((int)$course->id)->id;
         }
 
-        // Confirm sender is noreply.
-        foreach ($allrunemails as $email) {
-            $this->assertEquals($CFG->noreplyaddress, $email->from);
+        return $ids;
+    }
+
+    /**
+     * Execute the scheduled task once.
+     *
+     * @return int[] Ids of the certificates that issued a certificate during the run, in ascending order.
+     */
+    private function run_paginated_task(): array {
+        global $DB;
+
+        $before = $DB->get_fieldset_select('customcert_issues', 'id', '1 = 1');
+        $sink = $this->redirectEmails();
+        (new issue_certificates_task())->execute();
+        $sink->close();
+
+        $issued = array_map('intval', array_values(array_unique(array_diff_key(
+            $DB->get_records_menu('customcert_issues', null, '', 'id, customcertid'),
+            array_flip($before)
+        ))));
+        sort($issued);
+
+        return $issued;
+    }
+
+    /**
+     * Batches are processed in ascending id order and the cursor stores the last processed id.
+     */
+    public function test_process_run_paginates_by_id(): void {
+        global $DB;
+
+        set_config('certificatesperrun', 2, 'customcert');
+        set_config('useadhoc', 0, 'customcert');
+
+        [$a, $b, $c, $d, $e] = $this->create_paginated_certificates(5);
+
+        $this->assertSame([$a, $b], $this->run_paginated_task());
+        $this->assertEquals($b, get_config('customcert', 'certificate_lastid'));
+
+        $this->assertSame([$c, $d], $this->run_paginated_task());
+        $this->assertEquals($d, get_config('customcert', 'certificate_lastid'));
+
+        // A partial final batch completes the cycle.
+        $this->assertSame([$e], $this->run_paginated_task());
+        $this->assertEquals(0, get_config('customcert', 'certificate_lastid'));
+
+        // The next cycle starts from the beginning.
+        $DB->delete_records('customcert_issues');
+        $this->assertSame([$a, $b], $this->run_paginated_task());
+        $this->assertEquals($b, get_config('customcert', 'certificate_lastid'));
+    }
+
+    /**
+     * When the eligible certificates are an exact multiple of the batch size, the last full batch resets the cursor.
+     */
+    public function test_process_run_wraps_after_exact_multiple(): void {
+        global $DB;
+
+        set_config('certificatesperrun', 2, 'customcert');
+        set_config('useadhoc', 0, 'customcert');
+
+        [$a, $b, $c, $d] = $this->create_paginated_certificates(4);
+
+        $this->assertSame([$a, $b], $this->run_paginated_task());
+        $this->assertEquals($b, get_config('customcert', 'certificate_lastid'));
+
+        // No empty run is needed to wrap around.
+        $this->assertSame([$c, $d], $this->run_paginated_task());
+        $this->assertEquals(0, get_config('customcert', 'certificate_lastid'));
+
+        $DB->delete_records('customcert_issues');
+        $this->assertSame([$a, $b], $this->run_paginated_task());
+    }
+
+    /**
+     * Changes to eligibility between runs do not cause certificates to be skipped.
+     */
+    public function test_process_run_handles_changing_eligibility(): void {
+        global $DB;
+
+        set_config('certificatesperrun', 2, 'customcert');
+        set_config('useadhoc', 0, 'customcert');
+
+        [$a, $b, $c, $d, $e] = $this->create_paginated_certificates(5);
+        // The ineligible certificate created before $b sits behind the cursor after the first run.
+        $behind = $b - 1;
+
+        $this->assertSame([$a, $b], $this->run_paginated_task());
+
+        // Disabling a certificate already passed does not cause later certificates to be skipped.
+        $DB->set_field('customcert', 'emailstudents', 0, ['id' => $a]);
+        $this->assertSame([$c, $d], $this->run_paginated_task());
+
+        // A certificate made eligible behind the cursor waits for the next cycle.
+        $DB->set_field('customcert', 'emailstudents', 1, ['id' => $behind]);
+
+        // A certificate added ahead of the cursor is processed in this cycle.
+        $course = $DB->get_field('customcert', 'course', ['id' => $e]);
+        $f = (int)$this->create_paginated_certificate((int)$course)->id;
+        $this->assertSame([$e, $f], $this->run_paginated_task());
+        $this->assertEquals(0, get_config('customcert', 'certificate_lastid'));
+
+        // The certificate made eligible behind the cursor is reconsidered in the next cycle.
+        $this->assertSame([$behind], $this->run_paginated_task());
+    }
+
+    /**
+     * Unlimited runs ignore the cursor, process everything and leave the cursor at zero.
+     */
+    public function test_process_run_unlimited_ignores_cursor(): void {
+        global $DB;
+
+        set_config('useadhoc', 0, 'customcert');
+
+        [$a, $b, $c] = $this->create_paginated_certificates(3);
+
+        set_config('certificate_lastid', $b, 'customcert');
+        set_config('certificatesperrun', 0, 'customcert');
+        $this->assertSame([$a, $b, $c], $this->run_paginated_task());
+        $this->assertEquals(0, get_config('customcert', 'certificate_lastid'));
+
+        // Limited processing resumes from the beginning.
+        $DB->delete_records('customcert_issues');
+        set_config('certificatesperrun', 2, 'customcert');
+        $this->assertSame([$a, $b], $this->run_paginated_task());
+        $this->assertEquals($b, get_config('customcert', 'certificate_lastid'));
+        $this->assertSame([$c], $this->run_paginated_task());
+    }
+
+    /**
+     * A legacy offset without the new cursor starts a fresh cycle.
+     */
+    public function test_process_run_ignores_legacy_offset(): void {
+        set_config('certificatesperrun', 2, 'customcert');
+        set_config('certificate_offset', 2, 'customcert');
+        set_config('useadhoc', 0, 'customcert');
+        unset_config('certificate_lastid', 'customcert');
+
+        [$a, $b] = $this->create_paginated_certificates(3);
+
+        $this->assertSame([$a, $b], $this->run_paginated_task());
+        $this->assertEquals($b, get_config('customcert', 'certificate_lastid'));
+    }
+
+    /**
+     * A certificate that keeps failing is logged without failing the task, does not stop the rest of its
+     * batch or block later batches, and reprocessing does not issue or email twice.
+     */
+    public function test_process_run_failing_certificate_does_not_block(): void {
+        global $DB;
+
+        set_config('certificatesperrun', 2, 'customcert');
+        set_config('useadhoc', 0, 'customcert');
+
+        [$a, $b, $c] = $this->create_paginated_certificates(3);
+
+        // Break the first certificate so it fails on every run.
+        $cm = get_coursemodule_from_instance('customcert', $a);
+        $DB->delete_records('course_modules', ['id' => $cm->id]);
+        rebuild_course_cache((int)$cm->course, true);
+
+        // The failure is logged rather than thrown, so the scheduled task does not enter failure backoff.
+        $this->expectOutputRegex("/^(Failed to process certificate {$a}: \\S+: [^\\n]+\\n" .
+            "Certificate issuance completed with 1 failure\\(s\\) in a batch of 2 certificate\\(s\\)[^\\n]*\\n){2}$/");
+
+        $sink = $this->redirectEmails();
+        for ($cycle = 0; $cycle < 2; $cycle++) {
+            // The rest of the batch is processed and the cursor still advances.
+            (new issue_certificates_task())->execute();
+            $this->assertEquals(1, $DB->count_records('customcert_issues', ['customcertid' => $b]));
+            $this->assertEquals($b, get_config('customcert', 'certificate_lastid'));
+
+            (new issue_certificates_task())->execute();
+            $this->assertEquals(1, $DB->count_records('customcert_issues', ['customcertid' => $c]));
+            $this->assertEquals(0, get_config('customcert', 'certificate_lastid'));
         }
+        $emails = $sink->get_messages();
+        $sink->close();
+
+        $this->assertCount(2, $emails);
+        $this->assertEquals(0, $DB->count_records('customcert_issues', ['customcertid' => $a]));
+    }
+
+    /**
+     * Reprocessing a certificate whose email task has not run yet does not queue a duplicate email task.
+     */
+    public function test_process_run_does_not_queue_duplicate_email_tasks(): void {
+        global $DB;
+
+        set_config('certificatesperrun', 2, 'customcert');
+        set_config('useadhoc', 1, 'customcert');
+
+        [$a] = $this->create_paginated_certificates(1);
+
+        (new issue_certificates_task())->execute();
+        (new issue_certificates_task())->execute();
+
+        $this->assertEquals(1, $DB->count_records('customcert_issues', ['customcertid' => $a]));
+        $this->assertCount(1, \core\task\manager::get_adhoc_tasks(email_certificate_task::class));
+    }
+
+    /**
+     * Hidden activities and certificates without elements still advance the cursor.
+     */
+    public function test_process_run_skipped_certificates_advance_cursor(): void {
+        set_config('certificatesperrun', 2, 'customcert');
+        set_config('useadhoc', 0, 'customcert');
+
+        $course = $this->getDataGenerator()->create_course();
+        $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $hidden = $this->create_paginated_certificate((int)$course->id);
+        set_coursemodule_visible($hidden->cmid, 0);
+        $noelements = (int)$this->create_paginated_certificate((int)$course->id, [], false)->id;
+        $a = (int)$this->create_paginated_certificate((int)$course->id)->id;
+
+        $this->assertSame([], $this->run_paginated_task());
+        $this->assertEquals($noelements, get_config('customcert', 'certificate_lastid'));
+
+        $this->assertSame([$a], $this->run_paginated_task());
+        $this->assertEquals(0, get_config('customcert', 'certificate_lastid'));
     }
 
     /**
