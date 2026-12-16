@@ -35,13 +35,15 @@ final class certificate_repository {
      * @param int $offset Offset into the certificate list
      * @param bool $includeinnotvisiblecourses Whether hidden courses/categories are allowed
      * @param int $certificateexecutionperiod Execution period in seconds (0 to disable)
-     * @return array<int, stdClass>
+     * @param int $afterid Only return certificates with an id greater than this (0 means from the start)
+     * @return array<int, stdClass> Certificates ordered by id
      */
     public function list_for_issuance_run(
         int $limit,
         int $offset,
         bool $includeinnotvisiblecourses,
-        int $certificateexecutionperiod
+        int $certificateexecutionperiod,
+        int $afterid = 0
     ): array {
         global $DB;
 
@@ -56,9 +58,10 @@ final class certificate_repository {
              LEFT JOIN {course_categories} cat ON co.category = cat.id
              LEFT JOIN {customcert_issues} ci ON c.id = ci.customcertid
                  WHERE (c.emailstudents = :emailstudents OR c.emailteachers = :emailteachers OR $emailotherslengthsql >= 3
-                        OR c.issueautomatically = :issueautomatically)";
+                        OR c.issueautomatically = :issueautomatically)
+                   AND c.id > :afterid";
 
-        $params = ['emailstudents' => 1, 'emailteachers' => 1, 'issueautomatically' => 1];
+        $params = ['emailstudents' => 1, 'emailteachers' => 1, 'issueautomatically' => 1, 'afterid' => $afterid];
 
         if (!$includeinnotvisiblecourses) {
             $sql .= " AND co.visible = 1 AND (cat.visible = 1 OR cat.id IS NULL)";
@@ -70,6 +73,8 @@ final class certificate_repository {
             $params['enddate'] = $cutoff;
             $params['enddate2'] = $cutoff;
         }
+
+        $sql .= " ORDER BY c.id ASC";
 
         return $DB->get_records_sql($sql, $params, $offset, $limit);
     }
