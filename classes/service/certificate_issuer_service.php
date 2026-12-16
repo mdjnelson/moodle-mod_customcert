@@ -169,53 +169,90 @@ final class certificate_issuer_service {
         $certificatesperrun = (int)get_config('customcert', 'certificatesperrun');
         $includeinnotvisiblecourses = (bool)get_config('customcert', 'includeinnotvisiblecourses');
         $certificateexecutionperiod = (int)get_config('customcert', 'certificateexecutionperiod');
-        $offset = (int)get_config('customcert', 'certificate_offset');
+        // Keyset cursor: the id of the last certificate processed. Unlimited runs always start from the beginning.
+        $lastid = $certificatesperrun > 0 ? (int)get_config('customcert', 'certificate_lastid') : 0;
+        // Fetch one extra certificate to tell whether this batch reaches the end of the list.
         $customcerts = $this->certificates->list_for_issuance_run(
-            $certificatesperrun,
-            $offset,
+            $certificatesperrun > 0 ? $certificatesperrun + 1 : 0,
+            0,
             $includeinnotvisiblecourses,
-            $certificateexecutionperiod
+            $certificateexecutionperiod,
+            $lastid
         );
 
-        // When we get to the end of the list, reset the offset.
-        set_config('certificate_offset', !empty($customcerts) ? $offset + $certificatesperrun : 0, 'customcert');
-
-        if (empty($customcerts)) {
-            return;
+        // When the end of the list is reached, the next run starts a new cycle.
+        $nextid = 0;
+        if ($certificatesperrun > 0 && count($customcerts) > $certificatesperrun) {
+            $customcerts = array_slice($customcerts, 0, $certificatesperrun, true);
+            $nextid = (int)array_key_last($customcerts);
         }
 
+        // Failures are logged and skipped so a broken certificate or user cannot block the rest of the batch,
+        // later batches or, through the scheduled task's failure backoff, anything else. They are retried in
+        // the next cycle. Failures outside these loops, such as loading the batch or saving the cursor, still
+        // fail the task.
+        $failures = 0;
         foreach ($customcerts as $customcert) {
-            [, $cm] = get_course_and_cm_from_instance($customcert->id, 'customcert', $customcert->course);
-            if (!$cm->visible) {
-                continue;
-            }
-
-            // Do not process an empty certificate.
-            if (!$this->certificates->has_elements((int)$customcert->contextid)) {
-                continue;
-            }
-
-            $candidates = $this->get_email_candidates_for_customcert($customcert, $cm);
-
-            // Auto-issue only for "Email students", or when this certificate's own "Issue
-            // certificates automatically" setting is enabled (#672, #904).
-            $autoissue = !empty($customcert->emailstudents) || !empty($customcert->issueautomatically);
-
-            // Issue-only certificates have no email recipients: leave their email state untouched (so it
-            // is still retryable if email is enabled later) and skip PDF generation and email tasks.
-            $hasrecipients = !empty($customcert->emailstudents) || !empty($customcert->emailteachers)
-                || strlen((string)($customcert->emailothers ?? '')) >= 3;
-
-            foreach ($candidates as $filtereduser) {
-                $issue = $autoissue
-                    ? $this->issue_if_needed((int)$customcert->id, (int)$filtereduser->id)
-                    : $this->find_existing_issue((int)$customcert->id, (int)$filtereduser->id);
-
-                if (!empty($issue) && $hasrecipients && $this->needs_email_processing($issue, $customcert)) {
-                    $this->queue_or_send_email((int)$customcert->id, (int)$issue->id);
+            try {
+                [, $cm] = get_course_and_cm_from_instance($customcert->id, 'customcert', $customcert->course);
+                if (!$cm->visible) {
+                    continue;
                 }
+
+                // Do not process an empty certificate.
+                if (!$this->certificates->has_elements((int)$customcert->contextid)) {
+                    continue;
+                }
+
+                $candidates = $this->get_email_candidates_for_customcert($customcert, $cm);
+
+                // Auto-issue only for "Email students", or when this certificate's own "Issue
+                // certificates automatically" setting is enabled (#672, #904).
+                $autoissue = !empty($customcert->emailstudents) || !empty($customcert->issueautomatically);
+
+                // Issue-only certificates have no email recipients: leave their email state untouched (so it
+                // is still retryable if email is enabled later) and skip PDF generation and email tasks.
+                $hasrecipients = !empty($customcert->emailstudents) || !empty($customcert->emailteachers)
+                    || strlen((string)($customcert->emailothers ?? '')) >= 3;
+
+                foreach ($candidates as $filtereduser) {
+                    try {
+                        $issue = $autoissue
+                            ? $this->issue_if_needed((int)$customcert->id, (int)$filtereduser->id)
+                            : $this->find_existing_issue((int)$customcert->id, (int)$filtereduser->id);
+
+                        if (!empty($issue) && $hasrecipients && $this->needs_email_processing($issue, $customcert)) {
+                            $this->queue_or_send_email((int)$customcert->id, (int)$issue->id);
+                        }
+                    } catch (\Throwable $e) {
+                        $failures++;
+                        $this->log_failure("certificate {$customcert->id} for user {$filtereduser->id}", $e);
+                    }
+                }
+            } catch (\Throwable $e) {
+                $failures++;
+                $this->log_failure("certificate {$customcert->id}", $e);
             }
         }
+
+        set_config('certificate_lastid', $nextid, 'customcert');
+
+        if ($failures) {
+            mtrace("Certificate issuance completed with {$failures} failure(s) in a batch of " . count($customcerts) .
+                ' certificate(s); failed items will be retried in the next cycle.');
+        }
+    }
+
+    /**
+     * Log a failure to process part of an issuance run.
+     *
+     * @param string $subject What failed, e.g. "certificate 5 for user 7".
+     * @param \Throwable $e
+     * @return void
+     */
+    private function log_failure(string $subject, \Throwable $e): void {
+        $debuginfo = $e instanceof \moodle_exception && $e->debuginfo ? " ({$e->debuginfo})" : '';
+        mtrace("Failed to process {$subject}: " . get_class($e) . ": {$e->getMessage()}{$debuginfo}");
     }
 
     /**
@@ -230,7 +267,7 @@ final class certificate_issuer_service {
         if ($useadhoc) {
             $task = new email_certificate_task();
             $task->set_custom_data((object)['issueid' => $issueid, 'customcertid' => $customcertid]);
-            manager::queue_adhoc_task($task);
+            manager::queue_adhoc_task($task, true);
             return;
         }
 

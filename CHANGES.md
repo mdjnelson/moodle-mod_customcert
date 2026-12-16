@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 Note - All hash comments refer to the issue number. Eg. #169 refers to https://github.com/mdjnelson/moodle-mod_customcert/issues/169.
 
+## [5.3.7] - Unreleased
+
+### Fixed
+
+- Fixed the scheduled issuance task skipping or repeating certificate activities between runs. Activities are now processed in a consistent order, and a certificate or user that fails to process no longer stops the others from being issued or emailed (#1232).
+
 ## [5.3.6] - 2026-12-14
 
 ### Added
