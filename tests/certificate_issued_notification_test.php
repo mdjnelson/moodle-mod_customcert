@@ -278,7 +278,7 @@ final class certificate_issued_notification_test extends advanced_testcase {
         [$course, $customcert, $user] = $this->setup_certificate(['notifystudents' => 1, 'emailstudents' => 1]);
         set_config('certificateexecutionperiod', 0, 'customcert');
         set_config('certificatesperrun', 100, 'customcert');
-        set_config('certificate_offset', 0, 'customcert');
+        set_config('certificate_lastid', 0, 'customcert');
         set_config('useadhoc', 0, 'customcert');
         $pageid = $DB->insert_record('customcert_pages', (object)[
             'templateid' => $customcert->templateid, 'width' => 210, 'height' => 297, 'leftmargin' => 0,
@@ -290,7 +290,7 @@ final class certificate_issued_notification_test extends advanced_testcase {
         $emailsink = $this->redirectEmails();
         for ($i = 0; $i < 2; $i++) {
             (new task\issue_certificates_task())->execute();
-            set_config('certificate_offset', 0, 'customcert');
+            set_config('certificate_lastid', 0, 'customcert');
         }
         $emails = $emailsink->get_messages();
         $messages = array_filter(
@@ -321,7 +321,7 @@ final class certificate_issued_notification_test extends advanced_testcase {
         ]);
         set_config('certificateexecutionperiod', 0, 'customcert');
         set_config('certificatesperrun', 100, 'customcert');
-        set_config('certificate_offset', 0, 'customcert');
+        set_config('certificate_lastid', 0, 'customcert');
         set_config('useadhoc', 0, 'customcert');
         $pageid = $DB->insert_record('customcert_pages', (object)[
             'templateid' => $customcert->templateid, 'width' => 210, 'height' => 297, 'leftmargin' => 0,
@@ -333,7 +333,7 @@ final class certificate_issued_notification_test extends advanced_testcase {
         $emailsink = $this->redirectEmails();
         for ($i = 0; $i < 2; $i++) {
             (new task\issue_certificates_task())->execute();
-            set_config('certificate_offset', 0, 'customcert');
+            set_config('certificate_lastid', 0, 'customcert');
         }
         $emails = $emailsink->get_messages();
         $messages = array_filter(

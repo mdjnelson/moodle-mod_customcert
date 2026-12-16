@@ -44,7 +44,7 @@ final class automatic_issuance_without_email_test extends advanced_testcase {
 
         set_config('certificateexecutionperiod', 0, 'customcert');
         set_config('certificatesperrun', 100, 'customcert');
-        set_config('certificate_offset', 0, 'customcert');
+        set_config('certificate_lastid', 0, 'customcert');
         set_config('useadhoc', 0, 'customcert');
     }
 
@@ -85,7 +85,7 @@ final class automatic_issuance_without_email_test extends advanced_testcase {
         $emailsink = $this->redirectEmails();
         $messagesink = $this->redirectMessages();
         for ($i = 0; $i < $runs; $i++) {
-            set_config('certificate_offset', 0, 'customcert');
+            set_config('certificate_lastid', 0, 'customcert');
             (new issue_certificates_task())->execute();
         }
         $emails = $emailsink->get_messages();
