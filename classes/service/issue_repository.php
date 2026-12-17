@@ -47,6 +47,8 @@ final class issue_repository {
     /**
      * Find an issue for a user/certificate pair.
      *
+     * Duplicate issues are possible, so the earliest emailed issue is preferred, and otherwise the earliest issue.
+     *
      * @param int $customcertid
      * @param int $userid
      * @return stdClass|null
@@ -54,10 +56,16 @@ final class issue_repository {
     public function find_by_user_certificate(int $customcertid, int $userid): ?stdClass {
         global $DB;
 
-        return $DB->get_record(
+        $issues = $DB->get_records(
             'customcert_issues',
-            ['userid' => $userid, 'customcertid' => $customcertid]
-        ) ?: null;
+            ['userid' => $userid, 'customcertid' => $customcertid],
+            'emailed DESC, id ASC',
+            '*',
+            0,
+            1
+        );
+
+        return reset($issues) ?: null;
     }
 
     /**
@@ -167,6 +175,32 @@ final class issue_repository {
         global $DB;
 
         return $DB->get_records('customcert_issues', ['userid' => $userid, 'customcertid' => $customcertid]);
+    }
+
+    /**
+     * List the issues of a certificate for the given users, including any duplicate issues per user.
+     *
+     * @param int $customcertid
+     * @param int[] $userids
+     * @return stdClass[] Records with id, userid, emailed and studentemailed, keyed by issue id
+     */
+    public function list_by_certificate_and_users(int $customcertid, array $userids): array {
+        global $DB;
+
+        $issues = [];
+        foreach (array_chunk($userids, 1000) as $chunk) {
+            [$insql, $params] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED);
+            $params['customcertid'] = $customcertid;
+            $issues += $DB->get_records_select(
+                'customcert_issues',
+                "customcertid = :customcertid AND userid $insql",
+                $params,
+                'id ASC',
+                'id, userid, emailed, studentemailed'
+            );
+        }
+
+        return $issues;
     }
 
     /**
@@ -506,7 +540,7 @@ final class issue_repository {
     public function list_emailed_users(int $customcertid, bool $requirestudentemailed): array {
         global $DB;
 
-        $sql = "SELECT u.id
+        $sql = "SELECT DISTINCT u.id
                   FROM {customcert_issues} ci
                   JOIN {user} u ON ci.userid = u.id
                  WHERE ci.customcertid = :customcertid
