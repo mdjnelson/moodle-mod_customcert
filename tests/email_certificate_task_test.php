@@ -34,6 +34,7 @@ use advanced_testcase;
 use mod_customcert\service\certificate_email_service;
 use mod_customcert\service\certificate_issue_service;
 use mod_customcert\service\certificate_issuer_service;
+use mod_customcert\service\certificate_repository;
 use mod_customcert\service\template_repository;
 use mod_customcert\service\template_service;
 use mod_customcert\task\email_certificate_task;
@@ -54,12 +55,11 @@ use mod_customcert\task\issue_certificates_task;
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\completion\custom_completion::class)]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\issue_repository::class, 'list_emailed_users')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\certificate_issue_service::class, 'issue_certificate')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\certificate_repository::class, 'list_for_issuance_run')]
 final class email_certificate_task_test extends advanced_testcase {
     #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
-
-        set_config('certificateexecutionperiod', 0, 'customcert');
 
         parent::setUp();
     }
@@ -557,47 +557,101 @@ final class email_certificate_task_test extends advanced_testcase {
     }
 
     /**
-     * process_email_issuance_run should skip courses that ended before the execution period window.
+     * process_email_issuance_run should process certificates in courses whose end date is in the past.
      */
-    public function test_process_run_skips_expired_course_outside_execution_period(): void {
+    public function test_process_run_includes_course_with_past_end_date(): void {
         global $DB;
 
         set_config('useadhoc', 0, 'customcert');
-        set_config('certificateexecutionperiod', 1000, 'customcert');
 
-        // Create a course that ended before the execution window.
         $course = $this->getDataGenerator()->create_course([
-            'startdate' => time() - 4000,
-            'enddate' => time() - 2000,
+            'startdate' => time() - (3 * YEARSECS),
+            'enddate' => time() - (2 * YEARSECS),
         ]);
-
-        // Create and enrol a student.
         $student = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($student->id, $course->id);
+        $customcert = $this->create_valid_email_certificate((int)$course->id);
+        $this->assertEmpty($DB->get_records('customcert_issues'));
 
-        // Create a certificate with emailing enabled.
-        $customcert = $this->getDataGenerator()->create_module('customcert', [
-            'course' => $course->id,
-            'emailstudents' => 1,
-        ]);
-
-        // Put the certificate in a valid state by adding a page + element.
-        $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
-        $templateservice = template_service::create();
-        $pageid = $templateservice->add_page($template);
-        $this->assertDebuggingNotCalled();
-        $DB->insert_record('customcert_elements', (object)['pageid' => $pageid, 'name' => 'E']);
-
-        // Run the issuer service.
         $sink = $this->redirectEmails();
-        $issuer = certificate_issuer_service::create();
-        $issuer->process_email_issuance_run();
+        certificate_issuer_service::create()->process_email_issuance_run();
         $emails = $sink->get_messages();
         $sink->close();
 
-        // Confirm nothing was issued or emailed.
-        $this->assertEmpty($DB->get_records('customcert_issues'));
-        $this->assertCount(0, $emails);
+        $this->assertTrue($DB->record_exists('customcert_issues', ['customcertid' => $customcert->id, 'userid' => $student->id]));
+        $this->assertCount(1, $emails);
+        $this->assertEquals($student->email, $emails[0]->to);
+    }
+
+    /**
+     * list_for_issuance_run should not exclude certificates based on course end date or issue history.
+     */
+    public function test_list_for_issuance_run_ignores_end_date_and_issue_history(): void {
+        global $DB;
+
+        $pastcourse = $this->getDataGenerator()->create_course([
+            'startdate' => time() - (3 * YEARSECS),
+            'enddate' => time() - (2 * YEARSECS),
+        ]);
+        $evergreencourse = $this->getDataGenerator()->create_course(['enddate' => 0]);
+        $unissuedcourse = $this->getDataGenerator()->create_course(['enddate' => 0]);
+
+        $pastcert = $this->create_valid_email_certificate((int)$pastcourse->id);
+        $evergreencert = $this->create_valid_email_certificate((int)$evergreencourse->id);
+        $unissuedcert = $this->create_valid_email_certificate((int)$unissuedcourse->id);
+
+        // Several old issues on the evergreen certificate must not duplicate it in the list.
+        foreach ([1, 2] as $i) {
+            $user = $this->getDataGenerator()->create_user();
+            $this->getDataGenerator()->enrol_user($user->id, $evergreencourse->id);
+            $issueid = $this->issue_certificate((int)$evergreencert->id, (int)$user->id);
+            $DB->set_field('customcert_issues', 'timecreated', time() - ($i + 1) * YEARSECS, ['id' => $issueid]);
+        }
+
+        $list = (new certificate_repository())->list_for_issuance_run(0, 0, false);
+
+        $this->assertEqualsCanonicalizing(
+            [(int)$pastcert->id, (int)$evergreencert->id, (int)$unissuedcert->id],
+            array_map('intval', array_keys($list))
+        );
+    }
+
+    /**
+     * process_email_issuance_run should process certificates in courses without an end date whose issues are all old.
+     */
+    public function test_process_run_includes_evergreen_course_with_old_issues(): void {
+        global $DB;
+
+        set_config('useadhoc', 0, 'customcert');
+
+        $course = $this->getDataGenerator()->create_course(['enddate' => 0]);
+        $oldstudent = $this->getDataGenerator()->create_user();
+        $newstudent = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($oldstudent->id, $course->id);
+        $this->getDataGenerator()->enrol_user($newstudent->id, $course->id);
+        $customcert = $this->create_valid_email_certificate((int)$course->id);
+
+        // An old issue that has already been emailed.
+        $oldissueid = $this->issue_certificate((int)$customcert->id, (int)$oldstudent->id);
+        $DB->update_record('customcert_issues', (object)[
+            'id' => $oldissueid,
+            'timecreated' => time() - (2 * YEARSECS),
+            'emailed' => 1,
+            'studentemailed' => 1,
+        ]);
+
+        $sink = $this->redirectEmails();
+        certificate_issuer_service::create()->process_email_issuance_run();
+        $emails = $sink->get_messages();
+        $sink->close();
+
+        $this->assertTrue($DB->record_exists('customcert_issues', [
+            'customcertid' => $customcert->id,
+            'userid' => $newstudent->id,
+        ]));
+        $this->assertEquals(2, $DB->count_records('customcert_issues', ['customcertid' => $customcert->id]));
+        $this->assertCount(1, $emails);
+        $this->assertEquals($newstudent->email, $emails[0]->to);
     }
 
     /**
@@ -681,7 +735,7 @@ final class email_certificate_task_test extends advanced_testcase {
     }
 
     /**
-     * process_email_issuance_run should skip courses that ended before the execution period window.
+     * process_email_issuance_run should skip hidden courses when config excludes them.
      */
     public function test_process_run_skips_hidden_course_when_config_disabled(): void {
         global $DB;
@@ -2187,7 +2241,7 @@ final class email_certificate_task_test extends advanced_testcase {
     }
 
     /**
-     * Tests that we still issue a certificate if there are none when 'certificateexecutionperiod' is set.
+     * Tests that a certificate with no previous issues is processed by the task.
      */
     public function test_issue_certificates_task_creates_issue_when_none_exist(): void {
         global $CFG, $DB;
@@ -2226,8 +2280,6 @@ final class email_certificate_task_test extends advanced_testcase {
 
         // Redirect emails to a sink so we can capture any outgoing messages.
         $sink = $this->redirectEmails();
-
-        set_config('certificateexecutionperiod', 1, 'customcert');
 
         // Execute the issue certificates task.
         $task = new issue_certificates_task();
@@ -3247,6 +3299,28 @@ final class email_certificate_task_test extends advanced_testcase {
         $service = certificate_issue_service::create();
 
         return $service->issue_certificate($customcertid, $userid);
+    }
+
+    /**
+     * Create a certificate that emails students and is in a valid state for issuing.
+     *
+     * @param int $courseid
+     * @return stdClass
+     */
+    private function create_valid_email_certificate(int $courseid): stdClass {
+        global $DB;
+
+        $customcert = $this->getDataGenerator()->create_module('customcert', [
+            'course' => $courseid,
+            'emailstudents' => 1,
+        ]);
+
+        $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        $pageid = template_service::create()->add_page($template);
+        $this->assertDebuggingNotCalled();
+        $DB->insert_record('customcert_elements', (object)['pageid' => $pageid, 'name' => 'E']);
+
+        return $customcert;
     }
 
     /**

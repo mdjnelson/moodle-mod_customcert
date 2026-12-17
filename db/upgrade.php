@@ -502,5 +502,12 @@ function xmldb_customcert_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026100507, 'customcert');
     }
 
+    if ($oldversion < 2026100509) {
+        // The certificate execution period setting has been removed (#1231).
+        unset_config('certificateexecutionperiod', 'customcert');
+
+        upgrade_mod_savepoint(true, 2026100509, 'customcert');
+    }
+
     return true;
 }
