@@ -142,6 +142,19 @@ final class certificate_email_service {
         // Teachers/others have no per-recipient retry tracking, so they must only be emailed once.
         $alreadyprocessed = (bool)$user->emailed;
 
+        // Another process may have emailed a duplicate issue of this certificate for the user, so a
+        // recipient group already emailed for any of the user's issues is not emailed again.
+        $recipientsemailed = $alreadyprocessed || (int)$user->duplicateemailed === 1;
+        $studentemailedelsewhere = (int)$user->duplicatestudentemailed === 1;
+
+        // Retry a processed issue only when studentemailed is explicitly 0.
+        $studentemailed = $user->studentemailed === null ? null : (int)$user->studentemailed;
+        $needsstudentemail = $studentemailed !== 1 && !$studentemailedelsewhere
+            && (!$alreadyprocessed || $studentemailed === 0);
+        $emailstudent = $customcert->emailstudents && $needsstudentemail;
+        $emailteachers = $customcert->emailteachers && !$recipientsemailed;
+        $emailothers = !empty($customcert->emailothers) && !$recipientsemailed;
+
         $tempdir = make_temp_directory('certificate/attachment');
         if (!$tempdir) {
             return;
@@ -187,10 +200,7 @@ final class certificate_email_service {
         $senttostudent = false;
         $attemptedstudentsend = false;
 
-        // Retry a processed issue only when studentemailed is explicitly 0.
-        $studentemailed = $user->studentemailed === null ? null : (int)$user->studentemailed;
-        $needsstudentemail = $studentemailed !== 1 && (!$alreadyprocessed || $studentemailed === 0);
-        if ($customcert->emailstudents && $needsstudentemail) {
+        if ($emailstudent) {
             $attemptedstudentsend = true;
             $recipientlang = mod_customcert_get_language_to_use($customcert, $user, $customcert->courselang ?? null);
             $switched = mod_customcert_apply_runtime_language($recipientlang);
@@ -227,7 +237,7 @@ final class certificate_email_service {
             }
         }
 
-        if ($customcert->emailteachers && !$alreadyprocessed) {
+        if ($emailteachers) {
             $teachers = get_enrolled_users($context, 'moodle/course:update');
 
             // Only email teachers who may see this student's certificate under the activity's group mode.
@@ -273,7 +283,7 @@ final class certificate_email_service {
             }
         }
 
-        if (!empty($customcert->emailothers) && !$alreadyprocessed) {
+        if ($emailothers) {
             $others = explode(',', $customcert->emailothers);
             foreach ($others as $email) {
                 $email = trim($email);
