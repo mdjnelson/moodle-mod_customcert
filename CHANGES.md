@@ -6,6 +6,10 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 
 ## [5.2.16] - Unreleased
 
+### Changed
+
+- Removed the 'Certificate execution period' setting. Scheduled processing no longer excludes activities based on the course end date or the age of the last issue. Previously excluded historical activities may now be processed, which may increase task workload and trigger automatic issuance or emails where other eligibility conditions are met, so administrators should review automatic issuance, email and visibility settings before upgrading (#1231).
+
 ### Fixed
 
 - Fixed the scheduled issuance task skipping or repeating certificate activities between runs. Activities are now processed in a consistent order, and a certificate or user that fails to process no longer stops the others from being issued or emailed (#1232).

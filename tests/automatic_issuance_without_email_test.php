@@ -42,7 +42,6 @@ final class automatic_issuance_without_email_test extends advanced_testcase {
 
         $this->resetAfterTest();
 
-        set_config('certificateexecutionperiod', 0, 'customcert');
         set_config('certificatesperrun', 100, 'customcert');
         set_config('certificate_lastid', 0, 'customcert');
         set_config('useadhoc', 0, 'customcert');
