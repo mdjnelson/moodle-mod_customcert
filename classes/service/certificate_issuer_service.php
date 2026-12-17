@@ -225,7 +225,6 @@ final class certificate_issuer_service {
     public function process_email_issuance_run(): void {
         $certificatesperrun = (int)get_config('customcert', 'certificatesperrun');
         $includeinnotvisiblecourses = (bool)get_config('customcert', 'includeinnotvisiblecourses');
-        $certificateexecutionperiod = (int)get_config('customcert', 'certificateexecutionperiod');
         // Keyset cursor: the id of the last certificate processed. Unlimited runs always start from the beginning.
         $lastid = $certificatesperrun > 0 ? (int)get_config('customcert', 'certificate_lastid') : 0;
         // Fetch one extra certificate to tell whether this batch reaches the end of the list.
@@ -233,7 +232,6 @@ final class certificate_issuer_service {
             $certificatesperrun > 0 ? $certificatesperrun + 1 : 0,
             0,
             $includeinnotvisiblecourses,
-            $certificateexecutionperiod,
             $lastid
         );
 
