@@ -135,11 +135,68 @@ final class certificate_issuer_service {
      *   needs_email_processing()) flags for the issue
      */
     private function find_existing_issue(int $customcertid, int $userid): ?object {
-        $issue = $this->issues->find_by_user_certificate($customcertid, $userid);
+        return $this->select_issue($this->issues->list_by_user_certificate($customcertid, $userid));
+    }
 
-        if (!$issue) {
+    /**
+     * Find the existing issues of a certificate for the given users in bulk.
+     *
+     * Every requested user is a key, with null when no issue existed at the time of the lookup. A null entry
+     * may be stale, so it must be checked against the database again before it is relied on.
+     *
+     * @param int $customcertid
+     * @param int[] $userids
+     * @return array Issues as returned by find_existing_issue(), or null, keyed by user id
+     */
+    private function prefetch_existing_issues(int $customcertid, array $userids): array {
+        $issuesbyuser = array_fill_keys($userids, []);
+        foreach ($this->issues->list_by_certificate_and_users($customcertid, $userids) as $issue) {
+            $issuesbyuser[(int)$issue->userid][(int)$issue->id] = $issue;
+        }
+
+        return array_map(fn(array $issues): ?object => $this->select_issue($issues), $issuesbyuser);
+    }
+
+    /**
+     * Resolve the issue to process for a user, using prefetched issues where possible.
+     *
+     * @param int $customcertid
+     * @param int $userid
+     * @param bool $autoissue Whether to create the issue when none exists
+     * @param array $existingissues Prefetched issues, see prefetch_existing_issues()
+     * @return object|null Contains id, emailed, and studentemailed (int|null; see
+     *   needs_email_processing()) flags for the issue
+     */
+    private function resolve_issue(int $customcertid, int $userid, bool $autoissue, array $existingissues): ?object {
+        if (!empty($existingissues[$userid])) {
+            return $existingissues[$userid];
+        }
+
+        // A miss may be stale, so check the database again.
+        return $autoissue
+            ? $this->issue_if_needed($customcertid, $userid)
+            : $this->find_existing_issue($customcertid, $userid);
+    }
+
+    /**
+     * Select the issue to process from a user's issues for one certificate.
+     *
+     * Duplicate issues are possible, so prefer the earliest already processed (emailed) issue, which avoids
+     * emailing teachers and others again, and otherwise the earliest issue.
+     *
+     * @param array $issues Issue records with id, emailed and studentemailed
+     * @return object|null Contains id, emailed, and studentemailed (int|null; see
+     *   needs_email_processing()) flags for the issue
+     */
+    private function select_issue(array $issues): ?object {
+        if (!$issues) {
             return null;
         }
+
+        usort($issues, function (object $a, object $b): int {
+            return [(int)!$a->emailed, (int)$a->id] <=> [(int)!$b->emailed, (int)$b->id];
+        });
+        $issue = reset($issues);
 
         return (object)[
             'id' => (int)$issue->id,
@@ -215,18 +272,27 @@ final class certificate_issuer_service {
                 $hasrecipients = !empty($customcert->emailstudents) || !empty($customcert->emailteachers)
                     || strlen((string)($customcert->emailothers ?? '')) >= 3;
 
-                foreach ($candidates as $filtereduser) {
-                    try {
-                        $issue = $autoissue
-                            ? $this->issue_if_needed((int)$customcert->id, (int)$filtereduser->id)
-                            : $this->find_existing_issue((int)$customcert->id, (int)$filtereduser->id);
+                // Prefetch the issues of one chunk of candidates at a time, so memory use does not grow with the
+                // number of candidates.
+                foreach (array_chunk($candidates, 1000, true) as $chunk) {
+                    $existingissues = $this->prefetch_existing_issues((int)$customcert->id, array_keys($chunk));
 
-                        if (!empty($issue) && $hasrecipients && $this->needs_email_processing($issue, $customcert)) {
-                            $this->queue_or_send_email((int)$customcert->id, (int)$issue->id);
+                    foreach ($chunk as $filtereduser) {
+                        try {
+                            $issue = $this->resolve_issue(
+                                (int)$customcert->id,
+                                (int)$filtereduser->id,
+                                $autoissue,
+                                $existingissues
+                            );
+
+                            if (!empty($issue) && $hasrecipients && $this->needs_email_processing($issue, $customcert)) {
+                                $this->queue_or_send_email((int)$customcert->id, (int)$issue->id);
+                            }
+                        } catch (\Throwable $e) {
+                            $failures++;
+                            $this->log_failure("certificate {$customcert->id} for user {$filtereduser->id}", $e);
                         }
-                    } catch (\Throwable $e) {
-                        $failures++;
-                        $this->log_failure("certificate {$customcert->id} for user {$filtereduser->id}", $e);
                     }
                 }
             } catch (\Throwable $e) {

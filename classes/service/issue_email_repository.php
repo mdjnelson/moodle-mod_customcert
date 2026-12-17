@@ -52,6 +52,9 @@ final class issue_email_repository {
      * Load the issued user for emailing.
      *
      * studentemailed is returned as-is (int|null); NULL must not be coerced to 0.
+     * duplicateemailed is 1 when another issue of the certificate for the same user has emailed set to 1.
+     * duplicatestudentemailed is 1 when another such issue has studentemailed set to 1, or is a processed
+     * legacy issue (emailed 1, studentemailed NULL), matching list_emailed_users(). Both are 0 otherwise.
      *
      * @param int $customcertid
      * @param int $issueid
@@ -62,7 +65,23 @@ final class issue_email_repository {
 
         $userfields = helper::get_all_user_name_fields('u');
         $sql = "SELECT u.id, u.username, $userfields, u.email, u.mailformat, ci.id as issueid, ci.emailed,
-                       ci.studentemailed
+                       ci.studentemailed,
+                       CASE WHEN EXISTS (
+                           SELECT 1
+                             FROM {customcert_issues} d
+                            WHERE d.userid = ci.userid
+                              AND d.customcertid = ci.customcertid
+                              AND d.id <> ci.id
+                              AND d.emailed = 1
+                       ) THEN 1 ELSE 0 END AS duplicateemailed,
+                       CASE WHEN EXISTS (
+                           SELECT 1
+                             FROM {customcert_issues} d
+                            WHERE d.userid = ci.userid
+                              AND d.customcertid = ci.customcertid
+                              AND d.id <> ci.id
+                              AND (d.studentemailed = 1 OR (d.emailed = 1 AND d.studentemailed IS NULL))
+                       ) THEN 1 ELSE 0 END AS duplicatestudentemailed
                   FROM {customcert_issues} ci
                   JOIN {user} u ON ci.userid = u.id
                  WHERE ci.customcertid = :customcertid
