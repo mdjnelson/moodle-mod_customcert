@@ -54,7 +54,6 @@ final class issuance_prefetch_test extends advanced_testcase {
 
         $this->resetAfterTest();
 
-        set_config('certificateexecutionperiod', 0, 'customcert');
         set_config('certificatesperrun', 100, 'customcert');
         set_config('certificate_lastid', 0, 'customcert');
         set_config('useadhoc', 0, 'customcert');
@@ -735,13 +734,13 @@ final class issuance_prefetch_test extends advanced_testcase {
             $this->create_student($course);
         }
 
-        // Each run reads the issues table once to list certificates, once to list emailed users and once to
-        // prefetch. Each miss is rechecked before creating the issue, which also checks its code is unique.
-        $this->assertEquals(3 + 2 * $misses, $this->count_issue_reads());
+        // Each run reads the issues table once to list emailed users and once to prefetch. Each miss is
+        // rechecked before creating the issue, which also checks its code is unique.
+        $this->assertEquals(2 + 2 * $misses, $this->count_issue_reads());
         $this->assertEquals($hits + $misses, $DB->count_records('customcert_issues', ['customcertid' => $customcert->id]));
 
         // Every user now has an issue, so the repeated run needs no per-user reads.
-        $this->assertEquals(3, $this->count_issue_reads());
+        $this->assertEquals(2, $this->count_issue_reads());
     }
 
     /**
@@ -760,8 +759,8 @@ final class issuance_prefetch_test extends advanced_testcase {
             $this->create_student($course);
         }
 
-        // One read each to list certificates, list emailed users and prefetch, then one recheck per miss.
-        $this->assertEquals(3 + $misses, $this->count_issue_reads());
+        // One read each to list emailed users and prefetch, then one recheck per miss.
+        $this->assertEquals(2 + $misses, $this->count_issue_reads());
         $this->assertCount($hits, manager::get_adhoc_tasks(email_certificate_task::class));
         $this->assertCount($hits, $this->get_issues_by_user((int)$customcert->id));
     }
@@ -773,8 +772,8 @@ final class issuance_prefetch_test extends advanced_testcase {
         $students = 10;
         $this->create_issues_to_email($students);
 
-        // Three reads for the run, then one per issue emailed to the student and teacher.
-        $this->assertEquals(3 + $students, $this->count_issue_reads());
+        // Two reads for the run, then one per issue emailed to the student and teacher.
+        $this->assertEquals(2 + $students, $this->count_issue_reads());
         $this->assertCount(0, $this->run_task());
     }
 
@@ -786,7 +785,7 @@ final class issuance_prefetch_test extends advanced_testcase {
         $students = 10;
         $this->create_issues_to_email($students);
 
-        $this->assertEquals(3, $this->count_issue_reads());
+        $this->assertEquals(2, $this->count_issue_reads());
         $this->assertCount($students, manager::get_adhoc_tasks(email_certificate_task::class));
 
         $this->assertEquals($students, $this->count_issue_reads(function () {
