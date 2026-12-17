@@ -276,7 +276,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
         global $DB;
 
         [$course, $customcert, $user] = $this->setup_certificate(['notifystudents' => 1, 'emailstudents' => 1]);
-        set_config('certificateexecutionperiod', 0, 'customcert');
         set_config('certificatesperrun', 100, 'customcert');
         set_config('certificate_lastid', 0, 'customcert');
         set_config('useadhoc', 0, 'customcert');
@@ -319,7 +318,6 @@ final class certificate_issued_notification_test extends advanced_testcase {
             'emailstudents' => 0,
             'issueautomatically' => 1,
         ]);
-        set_config('certificateexecutionperiod', 0, 'customcert');
         set_config('certificatesperrun', 100, 'customcert');
         set_config('certificate_lastid', 0, 'customcert');
         set_config('useadhoc', 0, 'customcert');
