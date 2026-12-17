@@ -34,7 +34,6 @@ final class certificate_repository {
      * @param int $limit Number of certificates to return (0 means all)
      * @param int $offset Offset into the certificate list
      * @param bool $includeinnotvisiblecourses Whether hidden courses/categories are allowed
-     * @param int $certificateexecutionperiod Execution period in seconds (0 to disable)
      * @param int $afterid Only return certificates with an id greater than this (0 means from the start)
      * @return array<int, stdClass> Certificates ordered by id
      */
@@ -42,21 +41,19 @@ final class certificate_repository {
         int $limit,
         int $offset,
         bool $includeinnotvisiblecourses,
-        int $certificateexecutionperiod,
         int $afterid = 0
     ): array {
         global $DB;
 
         $emailotherslengthsql = $DB->sql_length('c.emailothers');
 
-        $sql = "SELECT DISTINCT c.id, c.templateid, c.course, c.requiredtime, c.emailstudents, c.emailteachers, c.emailothers,
+        $sql = "SELECT c.id, c.templateid, c.course, c.requiredtime, c.emailstudents, c.emailteachers, c.emailothers,
                        c.issueautomatically,
                        ct.contextid, co.id AS courseid, co.fullname AS coursefullname, co.shortname AS courseshortname
                   FROM {customcert} c
                   JOIN {customcert_templates} ct ON c.templateid = ct.id
                   JOIN {course} co ON c.course = co.id
              LEFT JOIN {course_categories} cat ON co.category = cat.id
-             LEFT JOIN {customcert_issues} ci ON c.id = ci.customcertid
                  WHERE (c.emailstudents = :emailstudents OR c.emailteachers = :emailteachers OR $emailotherslengthsql >= 3
                         OR c.issueautomatically = :issueautomatically)
                    AND c.id > :afterid";
@@ -65,13 +62,6 @@ final class certificate_repository {
 
         if (!$includeinnotvisiblecourses) {
             $sql .= " AND co.visible = 1 AND (cat.visible = 1 OR cat.id IS NULL)";
-        }
-
-        if ($certificateexecutionperiod > 0) {
-            $cutoff = time() - $certificateexecutionperiod;
-            $sql .= " AND (co.enddate > :enddate OR (co.enddate = 0 AND (ci.timecreated > :enddate2 OR ci.timecreated IS NULL)))";
-            $params['enddate'] = $cutoff;
-            $params['enddate2'] = $cutoff;
         }
 
         $sql .= " ORDER BY c.id ASC";

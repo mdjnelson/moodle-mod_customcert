@@ -111,13 +111,6 @@ $settings->add(new admin_setting_configcheckbox(
     0
 ));
 
-$settings->add(new admin_setting_configduration(
-    'customcert/certificateexecutionperiod',
-    get_string('certificateexecutionperiod', 'customcert'),
-    get_string('certificateexecutionperiod_desc', 'customcert'),
-    365 * DAYSECS
-));
-
 $settings->add(new admin_setting_configcheckbox(
     'customcert/returncourse',
     get_string('returncourse', 'customcert'),
