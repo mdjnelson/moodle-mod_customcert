@@ -19,6 +19,16 @@ Keep changes small, focused, and maintainable.
 - Check whether the problem has already been fixed.
 - Identify the smallest appropriate change.
 - Consider backwards compatibility with existing installations, data, and third-party element plugins.
+- Check the working tree before editing. Preserve existing changes that are unrelated to the task.
+
+## Architecture
+
+Consult the documentation relevant to the change, where available on the target branch.
+
+- `docs/element_authoring.md` for creating or changing element plugins.
+- `docs/element_migration_v2.md` for element API compatibility and migrations.
+- `docs/element_payload_interface.md` for element payloads, normalisation, and persistence.
+- Reuse existing access checks, repositories, services, and element contracts rather than creating parallel implementations.
 
 ## Backwards compatibility
 
@@ -68,16 +78,18 @@ Work only on the currently checked-out branch and its task branch unless explici
         - `MOODLE_600_STABLE` → `-60`
         - `MOODLE_601_STABLE` → `-61`
         - `main` → `-main`
-- Use the naming format `issue-<number>-<description>-<version>`.
+- Use the naming format `issue-<number>-<description>-<version>` when an issue number exists.
+- For tasks without an issue number, use `task-<description>-<version>`.
 - Determine the version suffix from the original target branch, not the task branch.
-- If already on a task branch for the current issue and target version, continue using it. Do not append the suffix again.
-- If the current task branch belongs to a different issue or target version, stop and ask before making changes.
+- If already on a task branch for the current task and target version, continue using it. Do not append the suffix again.
+- If the current task branch belongs to a different task or target version, stop and ask before making changes.
 - Do not switch to another release branch unless asked.
 - Do not backport changes to other branches unless asked.
 - Keep all commits for the task on its task branch.
 - Do not merge into the target branch.
 - Do not push, force-push, merge, or open a pull request unless explicitly asked.
 - Leave the task branch ready for review.
+- For review-only tasks, inspect the supplied branch or diff without creating a branch, switching branches, or making commits.
 
 ## Code comments and documentation
 
@@ -91,15 +103,62 @@ Keep comments concise and useful.
 - Follow Moodle coding style and required PHPDoc conventions.
 - Do not create unnecessary documentation or lengthy implementation summaries.
 
+## Security
+
+Follow [Moodle's security guidelines](https://moodledev.io/general/development/policies/security) when changing request handlers, forms, web services, callbacks, file handling, or access to user data.
+
+- Authenticate users and check access to the relevant course or activity using `require_login()` or the appropriate Moodle API, except for intentionally public functionality.
+- Enforce the relevant capabilities from `db/access.php` using `require_capability()` or `has_capability()` in the correct context. Do not rely on role names, client-side checks, or hidden UI controls for authorisation.
+- Protect state-changing browser requests with POST and Moodle's sesskey validation (`require_sesskey()`, `confirm_sesskey()`, or the existing protection provided by Moodle's Form or AJAX APIs). Calling `sesskey()` alone does not validate a request.
+- Do not introduce state-changing GET requests. Do not indiscriminately apply browser-specific sesskey checks to token-authenticated web services or CLI tasks.
+- Validate inputs with `required_param()`, `optional_param()`, Moodle form validation, or the appropriate API and `PARAM_*` types. Use the returned cleaned values and validate application-specific constraints.
+- For external functions, validate parameters and the relevant context using `validate_parameters()` and `validate_context()`, and enforce the required capabilities before accessing or modifying protected data.
+- Do not trust supplied IDs. Check that records belong to the authorised context, course, certificate, template, page, or user as appropriate. Parameter validation is not authorisation.
+- Use Moodle's DML API and bound SQL parameters. Do not concatenate untrusted values into SQL.
+- Escape or format output correctly for its destination, including HTML, Mustache, JavaScript, and PDF rendering. Avoid unescaped output unless the content is explicitly trusted and the required permissions are enforced.
+- Use Moodle's File API, validate uploaded or imported files, and check access to the correct context, file area, and item before serving files.
+- Respect relevant group restrictions, activity availability, certificate issuance permissions, and privacy requirements. Do not expose personal data through output, exports, notifications, or logs unnecessarily.
+- Add focused regression tests for security-sensitive changes, including both permitted and denied operations where practical.
+- Do not weaken security checks merely to make tests pass.
+
+### Custom Certificate security invariants
+
+- When an authorised template is available, use scoped lookups such as `element_repository::get_for_template_or_fail()`. Verify the ownership chain between templates, pages, and elements.
+- Check the relevant permissions for both source and destination when copying or loading templates. Preserve the distinction between permission to manage a template and permission to use it as a source.
+- Preserve access policy across web, mobile, reports, bulk downloads, and email delivery. Reuse existing access helpers where appropriate.
+- Check access to the actual certificate recipient and issue, not just the certificate activity. Do not expose another user's certificate or user data without authorisation.
+- Preserve intentionally public certificate verification behaviour without broadening access or disclosing additional information.
+- Consult existing security regression tests, particularly `ownership_invariant_test.php`, `save_element_security_test.php`, `template_authorisation_test.php`, and `download_access_test.php`, where present on the target branch.
+
 ## Testing
 
 - Add or update focused regression tests for bug fixes where practical.
 - Test the behaviour being changed, including relevant edge cases.
 - Prefer existing test infrastructure and conventions.
-- Run relevant PHPUnit, Behat, and code-quality checks where available.
+- Run relevant PHPUnit, Behat, JavaScript, and code-quality checks where available.
+- Check `.github/workflows/moodle-ci.yml` for the applicable Moodle version, supported PHP versions, databases, and CI checks on the target branch.
+- Use the existing Moodle test environment and plugin-specific test commands. Do not assume that the plugin checkout is the Moodle root or that a test environment is installed.
+- Run `php tools/check_element_ownership_lookups.php` from the plugin root when changing request-facing element access, if the tool exists on the target branch.
+- Prefer focused tests during development and run relevant broader checks on the final changes where practical.
 - Do not modify unrelated tests merely to make a change pass.
 - Report which checks were run and which could not be run.
 - Never claim tests passed unless they were actually executed.
+
+## Code review
+
+When performing a code review:
+
+- Identify the original task, target branch, and base revision. Review all relevant committed, staged, unstaged, and untracked changes.
+- Prioritise correctness, security, regressions, backwards compatibility, and data integrity.
+- Inspect relevant callers, affected subplugins, and existing tests rather than reviewing changed lines in isolation.
+- Apply the Moodle security requirements and Custom Certificate security invariants above.
+- Check for meaningful performance regressions, particularly unnecessary database queries or queries inside loops.
+- Identify missing regression coverage for meaningful behavioural changes.
+- Report actionable findings with severity, file and line references, and an explanation of the impact.
+- Distinguish demonstrated defects from uncertainties or optional suggestions. Avoid unrelated refactoring and subjective style findings.
+- Do not modify code unless explicitly asked to fix findings.
+- When re-reviewing changes, verify previous fixes and check for newly introduced regressions.
+- Do not invent findings. State explicitly when no actionable issues were found.
 
 ## Changelog
 
