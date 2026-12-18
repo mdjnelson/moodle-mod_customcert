@@ -75,7 +75,8 @@ class backup_customcert_activity_structure_step extends backup_activity_structur
         $element->set_source_table('customcert_elements', ['pageid' => backup::VAR_PARENTID]);
 
         if ($this->get_setting_value('userinfo')) {
-            $issue->set_source_table('customcert_issues', ['customcertid' => backup::VAR_ACTIVITYID]);
+            // In id order, so restored duplicate issues keep their order, which decides the stored copy served.
+            $issue->set_source_table('customcert_issues', ['customcertid' => backup::VAR_ACTIVITYID], 'id ASC');
             $issue->annotate_files('mod_customcert', certificate_storage_service::FILEAREA, 'id');
         }
 
