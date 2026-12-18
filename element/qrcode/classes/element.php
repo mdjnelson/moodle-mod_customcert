@@ -27,11 +27,13 @@ declare(strict_types=1);
 namespace customcertelement_qrcode;
 
 use context;
+use dml_missing_record_exception;
 use mod_customcert\element as base_element;
 use mod_customcert\element\persistable_element_interface;
 use mod_customcert\element\renderable_element_interface;
 use mod_customcert\element\preparable_form_interface;
 use mod_customcert\element_helper;
+use mod_customcert\service\certificate_repository;
 use mod_customcert\service\element_renderer;
 use MoodleQuickForm;
 use moodle_url;
@@ -95,8 +97,6 @@ class element extends base_element implements
 
     #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
-        global $DB;
-
         if (empty($this->get_data())) {
             return;
         }
@@ -107,26 +107,14 @@ class element extends base_element implements
             $qrcodeurl = new moodle_url('/');
             $qrcodeurl = $qrcodeurl->out(false);
         } else {
-            $sql = "SELECT c.id, c.verifyany, ct.contextid, ci.code
-                      FROM {customcert_issues} ci
-                      JOIN {customcert} c
-                        ON ci.customcertid = c.id
-                      JOIN {customcert_templates} ct
-                        ON c.templateid = ct.id
-                      JOIN {customcert_pages} cp
-                        ON cp.templateid = ct.id
-                     WHERE ci.userid = :userid
-                       AND cp.id = :pageid";
-
-            $issue = $DB->get_record_sql(
-                $sql,
-                ['userid' => $user->id, 'pageid' => $this->get_pageid()],
-                '*',
-                MUST_EXIST
-            );
+            $customcert = (new certificate_repository())->get_by_page_id_or_fail($this->get_pageid());
+            $issue = element_helper::get_issue_for_rendering((int)$customcert->id, (int)$user->id);
+            if (!$issue) {
+                throw new dml_missing_record_exception('customcert_issues');
+            }
             $code = $issue->code;
 
-            $context = context::instance_by_id($issue->contextid);
+            $context = context::instance_by_id($customcert->contextid);
 
             $urlparams = [
                 'code' => $code,
@@ -137,13 +125,13 @@ class element extends base_element implements
             // or if the individual certificate doesn't allow verification. However, if the user has the
             // mod/customcert:verifyallcertificates then they can verify anything regardless.
             $verifyallcertificatessitesetting = get_config('customcert', 'verifyallcertificates');
-            $verifycertificateactivitysettings = $issue->verifyany;
+            $verifycertificateactivitysettings = $customcert->verifyany;
             $canverifyallcertificates = has_capability('mod/customcert:verifyallcertificates', $context);
             if (
                 (!$verifyallcertificatessitesetting || !$verifycertificateactivitysettings)
                     && !$canverifyallcertificates
             ) {
-                $urlparams['contextid'] = $issue->contextid;
+                $urlparams['contextid'] = $customcert->contextid;
             }
 
             $qrcodeurl = new moodle_url('/mod/customcert/verify_certificate.php', $urlparams);

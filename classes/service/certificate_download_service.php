@@ -306,7 +306,13 @@ final class certificate_download_service {
                 $userfullname = clean_filename(str_replace(' ', '_', mb_strtolower($issue->fullname))) ?: 'user';
                 $pdfbasename = ($activityname !== '' ? $activityname . '_' : '') . 'certificate_' . $issue->id . '.pdf';
                 $pdfname = $userfullname . DIRECTORY_SEPARATOR . clean_filename($pdfbasename);
-                $filecontents = $this->pdfservice->generate_pdf($template, false, (int) $issue->userid, true);
+                $filecontents = $this->pdfservice->generate_pdf(
+                    $template,
+                    false,
+                    (int) $issue->userid,
+                    true,
+                    issueid: (int) $issue->id
+                );
                 if (!$ziparchive->add_file_from_string($pdfname, $filecontents)) {
                     throw new moodle_exception('errorcreatezip', 'customcert');
                 }

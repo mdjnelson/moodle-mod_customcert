@@ -22,6 +22,7 @@ use advanced_testcase;
 use backup;
 use backup_controller;
 use context_module;
+use mod_customcert\service\certificate_storage_service;
 use mod_customcert\service\pdf_generation_service;
 use mod_customcert\tests\fixtures\stored_certificate_helpers;
 use restore_controller;
@@ -270,5 +271,62 @@ final class certificate_storage_backup_test extends advanced_testcase {
             'issues'
         ));
         $this->assertSame(2, $this->count_stored_files());
+    }
+
+    /**
+     * After a restore, users with duplicate issues are served the restored copy of the same issue as before.
+     */
+    public function test_restore_keeps_the_copy_served_for_duplicate_issues(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $customcert = $this->create_certificate(true, $course);
+        $storage = certificate_storage_service::create();
+        $contextid = (int)$storage->get_context_id((int)$customcert->id);
+        $service = pdf_generation_service::create();
+
+        // One user has a copy of the second issue only, the other copies of both, stored in reverse order. The
+        // first issue is processed last, so it is preferred, and its row may no longer come first in the table.
+        $expected = [];
+        foreach ([['second'], ['second', 'first']] as $i => $stored) {
+            $user = $this->getDataGenerator()->create_user();
+            $this->getDataGenerator()->enrol_user($user->id, $course->id, 'student');
+            $issues = [];
+            foreach (['first', 'second'] as $name) {
+                $issues[$name] = (object)[
+                    'customcertid' => $customcert->id,
+                    'userid' => $user->id,
+                    'code' => $name . $i,
+                    'emailed' => 0,
+                    'studentemailed' => 0,
+                    'timecreated' => time(),
+                ];
+                $issues[$name]->id = $DB->insert_record('customcert_issues', $issues[$name]);
+            }
+            foreach ($stored as $name) {
+                $storage->store_pdf($contextid, $issues[$name], "%PDF $name $i");
+            }
+            $DB->set_field('customcert_issues', 'emailed', 1, ['id' => $issues['first']->id]);
+
+            $expected[$user->id] = '%PDF ' . ($i === 0 ? 'second' : 'first') . " $i";
+            $this->assertSame(
+                $expected[$user->id],
+                $service->generate_pdf($this->get_template($customcert), false, (int)$user->id, true)
+            );
+        }
+
+        $newcourseid = $this->restore_backup($this->backup_course($course, true), 'cc-storage-duplicates');
+
+        $newcustomcert = $DB->get_record('customcert', ['course' => $newcourseid], '*', MUST_EXIST);
+        foreach ($expected as $userid => $content) {
+            $this->assertSame(
+                $content,
+                $service->generate_pdf($this->get_template($newcustomcert), false, (int)$userid, true)
+            );
+        }
+        $this->assertSame(6, $this->count_stored_files());
     }
 }
