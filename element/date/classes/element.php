@@ -143,14 +143,8 @@ class element extends base_element implements
         if ($preview) {
             $date = time();
         } else {
-            $page = $DB->get_record('customcert_pages', ['id' => $this->get_pageid()], '*', MUST_EXIST);
-            $customcert = (new certificate_repository())->get_by_template_id_or_fail((int)$page->templateid);
-            $issue = $DB->get_record(
-                'customcert_issues',
-                ['userid' => $user->id, 'customcertid' => $customcert->id],
-                '*',
-                IGNORE_MULTIPLE
-            );
+            $customcert = (new certificate_repository())->get_by_page_id_or_fail($this->get_pageid());
+            $issue = element_helper::get_issue_for_rendering((int)$customcert->id, (int)$user->id);
 
             if ($dateitem == self::DATE_ISSUE) {
                 $date = $issue->timecreated;
