@@ -123,6 +123,25 @@ final class certificate_repository {
     }
 
     /**
+     * Get the certificate that a page belongs to, together with its template's context id.
+     *
+     * @param int $pageid
+     * @return stdClass The customcert record, with the template's context id as contextid.
+     * @throws \dml_missing_record_exception If the page does not exist or its template has no certificate.
+     */
+    public function get_by_page_id_or_fail(int $pageid): stdClass {
+        global $DB;
+
+        $sql = "SELECT c.*, ct.contextid
+                  FROM {customcert_pages} cp
+                  JOIN {customcert_templates} ct ON ct.id = cp.templateid
+                  JOIN {customcert} c ON c.templateid = ct.id
+                 WHERE cp.id = :pageid";
+
+        return $DB->get_record_sql($sql, ['pageid' => $pageid], MUST_EXIST);
+    }
+
+    /**
      * Get number of certificates for a user.
      *
      * @param int $userid

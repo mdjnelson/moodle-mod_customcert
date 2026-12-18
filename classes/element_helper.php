@@ -24,12 +24,14 @@
 
 namespace mod_customcert;
 
+use Closure;
 use context;
 use context_module;
 use DirectoryIterator;
 use grade_grade;
 use mod_customcert\element\layout_element_interface;
 use mod_customcert\element\stylable_element_interface;
+use mod_customcert\service\issue_repository;
 use MoodleQuickForm;
 use pdf;
 use stdClass;
@@ -68,6 +70,9 @@ class element_helper {
      * @var int the top-right of element
      */
     public const int CUSTOMCERT_REF_POINT_TOPRIGHT = 2;
+
+    /** @var array|null The certificate, user and issue being rendered, see {@see self::with_rendering_issue()}. */
+    private static ?array $rendering = null;
 
     /**
      * Common behaviour for rendering specified content on the pdf.
@@ -497,6 +502,62 @@ class element_helper {
         }
 
         return $sequence;
+    }
+
+    /**
+     * Get the issue to render for a user's certificate.
+     *
+     * While a certificate PDF is generated this is the issue chosen for it, so that every element renders the
+     * same issue as the one stored or sent. Otherwise it is the user's preferred issue.
+     *
+     * @param int $customcertid
+     * @param int $userid
+     * @return stdClass|null
+     */
+    public static function get_issue_for_rendering(int $customcertid, int $userid): ?stdClass {
+        $rendering = self::$rendering;
+        if (!$rendering || $rendering['customcertid'] !== $customcertid || $rendering['userid'] !== $userid) {
+            return (new issue_repository())->find_by_user_certificate($customcertid, $userid);
+        }
+
+        if (!$rendering['resolved']) {
+            self::$rendering['issue'] = $rendering['issue'] instanceof Closure
+                ? ($rendering['issue'])()
+                : (new issue_repository())->find_by_user_certificate($customcertid, $userid);
+            self::$rendering['resolved'] = true;
+        }
+
+        return self::$rendering['issue'];
+    }
+
+    /**
+     * Run a callback that renders a user's certificate, showing one issue throughout.
+     *
+     * @param int $customcertid
+     * @param int $userid
+     * @param stdClass|Closure|null $issue The issue to render, a function returning it, or null for the preferred
+     *                                    issue. A function or null is resolved once, when first needed.
+     * @param callable $callback
+     * @return mixed The callback's return value.
+     */
+    public static function with_rendering_issue(
+        int $customcertid,
+        int $userid,
+        stdClass|Closure|null $issue,
+        callable $callback
+    ): mixed {
+        $previous = self::$rendering;
+        self::$rendering = [
+            'customcertid' => $customcertid,
+            'userid' => $userid,
+            'issue' => $issue,
+            'resolved' => $issue instanceof stdClass,
+        ];
+        try {
+            return $callback();
+        } finally {
+            self::$rendering = $previous;
+        }
     }
 
     /**

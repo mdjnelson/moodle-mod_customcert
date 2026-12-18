@@ -365,12 +365,14 @@ final class certificate_storage_pdf_test extends advanced_testcase {
         $service = $this->service_with_locks($locks);
 
         $service->generate_pdf($this->get_template($customcert), false, (int)$user->id, true);
-        $this->assertSame(['issue_' . $issueid], $locks->acquired);
-        $this->assertSame(['issue_' . $issueid], $locks->released);
+        // The lock of the user's issues is taken first, to choose the issue to store a copy for.
+        $userlock = 'user_' . $customcert->id . '_' . $user->id;
+        $this->assertSame([$userlock, 'issue_' . $issueid], $locks->acquired);
+        $this->assertSame(['issue_' . $issueid, $userlock], $locks->released);
 
         // A stored copy is served without taking the lock at all.
         $service->generate_pdf($this->get_template($customcert), false, (int)$user->id, true);
-        $this->assertCount(1, $locks->acquired);
+        $this->assertCount(2, $locks->acquired);
     }
 
     /**
@@ -387,7 +389,10 @@ final class certificate_storage_pdf_test extends advanced_testcase {
         $template = $this->get_template($customcert);
         $contextid = context_module::instance($customcert->cmid)->id;
         $locks = new recording_lock_factory();
-        $locks->afteracquire = function () use ($contextid, $issueid, $user): void {
+        $locks->afteracquire = function (string $resource) use ($contextid, $issueid, $user): void {
+            if ($resource !== 'issue_' . $issueid) {
+                return;
+            }
             $issue = (object)['id' => $issueid, 'userid' => $user->id];
             (new certificate_storage_service(new recording_lock_factory()))->store_pdf($contextid, $issue, 'competing copy');
         };
@@ -398,7 +403,7 @@ final class certificate_storage_pdf_test extends advanced_testcase {
 
         $this->assertSame('competing copy', $pdf);
         $this->assertSame('competing copy', $this->get_stored_file($issueid)->get_content());
-        $this->assertSame(['issue_' . $issueid], $locks->released);
+        $this->assertSame(['issue_' . $issueid, 'user_' . $customcert->id . '_' . $user->id], $locks->released);
     }
 
     /**
@@ -411,15 +416,17 @@ final class certificate_storage_pdf_test extends advanced_testcase {
         $customcert = $this->create_certificate();
         [$user, $issueid] = $this->issue_to_new_user($customcert);
         $locks = new recording_lock_factory();
-        $locks->afteracquire = function () use ($issueid): void {
-            (new issue_repository(new certificate_storage_service(new recording_lock_factory())))->delete($issueid);
+        $locks->afteracquire = function (string $resource) use ($issueid): void {
+            if ($resource === 'issue_' . $issueid) {
+                (new issue_repository(new certificate_storage_service(new recording_lock_factory())))->delete($issueid);
+            }
         };
 
         $pdf = $this->service_with_locks($locks)->generate_pdf($this->get_template($customcert), false, (int)$user->id, true);
 
         $this->assertStringStartsWith('%PDF', $pdf);
         $this->assertSame(0, $this->count_stored_files());
-        $this->assertSame(['issue_' . $issueid], $locks->released);
+        $this->assertSame(['issue_' . $issueid, 'user_' . $customcert->id . '_' . $user->id], $locks->released);
     }
 
     /**
@@ -463,7 +470,7 @@ final class certificate_storage_pdf_test extends advanced_testcase {
             $this->service_with_locks($locks)->generate_pdf($template, false, (int)$user->id, true);
             $this->fail('Expected the rendering failure to propagate');
         } catch (\Exception) {
-            $this->assertSame(['issue_' . $issueid], $locks->released);
+            $this->assertSame(['issue_' . $issueid, 'user_' . $customcert->id . '_' . $user->id], $locks->released);
             $this->assertSame(0, $this->count_stored_files());
         }
     }

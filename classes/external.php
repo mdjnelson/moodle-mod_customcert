@@ -548,7 +548,7 @@ class external extends external_api {
 
                     $pdfname = $safe . '_certificate.pdf';
                     $pdfcontent = base64_encode(
-                        $pdfservice->generate_pdf($template, false, (int)$issue->userid, true)
+                        $pdfservice->generate_pdf($template, false, (int)$issue->userid, true, issueid: (int)$issue->id)
                     );
                 } catch (Throwable $e) {
                     // Leave PDF fields null on failure and log for developers.
