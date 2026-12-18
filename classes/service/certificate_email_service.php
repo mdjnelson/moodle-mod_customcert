@@ -103,6 +103,9 @@ final class certificate_email_service {
      * processed, an initial student send is attempted even if studentemailed is NULL (legacy or
      * restored data); once processed, NULL is treated as unknown, not retryable.
      *
+     * The certificate attached is the one the recipient is served afterwards, which is another of the user's
+     * duplicate issues when that one takes precedence, see {@see pdf_generation_service::generate_email_attachment()}.
+     *
      * @param int $customcertid
      * @param int $issueid
      * @return void
@@ -193,7 +196,7 @@ final class certificate_email_service {
 
         $templaterecord = $this->templaterepo->get_by_id_or_fail((int)$customcert->templateid);
         $template = template::from_record($templaterecord);
-        $filecontents = $this->pdfservice->generate_pdf($template, false, (int)$user->id, true);
+        $filecontents = $this->pdfservice->generate_email_attachment($template, (int)$user->id, $issueid);
 
         $filename = $courseshortname . '_' . $certificatename;
         $filename = \core_text::entities_to_utf8($filename);

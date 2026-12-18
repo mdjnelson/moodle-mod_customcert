@@ -135,6 +135,48 @@ final class element_repository {
     }
 
     /**
+     * Check whether a certificate's template has an element of the given type.
+     *
+     * @param int $customcertid
+     * @param string $type The element type, e.g. 'expiry'.
+     * @return bool
+     */
+    public function exists_of_type_for_certificate(int $customcertid, string $type): bool {
+        global $DB;
+
+        $sql = 'SELECT 1
+                  FROM {customcert_elements} e
+                  JOIN {customcert_pages} p ON e.pageid = p.id
+                  JOIN {customcert} c ON p.templateid = c.templateid
+                 WHERE e.element = :element AND c.id = :customcertid';
+
+        return $DB->record_exists_sql($sql, ['element' => $type, 'customcertid' => $customcertid]);
+    }
+
+    /**
+     * Load the record of an element of the given type on a certificate's template.
+     *
+     * If the template has several elements of the type, whichever the database returns first is loaded.
+     *
+     * @param int $customcertid
+     * @param string $type The element type, e.g. 'expiry'.
+     * @return stdClass|null Null if the template has no element of the type.
+     */
+    public function find_first_of_type_for_certificate(int $customcertid, string $type): ?stdClass {
+        global $DB;
+
+        $sql = 'SELECT e.*
+                  FROM {customcert_elements} e
+                  JOIN {customcert_pages} p ON e.pageid = p.id
+                  JOIN {customcert} c ON p.templateid = c.templateid
+                 WHERE e.element = :element AND c.id = :customcertid';
+
+        $records = $DB->get_records_sql($sql, ['element' => $type, 'customcertid' => $customcertid], 0, 1);
+
+        return reset($records) ?: null;
+    }
+
+    /**
      * Load elements for a given page id.
      *
      * @param int $pageid

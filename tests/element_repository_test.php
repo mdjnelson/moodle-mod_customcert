@@ -47,6 +47,8 @@ use mod_customcert\event\element_deleted;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'get_template_id_for_element')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'get_for_template_or_fail')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\element_repository::class, 'delete_by_id')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(element_repository::class, 'exists_of_type_for_certificate')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(element_repository::class, 'find_first_of_type_for_certificate')]
 final class element_repository_test extends advanced_testcase {
     /**
      * Repository under test.
@@ -529,5 +531,40 @@ final class element_repository_test extends advanced_testcase {
         $this->assertFalse($DB->record_exists('customcert_elements', ['id' => $elementid]));
         $eventclasses = array_map(fn($e) => get_class($e), $events);
         $this->assertNotContains(element_deleted::class, $eventclasses);
+    }
+
+    /**
+     * Ensures elements of a type are found on a certificate's template only.
+     */
+    public function test_exists_and_find_first_of_type_for_certificate(): void {
+        global $DB;
+        $course = $this->getDataGenerator()->create_course();
+        $customcert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+        $othercert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+        $templateservice = template_service::create();
+        $pageid = $templateservice->add_page(
+            template::from_record($this->trepo->get_by_id_or_fail((int)$customcert->templateid))
+        );
+        $otherpageid = $templateservice->add_page(
+            template::from_record($this->trepo->get_by_id_or_fail((int)$othercert->templateid))
+        );
+
+        $DB->insert_record('customcert_elements', (object)['pageid' => $pageid, 'name' => 'Text', 'element' => 'text']);
+        $DB->insert_record('customcert_elements', (object)['pageid' => $otherpageid, 'name' => 'Expiry', 'element' => 'expiry']);
+
+        $this->assertFalse($this->repo->exists_of_type_for_certificate((int)$customcert->id, 'expiry'));
+        $this->assertNull($this->repo->find_first_of_type_for_certificate((int)$customcert->id, 'expiry'));
+
+        $expiryid = $DB->insert_record('customcert_elements', (object)[
+            'pageid' => $pageid,
+            'name' => 'Expiry',
+            'element' => 'expiry',
+        ]);
+
+        $this->assertTrue($this->repo->exists_of_type_for_certificate((int)$customcert->id, 'expiry'));
+        $record = $this->repo->find_first_of_type_for_certificate((int)$customcert->id, 'expiry');
+        $this->assertNotNull($record);
+        $this->assertSame($expiryid, (int)$record->id);
+        $this->assertFalse($this->repo->exists_of_type_for_certificate(999999, 'expiry'));
     }
 }
