@@ -88,7 +88,7 @@ Feature: Being able to view the certificates that have been issued
     And I follow "Custom certificate 1"
     And I set the field "Search recipients" to "STUDENT 2"
     And I press "Search recipients"
-    Then I should see "Recipients: 1"
+    Then I should see "Issued certificates: 1"
     And I should see "Student 2" in the "generaltable" "table"
     And I should not see "Student 1" in the "generaltable" "table"
     # The search is kept when sorting and does not restrict the bulk download.
@@ -107,7 +107,7 @@ Feature: Being able to view the certificates that have been issued
     And I should see "No recipients match your search."
     And I should see "Download all issued certificates"
     And I follow "Clear"
-    And I should see "Recipients: 2"
+    And I should see "Issued certificates: 2"
     And I should see "Student 1" in the "generaltable" "table"
     And I should see "Student 2" in the "generaltable" "table"
 
@@ -236,7 +236,7 @@ Feature: Being able to view the certificates that have been issued
       | customcert1 | other1 |
     And I log in as "teacher1"
     When I visit the issued certificates report for "Custom certificate 1" with the parameters "perpage=2&search=match"
-    Then I should see "Recipients: 5"
+    Then I should see "Issued certificates: 5"
     And I should see "Match Five" in the "generaltable" "table"
     And I should not see "Match One" in the "generaltable" "table"
     And I click on "2" "link" in the ".pagination" "css_element"
@@ -246,9 +246,9 @@ Feature: Being able to view the certificates that have been issued
     # A new search starts again from the first page.
     And I set the field "Search recipients" to "Match T"
     And I press "Search recipients"
-    And I should see "Recipients: 2"
+    And I should see "Issued certificates: 2"
     And I should see "Match Three" in the "generaltable" "table"
     And I should see "Match Two" in the "generaltable" "table"
     And I follow "Clear"
-    And I should see "Recipients: 6"
+    And I should see "Issued certificates: 6"
     And I should see "Match Five" in the "generaltable" "table"

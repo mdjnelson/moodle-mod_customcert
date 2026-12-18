@@ -242,6 +242,61 @@ class behat_mod_customcert extends behat_base {
     }
 
     /**
+     * Visits the report download URL of a certificate issue, identified by its code, for a recipient.
+     *
+     * phpcs:ignore
+     * @When /^I attempt to download the issue with code "(?P<code>(?:[^"]|\\")*)" for "(?P<user_name>(?:[^"]|\\")*)" in "(?P<certificate_name>(?:[^"]|\\")*)"$/
+     * @param string $code
+     * @param string $username
+     * @param string $certificatename
+     */
+    public function i_attempt_to_download_the_issue_with_code_for($code, $username, $certificatename) {
+        $this->getSession()->visit($this->locate_path($this->get_issue_download_url($code, $username, $certificatename)));
+    }
+
+    /**
+     * Checks that the report download URL of a certificate issue is refused for a recipient.
+     *
+     * The error page is an expected outcome, so it is left before Moodle's check for unexpected error pages runs.
+     *
+     * phpcs:ignore
+     * @Then /^the download of the issue with code "(?P<code>(?:[^"]|\\")*)" for "(?P<user_name>(?:[^"]|\\")*)" in "(?P<certificate_name>(?:[^"]|\\")*)" should be refused$/
+     * @param string $code
+     * @param string $username
+     * @param string $certificatename
+     */
+    public function the_download_of_the_issue_with_code_for_should_be_refused($code, $username, $certificatename) {
+        $this->getSession()->visit($this->locate_path($this->get_issue_download_url($code, $username, $certificatename)));
+        $pagetext = $this->getSession()->getPage()->getText();
+        $this->getSession()->visit($this->locate_path((new moodle_url('/'))->out_as_local_url()));
+
+        if (strpos($pagetext, get_string('invalidrequest', 'error')) === false) {
+            throw new ExpectationException('The download was not refused. Page text: ' . $pagetext, $this->getSession());
+        }
+    }
+
+    /**
+     * Gets the report download URL of a certificate issue, identified by its code, for a recipient.
+     *
+     * @param string $code
+     * @param string $username
+     * @param string $certificatename
+     * @return string The local URL.
+     */
+    private function get_issue_download_url(string $code, string $username, string $certificatename): string {
+        global $DB;
+
+        $certificate = $DB->get_record('customcert', ['name' => $certificatename], '*', MUST_EXIST);
+        $cm = get_coursemodule_from_instance('customcert', $certificate->id, 0, false, MUST_EXIST);
+        $user = $DB->get_record('user', ['username' => $username], '*', MUST_EXIST);
+        $issueid = $DB->get_field('customcert_issues', 'id', ['code' => $code], MUST_EXIST);
+
+        $url = new moodle_url('/mod/customcert/view.php', ['id' => $cm->id, 'downloadissue' => $user->id, 'issueid' => $issueid]);
+
+        return $url->out_as_local_url(false);
+    }
+
+    /**
      * Checks that a user was sent the notification that their "download all issued certificates" archive is ready.
      *
      * phpcs:ignore

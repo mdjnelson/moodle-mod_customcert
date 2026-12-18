@@ -178,6 +178,95 @@ final class mobile_access_test extends advanced_testcase {
     }
 
     /**
+     * A requested issue must be the requested user's issue of the certificate, for a user who can view the report.
+     */
+    public function test_requested_issue_must_belong_to_the_user_and_certificate(): void {
+        $this->resetAfterTest();
+
+        [$course, $student, $cm, $certificate] = $this->create_scenario();
+        $other = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($other->id, $course->id, 'student');
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $othercert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_customcert');
+        $issueid = $generator->create_issue(['cmid' => $cm->id, 'userid' => $student->id]);
+        $otherissueid = $generator->create_issue(['cmid' => $cm->id, 'userid' => $other->id]);
+        $othercertissueid = $generator->create_issue(['cmid' => $othercert->cmid, 'userid' => $student->id]);
+
+        $this->setUser($teacher);
+        $this->assertTrue(mobile_access::require_access($cm, $certificate, (int)$student->id, true, (int)$issueid));
+        $this->assert_invalid_request($cm, $certificate, (int)$student->id, (int)$otherissueid);
+        $this->assert_invalid_request($cm, $certificate, (int)$student->id, (int)$othercertissueid);
+    }
+
+    /**
+     * A user downloading their own certificate cannot choose the issue, even one of their own duplicates.
+     */
+    public function test_own_download_cannot_request_an_issue(): void {
+        $this->resetAfterTest();
+
+        [$course, $student, $cm, $certificate] = $this->create_scenario();
+        $other = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($other->id, $course->id, 'student');
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_customcert');
+        $generator->create_issue(['cmid' => $cm->id, 'userid' => $student->id]);
+        $duplicateid = $generator->create_issue(['cmid' => $cm->id, 'userid' => $student->id]);
+        $otherissueid = $generator->create_issue(['cmid' => $cm->id, 'userid' => $other->id]);
+
+        $this->setUser($student);
+        $this->assertTrue(mobile_access::require_access($cm, $certificate, (int)$student->id, true));
+        foreach ([[$duplicateid, true], [$otherissueid, true], [$otherissueid, false]] as [$issueid, $issued]) {
+            try {
+                mobile_access::require_access($cm, $certificate, (int)$student->id, $issued, (int)$issueid);
+                $this->fail('Expected an exception for issue ' . $issueid);
+            } catch (required_capability_exception $e) {
+                $this->assertSame('nopermissions', $e->errorcode);
+            }
+        }
+    }
+
+    /**
+     * Group restrictions are enforced before a requested issue is considered.
+     */
+    public function test_requested_issue_respects_group_restrictions(): void {
+        $this->resetAfterTest();
+
+        [$course, $student, $cm, $certificate] = $this->create_scenario(['groupmode' => SEPARATEGROUPS]);
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'teacher');
+        $groupa = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $groupb = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $groupa->id, 'userid' => $student->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $groupb->id, 'userid' => $teacher->id]);
+        $issueid = $this->getDataGenerator()->get_plugin_generator('mod_customcert')
+            ->create_issue(['cmid' => $cm->id, 'userid' => $student->id]);
+
+        $this->setUser($teacher);
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('nopermissions', 'error', get_string('download')));
+        mobile_access::require_access($cm, $certificate, (int)$student->id, true, (int)$issueid);
+    }
+
+    /**
+     * Assert that requesting an issue is rejected as an invalid request.
+     *
+     * @param \stdClass $cm
+     * @param \stdClass $certificate
+     * @param int $userid
+     * @param int $issueid
+     */
+    private function assert_invalid_request(\stdClass $cm, \stdClass $certificate, int $userid, int $issueid): void {
+        try {
+            mobile_access::require_access($cm, $certificate, $userid, true, $issueid);
+            $this->fail('Expected an exception for issue ' . $issueid);
+        } catch (\moodle_exception $e) {
+            $this->assertSame('invalidrequest', $e->errorcode);
+        }
+    }
+
+    /**
      * Gets a role id by shortname.
      *
      * @param string $shortname
