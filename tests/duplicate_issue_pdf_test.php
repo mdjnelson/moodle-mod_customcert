@@ -20,10 +20,12 @@ namespace mod_customcert;
 
 use advanced_testcase;
 use customcertelement_expiry\element as expiry_element;
+use mod_customcert\output\mobile;
 use mod_customcert\service\certificate_email_service;
 use mod_customcert\service\certificate_storage_service;
 use mod_customcert\service\pdf_generation_service;
 use mod_customcert\task\email_certificate_task;
+use moodle_url;
 use mod_customcert\tests\fixtures\recording_lock_factory;
 use mod_customcert\tests\fixtures\stored_certificate_helpers;
 use stdClass;
@@ -43,6 +45,8 @@ require_once(__DIR__ . '/fixtures/stored_certificate_helpers.php');
  */
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\service\pdf_generation_service::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\element_helper::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\report_table::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_customcert\output\mobile::class)]
 final class duplicate_issue_pdf_test extends advanced_testcase {
     use stored_certificate_helpers;
 
@@ -1182,5 +1186,171 @@ final class duplicate_issue_pdf_test extends advanced_testcase {
         $this->assertNull($this->get_stored_file((int)$issue->id));
         $this->assertSame(1, $this->count_stored_files());
         $this->assertSame('%PDF competing', $this->generate($customcert, $user));
+    }
+
+    /**
+     * The issue shown for a user is the one whose certificate they are served, as the email flags change.
+     *
+     * @param bool $keeplocalcopy
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('keeplocalcopy_provider')]
+    public function test_issue_for_user_is_the_served_issue(bool $keeplocalcopy): void {
+        global $DB;
+
+        $customcert = $this->create_certificate_with_issue_elements($keeplocalcopy);
+        [$user, $first, $second] = $this->create_duplicate_issues(
+            $customcert,
+            ['emailed' => 0, 'studentemailed' => 0],
+            ['emailed' => 1, 'studentemailed' => 1]
+        );
+        $service = pdf_generation_service::create();
+
+        $this->assertEquals($second->id, $service->get_issue_for_user($customcert, (int)$user->id)->id);
+        $this->assert_pdf_shows_issue($second, $first, $this->generate($customcert, $user));
+
+        // The first issue is now preferred, but a copy stored for the second keeps being served.
+        $DB->set_field('customcert_issues', 'emailed', 1, ['id' => $first->id]);
+        $expected = $keeplocalcopy ? $second : $first;
+        $other = $keeplocalcopy ? $first : $second;
+        $this->assertEquals($expected->id, $service->get_issue_for_user($customcert, (int)$user->id)->id);
+        $this->assert_pdf_shows_issue($expected, $other, $this->generate($customcert, $user));
+        $this->assertSame((int)$keeplocalcopy, $this->count_stored_files());
+
+        // A certificate with a single issue, and a user without one.
+        [$single, $singleissueid] = $this->issue_to_new_user($customcert);
+        $this->assertEquals($singleissueid, $service->get_issue_for_user($customcert, (int)$single->id)->id);
+        $this->assertNull($service->get_issue_for_user($customcert, (int)$this->getDataGenerator()->create_user()->id));
+    }
+
+    /**
+     * An existing stored copy of an issue other than the preferred one decides the issue shown, and nothing is stored.
+     */
+    public function test_issue_for_user_with_existing_copy_of_another_issue(): void {
+        $customcert = $this->create_certificate_with_issue_elements(true);
+        [$user, $first, $second] = $this->create_duplicate_issues(
+            $customcert,
+            ['emailed' => 1, 'studentemailed' => 1],
+            ['emailed' => 0, 'studentemailed' => 0]
+        );
+        $service = pdf_generation_service::create();
+
+        // Without a stored copy the preferred issue is shown, and looking it up stores nothing.
+        $this->assertEquals($first->id, $service->get_issue_for_user($customcert, (int)$user->id)->id);
+        $this->assertSame(0, $this->count_stored_files());
+
+        $storage = certificate_storage_service::create();
+        $storage->store_pdf((int)$storage->get_context_id((int)$customcert->id), $second, '%PDF existing copy');
+
+        $this->assertEquals($second->id, $service->get_issue_for_user($customcert, (int)$user->id)->id);
+        $this->assertSame('%PDF existing copy', $this->generate($customcert, $user));
+    }
+
+    /**
+     * Each report row shows the expiry of its own issue and downloads that issue's certificate.
+     *
+     * @param bool $keeplocalcopy
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('keeplocalcopy_provider')]
+    public function test_report_row_uses_its_issue(bool $keeplocalcopy): void {
+        $customcert = $this->create_certificate_with_issue_elements($keeplocalcopy);
+        [$user, $first, $second] = $this->create_duplicate_issues(
+            $customcert,
+            ['emailed' => 0, 'studentemailed' => 0],
+            ['emailed' => 1, 'studentemailed' => 1]
+        );
+        $cm = get_coursemodule_from_instance('customcert', $customcert->id, 0, false, MUST_EXIST);
+        // Serve, and if copies are kept store, the second issue's certificate first.
+        $this->assert_pdf_shows_issue($second, $first, $this->generate($customcert, $user));
+
+        $baseurl = new moodle_url('/mod/customcert/view.php', ['id' => $cm->id]);
+        $table = new report_table($customcert->id, $cm);
+        $table->define_baseurl($baseurl);
+        $table->setup();
+        $table->query_db(10, false);
+        // The export starts its output when created.
+        ob_start();
+        $export = new report_table($customcert->id, $cm, 'csv');
+        $export->define_baseurl($baseurl);
+        $export->setup();
+        $export->query_db(10, false);
+        ob_end_clean();
+
+        // Each duplicate issue has its own row, in the web report and in the export.
+        $this->assertSame(2, $table->totalrows);
+        $this->assertEqualsCanonicalizing([$first->id, $second->id], array_keys($table->rawdata));
+        $this->assertEqualsCanonicalizing([$first->id, $second->id], array_keys($export->rawdata));
+
+        foreach ([[$first, $second], [$second, $first]] as [$issue, $other]) {
+            $row = $table->rawdata[$issue->id];
+            $this->assertEquals($user->id, $row->id);
+            $this->assertSame($issue->code, $row->code);
+            $this->assertEquals($issue->timecreated, $row->timecreated);
+            $expiry = expiry_element::calculate_expiry_time((int)$issue->timecreated, ['dateitem' => '-8']);
+            $otherexpiry = expiry_element::calculate_expiry_time((int)$other->timecreated, ['dateitem' => '-8']);
+
+            $html = $table->col_timeexpires($row);
+            $this->assertStringContainsString(userdate($expiry), $html);
+            $this->assertStringNotContainsString(userdate($otherexpiry), $html);
+            $this->assertSame(userdate($expiry, '%Y-%m-%d %H:%M'), $export->col_timeexpires($row));
+
+            // The download link identifies the row's issue, and the certificate downloaded for it is that issue's.
+            $this->assertSame(1, preg_match('/href="([^"]+)"/', $table->col_download($row), $matches));
+            $url = new moodle_url(html_entity_decode($matches[1]));
+            $this->assertEquals($user->id, $url->get_param('downloadissue'));
+            $this->assertEquals($issue->id, $url->get_param('issueid'));
+            $pdf = pdf_generation_service::create()->generate_pdf(
+                $this->get_template($customcert),
+                false,
+                (int)$url->get_param('downloadissue'),
+                true,
+                issueid: (int)$url->get_param('issueid')
+            );
+            $this->assert_pdf_shows_issue($issue, $other, $pdf);
+        }
+
+        // The expiry of an issue that is not the row's user's issue of the certificate is never shown.
+        [$otheruser, $otherissue] = $this->create_duplicate_issues($customcert, [], []);
+        $row = (object)((array)$user + ['issueid' => $otherissue->id]);
+        $this->assertSame('', $table->col_timeexpires($row));
+        $this->assertSame(0, expiry_element::get_expiry_date((int)$customcert->id, (int)$otheruser->id, (int)$first->id));
+    }
+
+    /**
+     * The mobile activity shows the issue whose certificate is served, and recipients download their row's issue.
+     */
+    public function test_mobile_activity_shows_the_served_issue(): void {
+        global $DB;
+
+        $customcert = $this->create_certificate_with_issue_elements(true);
+        [$user, $first, $second] = $this->create_duplicate_issues(
+            $customcert,
+            ['emailed' => 0, 'studentemailed' => 0],
+            ['emailed' => 1, 'studentemailed' => 1]
+        );
+        $this->generate($customcert, $user);
+        // The most recent issue is no longer preferred, but its stored copy is still served.
+        $DB->set_field('customcert_issues', 'emailed', 1, ['id' => $first->id]);
+        $DB->set_field('customcert_issues', 'timecreated', self::SECOND_TIME + 1, ['id' => $first->id]);
+        $first->timecreated = self::SECOND_TIME + 1;
+
+        $args = ['cmid' => $customcert->cmid, 'appversioncode' => 44000];
+        $this->setUser($user);
+        $html = mobile::mobile_view_activity($args)['templates'][0]['html'];
+        $this->assertStringContainsString('{{ ' . $second->timecreated . ' * 1000', $html);
+        $this->assertStringNotContainsString('{{ ' . $first->timecreated . ' * 1000', $html);
+
+        // A teacher's list of recipients has a row for each issue, which downloads that issue.
+        [, $singleissueid] = $this->issue_to_new_user($customcert);
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $customcert->course, 'editingteacher');
+        $this->setUser($teacher);
+        $html = html_entity_decode(mobile::mobile_view_activity($args)['templates'][0]['html']);
+        $this->assertStringContainsString("plugin.mod_customcert.listofissuedcertificates' | translate: { \$a: 3 }", $html);
+        foreach ([$first->id, $second->id, $singleissueid] as $issueid) {
+            $this->assertStringContainsString('issueid=' . $issueid . "'", $html);
+        }
+        foreach ([$first, $second] as $issue) {
+            $this->assertStringContainsString('{{ ' . $issue->timecreated . ' * 1000', $html);
+        }
     }
 }

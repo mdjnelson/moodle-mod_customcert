@@ -43,7 +43,7 @@ $addons = [
         'lang' => [ // Language strings that are used in all the handlers.
             ['deleteissueconfirm', 'customcert'],
             ['getcustomcert', 'customcert'],
-            ['listofissues', 'customcert'],
+            ['listofissuedcertificates', 'customcert'],
             ['nothingtodisplay', 'moodle'],
             ['notissued', 'customcert'],
             ['pluginname', 'customcert'],

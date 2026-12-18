@@ -170,10 +170,10 @@ class report_table extends table_sql {
      */
     public function col_timeexpires($user) {
         if ($this->is_downloading() === '') {
-            return expiry_element::get_expiry_html($this->customcertid, $user->id);
+            return expiry_element::get_expiry_html($this->customcertid, (int)$user->id, (int)$user->issueid);
         }
         $format = '%Y-%m-%d %H:%M';
-        return userdate(expiry_element::get_expiry_date($this->customcertid, $user->id), $format);
+        return userdate(expiry_element::get_expiry_date($this->customcertid, (int)$user->id, (int)$user->issueid), $format);
     }
 
     /**
@@ -201,6 +201,7 @@ class report_table extends table_sql {
             [
                 'id' => $this->cm->id,
                 'downloadissue' => $user->id,
+                'issueid' => $user->issueid,
             ]
         );
 
@@ -243,7 +244,8 @@ class report_table extends table_sql {
             $this->get_page_size(),
             $this->get_sql_sort(),
             null,
-            $this->search
+            $this->search,
+            true
         );
 
         if ($useinitialsbar) {

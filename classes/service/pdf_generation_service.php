@@ -152,6 +152,21 @@ final class pdf_generation_service {
     }
 
     /**
+     * Get the issue of a user's certificate that {@see self::generate_pdf()} shows when no issue is requested.
+     *
+     * Nothing is stored. When copies are kept but none is stored yet, this is the issue whose copy will be stored.
+     *
+     * @param stdClass $customcert
+     * @param int $userid
+     * @return stdClass|null Null if the user has no issue of the certificate.
+     */
+    public function get_issue_for_user(stdClass $customcert, int $userid): ?stdClass {
+        $contextid = !empty($customcert->keeplocalcopy) ? $this->storage->get_context_id((int)$customcert->id) : null;
+
+        return $this->select_issue((int)$customcert->id, $userid, $contextid)[0];
+    }
+
+    /**
      * Generate the PDF attached when an issue of a certificate is emailed.
      *
      * The attachment is the certificate the recipient is served once the emailed issue is recorded as
