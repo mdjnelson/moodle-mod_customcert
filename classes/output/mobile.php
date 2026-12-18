@@ -29,6 +29,7 @@ use context_module;
 use core_external\util;
 use mod_customcert\service\issue_repository;
 use mod_customcert\service\certificate_time_service;
+use mod_customcert\service\pdf_generation_service;
 use moodle_url;
 use stdClass;
 
@@ -69,16 +70,8 @@ class mobile {
             'intro'
         );
 
-        $issue = false;
-        if (
-            $issues = $DB->get_records(
-                'customcert_issues',
-                ['userid' => $USER->id, 'customcertid' => $certificate->id],
-                'timecreated DESC'
-            )
-        ) {
-            $issue = reset($issues);
-        }
+        // The issue whose certificate this person downloads, if any.
+        $issue = pdf_generation_service::create()->get_issue_for_user($certificate, (int)$USER->id) ?? false;
 
         $requiredtimemet = true;
         $canmanage = has_capability('mod/customcert:manage', $context);
@@ -105,11 +98,11 @@ class mobile {
             // Get the groups (if any) to display - also sets active group.
             $groups = self::get_groups($cm, $groupid, $USER->id);
             $issuerepo = new issue_repository();
-            $recipients = $issuerepo->get_issues($certificate->id, $cm, 0, 0);
+            $recipients = $issuerepo->get_issues($certificate->id, $cm, 0, 0, eachissue: true);
             foreach ($recipients as $recipient) {
                 $recipient->displayname = fullname($recipient);
                 $recipient->fileurl = new moodle_url('/mod/customcert/mobile/pluginfile.php', ['certificateid' => $certificate->id,
-                    'userid' => $recipient->id]);
+                    'userid' => $recipient->id, 'issueid' => $recipient->issueid]);
             }
         }
 
