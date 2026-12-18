@@ -44,6 +44,7 @@ $downloadown = optional_param('downloadown', false, PARAM_BOOL);
 $downloadall = optional_param('downloadall', 0, PARAM_INT);
 $downloadtable = optional_param('download', null, PARAM_ALPHA);
 $downloadissue = optional_param('downloadissue', 0, PARAM_INT);
+$issueid = optional_param('issueid', 0, PARAM_INT);
 $deleteissue = optional_param('deleteissue', 0, PARAM_INT);
 $confirm = optional_param('confirm', false, PARAM_BOOL);
 $page = optional_param('page', 0, PARAM_INT);
@@ -181,10 +182,8 @@ if (!$downloadown && !$downloadissue) {
 
     // If the current user has been issued a customcert generate HTML to display the details.
     $issuehtml = '';
-    $issues = $issuerepo->list_by_user_certificate((int)$customcert->id, (int)$USER->id);
-    if ($issues && !$canmanage) {
-        // Get the most recent issue (there should only be one).
-        $issue = reset($issues);
+    $issue = !$canmanage ? pdf_generation_service::create()->get_issue_for_user($customcert, (int)$USER->id) : null;
+    if ($issue) {
         $issuestring = get_string('receiveddate', 'customcert') . ': ' . userdate($issue->timecreated);
         $issuehtml = $OUTPUT->box($issuestring);
     }
@@ -242,7 +241,7 @@ if (!$downloadown && !$downloadissue) {
         echo $renderbuttoncourse;
     }
     if (isset($reporttable)) {
-        echo $OUTPUT->heading(get_string('listofissues', 'customcert', $numissues), 3);
+        echo $OUTPUT->heading(get_string('listofissuedcertificates', 'customcert', $numissues), 3);
         groups_print_activity_menu($cm, $pageurl);
         if ($totalissues > 0 || $search !== '') {
             $clearlink = '';
@@ -277,6 +276,7 @@ if (!$downloadown && !$downloadissue) {
 } else if ($canreceive || $canviewreport) {
     // Output to pdf.
     $userid = $USER->id;
+    $requestedissueid = null;
     if ($downloadown) {
         if (!data_submitted()) {
             throw new moodle_exception('invalidrequest');
@@ -299,6 +299,12 @@ if (!$downloadown && !$downloadissue) {
         if (!(new issue_repository())->exists_for_user((int)$customcert->id, (int)$downloadissue)) {
             throw new moodle_exception('You have not been issued a certificate');
         }
+        if ($issueid) {
+            if (!$issuerepo->find_by_id_for_user_certificate((int)$issueid, (int)$customcert->id, (int)$downloadissue)) {
+                throw new moodle_exception('invalidrequest');
+            }
+            $requestedissueid = (int)$issueid;
+        }
         $userid = $downloadissue;
     }
 
@@ -311,6 +317,6 @@ if (!$downloadown && !$downloadissue) {
 
     $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$template->id));
     $pdfservice = pdf_generation_service::create();
-    $pdfservice->generate_pdf($template, userid: (int)$userid, usesessionlang: true);
+    $pdfservice->generate_pdf($template, userid: (int)$userid, usesessionlang: true, issueid: $requestedissueid);
     exit();
 }
