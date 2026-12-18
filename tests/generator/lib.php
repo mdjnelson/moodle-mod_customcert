@@ -60,13 +60,22 @@ class mod_customcert_generator extends testing_module_generator {
     /**
      * Issues a certificate to a user.
      *
-     * @param array|stdClass $record Must contain cmid and userid.
+     * @param array|stdClass $record Must contain cmid and userid, and may set the code, timecreated and emailed.
      * @return int The issue id.
      */
     public function create_issue($record): int {
+        global $DB;
+
         $record = (object) $record;
         $cm = get_coursemodule_from_id('customcert', $record->cmid, 0, false, MUST_EXIST);
 
-        return (new \mod_customcert\service\issue_repository())->create((int) $cm->instance, (int) $record->userid);
+        $issueid = (new \mod_customcert\service\issue_repository())->create((int) $cm->instance, (int) $record->userid);
+        foreach (['code', 'timecreated', 'emailed'] as $field) {
+            if (isset($record->$field)) {
+                $DB->set_field('customcert_issues', $field, $record->$field, ['id' => $issueid]);
+            }
+        }
+
+        return $issueid;
     }
 }

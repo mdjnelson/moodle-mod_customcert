@@ -610,6 +610,24 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * A certificate without an expiry element reports no expiry date.
+     */
+    public function test_get_expiry_date_without_expiry_element(): void {
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course();
+        $customcert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $course->id);
+        $issueid = certificate_issue_service::create()->issue_certificate((int)$customcert->id, (int)$student->id);
+
+        $this->assertFalse(element::has_expiry($customcert->id));
+        $this->assertSame(0, element::get_expiry_date((int)$customcert->id, (int)$student->id));
+        $this->assertSame(0, element::get_expiry_date((int)$customcert->id, (int)$student->id, $issueid));
+        $this->assertSame('', element::get_expiry_html((int)$customcert->id, (int)$student->id, $issueid));
+    }
+
+    /**
      * Test legacy 1-5 year configurations still report the same expiry date.
      */
     public function test_legacy_option_reporting(): void {

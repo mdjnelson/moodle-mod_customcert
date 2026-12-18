@@ -342,6 +342,8 @@ final class issue_repository {
      * @param string $sort
      * @param int|null $groupid The group to restrict to, or null to use the current user's active group in the session.
      * @param string $search Optional recipient search term, see {@see self::get_search_sql()}.
+     * @param bool $eachissue Return every issue, keyed by issue id, rather than one record per user keyed by user id.
+     *                        Users may have duplicate issues.
      * @return array the users
      */
     public function get_issues(
@@ -351,7 +353,8 @@ final class issue_repository {
         int $limitnum,
         string $sort = '',
         ?int $groupid = null,
-        string $search = ''
+        string $search = '',
+        bool $eachissue = false
     ): array {
         global $DB;
 
@@ -371,8 +374,13 @@ final class issue_repository {
         $allparams = $query->params + $conditionsparams + ['customcertid' => $customcertid];
 
         $orderby = $sort ?: $DB->sql_fullname();
+        $selects = "$query->selects, ci.id as issueid";
+        if ($eachissue) {
+            $selects = "ci.id as issueid, $query->selects";
+            $orderby .= ', ci.id';
+        }
 
-        $sql = "SELECT $query->selects, ci.id as issueid, ci.code, ci.timecreated
+        $sql = "SELECT $selects, ci.code, ci.timecreated
                   FROM {user} u
             INNER JOIN {customcert_issues} ci ON (u.id = ci.userid)
                        $query->joins

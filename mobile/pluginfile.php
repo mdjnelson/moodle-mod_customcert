@@ -28,6 +28,7 @@
 
 use mod_customcert\mobile_access;
 use mod_customcert\service\certificate_issue_service;
+use mod_customcert\service\issue_repository;
 use mod_customcert\service\pdf_generation_service;
 use mod_customcert\service\template_repository;
 use mod_customcert\template;
@@ -53,6 +54,7 @@ header('Access-Control-Allow-Origin: *');
 $token = required_param('token', PARAM_ALPHANUM);
 $certificateid = required_param('certificateid', PARAM_INT);
 $userid = required_param('userid', PARAM_INT);
+$issueid = optional_param('issueid', 0, PARAM_INT);
 
 $webservicelib = new webservice();
 $authenticationinfo = $webservicelib->authenticate_user($token);
@@ -66,14 +68,14 @@ $cm = get_coursemodule_from_instance('customcert', $certificateid, 0, false, MUS
 $course = $DB->get_record('course', ['id' => $cm->course], '*', MUST_EXIST);
 $certificate = $DB->get_record('customcert', ['id' => $certificateid], '*', MUST_EXIST);
 
-$issue = $DB->get_record('customcert_issues', ['customcertid' => $certificateid, 'userid' => $userid]);
+$issued = (new issue_repository())->exists_for_user((int)$certificate->id, (int)$userid);
 
-if (!mobile_access::require_access($cm, $certificate, (int)$userid, (bool)$issue)) {
+if (!mobile_access::require_access($cm, $certificate, (int)$userid, $issued, (int)$issueid)) {
     exit();
 }
 
 // If we are doing it for the logged in user then we want to issue the certificate.
-if (!$issue) {
+if (!$issued) {
     // If the other user doesn't have an issue, then there is nothing to do.
     if ($userid != $USER->id) {
         exit();
@@ -88,5 +90,5 @@ if (!$issue) {
 
 $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$certificate->templateid));
 $pdfservice = pdf_generation_service::create();
-$pdfservice->generate_pdf($template, false, (int)$userid);
+$pdfservice->generate_pdf($template, false, (int)$userid, issueid: $issueid ? (int)$issueid : null);
 exit();
