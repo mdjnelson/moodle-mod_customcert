@@ -155,13 +155,20 @@ final class certificate_email_service {
         $emailteachers = $customcert->emailteachers && !$recipientsemailed;
         $emailothers = !empty($customcert->emailothers) && !$recipientsemailed;
 
+        // Act as the recipient, including for the completion reevaluation when no one is emailed.
+        cron::setup_user($user);
+
+        // With no one to email, skip generating the attachment. A copy of the certificate, if kept, is
+        // stored when its PDF is first generated, so it is not generated here only to be stored.
+        if (!$emailstudent && !$emailteachers && !$emailothers) {
+            $this->record_processed($customcert, $issueid, (int)$user->id, $alreadyprocessed, false, false);
+            return;
+        }
+
         $tempdir = make_temp_directory('certificate/attachment');
         if (!$tempdir) {
             return;
         }
-
-        // Setup the user for the cron.
-        cron::setup_user($user);
 
         $context = context::instance_by_id($customcert->contextid);
         $userfrom = \core_user::get_noreply_user();
@@ -317,6 +324,28 @@ final class certificate_email_service {
             }
         }
 
+        $this->record_processed($customcert, $issueid, (int)$user->id, $alreadyprocessed, $attemptedstudentsend, $senttostudent);
+    }
+
+    /**
+     * Record that an issue was processed and the outcome of any student email, then reevaluate completion.
+     *
+     * @param stdClass $customcert
+     * @param int $issueid
+     * @param int $userid
+     * @param bool $alreadyprocessed Whether the issue was already marked as emailed.
+     * @param bool $attemptedstudentsend
+     * @param bool $senttostudent
+     * @return void
+     */
+    private function record_processed(
+        stdClass $customcert,
+        int $issueid,
+        int $userid,
+        bool $alreadyprocessed,
+        bool $attemptedstudentsend,
+        bool $senttostudent
+    ): void {
         // Field 'emailed' just means "processed"; only needs setting once.
         if (!$alreadyprocessed) {
             $this->issues->mark_emailed($issueid);
@@ -333,11 +362,11 @@ final class certificate_email_service {
         // Trigger completion reevaluation if the completionemailed rule is enabled for this instance.
         // This covers both the synchronous and adhoc email dispatch paths.
         if (!empty($customcert->completionemailed)) {
-            $cm = get_coursemodule_from_instance('customcert', $customcertid, 0, false, MUST_EXIST);
+            $cm = get_coursemodule_from_instance('customcert', (int)$customcert->id, 0, false, MUST_EXIST);
             $course = get_course($cm->course);
             $completioninfo = new \completion_info($course);
             if ($completioninfo->is_enabled($cm)) {
-                $completioninfo->update_state($cm, COMPLETION_UNKNOWN, (int)$user->id);
+                $completioninfo->update_state($cm, COMPLETION_UNKNOWN, $userid);
             }
         }
     }
