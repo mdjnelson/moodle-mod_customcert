@@ -535,15 +535,20 @@ class element extends base_element implements
      * @param int $customcertid The certificate.
      * @param int $userid The user who has been awarded this certificate.
      * @param int|null $issueid The user's issue to calculate the expiry of, or null for the preferred issue.
-     * @return int Timestamp in Unix format (number of seconds since epoch), or 0 if the issue is not the
-     * user's issue of this certificate.
+     * @return int Timestamp in Unix format (number of seconds since epoch), or 0 if the certificate has no
+     * expiry element or the issue is not the user's issue of this certificate.
      */
     public static function get_expiry_date(int $customcertid, int $userid, ?int $issueid = null): int {
         // As it's permitted to have more than one expiry element on a
         // certificate we use the first returned by the database to calculate the
         // expiry date for reporting.
         $repository = new element_repository(element_factory::build_with_defaults());
-        $element = new self($repository->find_first_of_type_for_certificate($customcertid, 'expiry'));
+        $record = $repository->find_first_of_type_for_certificate($customcertid, 'expiry');
+        if (!$record) {
+            return 0;
+        }
+
+        $element = new self($record);
         if ($issueid === null) {
             return $element->expiry($userid);
         }

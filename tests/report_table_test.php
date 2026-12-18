@@ -134,4 +134,59 @@ final class report_table_test extends advanced_testcase {
         $unfiltered->query_db(10, false);
         $this->assertSame(3, $unfiltered->totalrows);
     }
+
+    /**
+     * Duplicate issues are each listed exactly once across the pages of the report, in a stable order.
+     */
+    public function test_duplicate_issues_across_pages(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $customcert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+        $cm = get_coursemodule_from_instance('customcert', $customcert->id, $course->id, false, MUST_EXIST);
+
+        $users = [];
+        foreach (['Alpha', 'Bravo', 'Charlie'] as $firstname) {
+            $users[$firstname] = $this->getDataGenerator()->create_user(['firstname' => $firstname, 'lastname' => 'User']);
+            $this->getDataGenerator()->enrol_user($users[$firstname]->id, $course->id, 'student');
+        }
+
+        // Created out of name order, so the listing is not simply in creation order. All share a creation time.
+        $issueids = [];
+        foreach (['Bravo', 'Alpha', 'Charlie', 'Alpha', 'Bravo'] as $index => $firstname) {
+            $issueids[$firstname][] = (int)$DB->insert_record('customcert_issues', (object) [
+                'userid' => $users[$firstname]->id,
+                'customcertid' => $customcert->id,
+                'code' => 'CODE' . $index,
+                'emailed' => 0,
+                'timecreated' => 1579089600,
+            ]);
+        }
+        // Sorted by name, then by issue.
+        $expected = array_merge($issueids['Alpha'], $issueids['Bravo'], $issueids['Charlie']);
+
+        $url = new moodle_url('/mod/customcert/view.php', ['id' => $cm->id]);
+        foreach ([1, 2, 3] as $pagesize) {
+            $listed = [];
+            for ($page = 1; $page <= (int)ceil(count($expected) / $pagesize); $page++) {
+                $table = new report_table($customcert->id, $cm);
+                $table->define_baseurl($url);
+                $table->setup();
+                $table->set_page_number($page);
+                $table->query_db($pagesize, false);
+
+                $this->assertSame(count($expected), $table->totalrows);
+                foreach ($table->rawdata as $issueid => $row) {
+                    $this->assertSame($issueid, (int)$row->issueid);
+                    $this->assertContains($issueid, $issueids[$row->firstname]);
+                    $listed[] = $issueid;
+                }
+            }
+
+            $this->assertSame($expected, $listed, "Page size $pagesize");
+        }
+    }
 }
