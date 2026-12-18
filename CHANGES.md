@@ -9,6 +9,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 ### Changed
 
 - Removed the 'Certificate execution period' setting. Scheduled processing no longer excludes certificate activities based on the course end date or the age of the last issue. Previously excluded historical activities may now be processed, which may increase task workload and trigger automatic issuance or emails where other eligibility conditions are met; administrators should review the automatic issuance, email and visibility settings of their certificate activities before upgrading (#1231).
+- Certificate issuing no longer generates a certificate PDF when no one needs to be emailed. With 'Keep a copy of generated certificates' enabled, the copy is now stored when the certificate PDF is first generated, for example when it is viewed, downloaded or emailed (#1242).
 
 ### Fixed
 
