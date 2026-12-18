@@ -236,7 +236,10 @@ final class certificate_storage_lifecycle_test extends advanced_testcase {
         $waited = false;
 
         // The request has read the setting and holds the lock when the setting is disabled and the issue is deleted.
-        $locks->afteracquire = function () use ($DB, $customcert, $storage, $locks, $issueid, &$waited): void {
+        $locks->afteracquire = function (string $resource) use ($DB, $customcert, $storage, $locks, $issueid, &$waited): void {
+            if ($resource !== 'issue_' . $issueid) {
+                return;
+            }
             $DB->set_field('customcert', 'keeplocalcopy', 0, ['id' => $customcert->id]);
             $locks->failifheld = true;
             try {

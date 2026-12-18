@@ -121,7 +121,11 @@ if ($code) {
                 class_exists('\customcertelement_expiry\element') &&
                         \customcertelement_expiry\element::has_expiry($issue->certificateid)
             ) {
-                $issue->expiry = \customcertelement_expiry\element::get_expiry_html($issue->certificateid, $issue->userid);
+                $issue->expiry = \customcertelement_expiry\element::get_expiry_html(
+                    (int)$issue->certificateid,
+                    (int)$issue->userid,
+                    (int)$issue->id
+                );
             }
         }
 

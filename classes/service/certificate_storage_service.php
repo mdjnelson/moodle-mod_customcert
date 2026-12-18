@@ -158,7 +158,35 @@ final class certificate_storage_service {
      * @throws moodle_exception If the lock could not be acquired in time.
      */
     public function with_issue_lock(int $issueid, callable $callback): mixed {
-        $lock = $this->lockfactory->get_lock('issue_' . $issueid, self::LOCK_TIMEOUT);
+        return $this->with_lock('issue_' . $issueid, $callback);
+    }
+
+    /**
+     * Run a callback while holding the lock of a user's issues of a certificate.
+     *
+     * Choosing which of a user's duplicate issues to store a copy for runs under this lock, so concurrent requests
+     * cannot store copies of different issues. It is taken before, never while holding, an issue's lock.
+     *
+     * @param int $customcertid
+     * @param int $userid
+     * @param callable $callback
+     * @return mixed The callback's return value.
+     * @throws moodle_exception If the lock could not be acquired in time.
+     */
+    public function with_user_lock(int $customcertid, int $userid, callable $callback): mixed {
+        return $this->with_lock('user_' . $customcertid . '_' . $userid, $callback);
+    }
+
+    /**
+     * Run a callback while holding a lock.
+     *
+     * @param string $resource
+     * @param callable $callback
+     * @return mixed The callback's return value.
+     * @throws moodle_exception If the lock could not be acquired in time.
+     */
+    private function with_lock(string $resource, callable $callback): mixed {
+        $lock = $this->lockfactory->get_lock($resource, self::LOCK_TIMEOUT);
         if (!$lock) {
             throw new moodle_exception('errorlockingcertificate', 'customcert');
         }

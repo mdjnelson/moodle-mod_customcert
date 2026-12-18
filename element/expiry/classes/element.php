@@ -34,7 +34,10 @@ use mod_customcert\element\preparable_form_interface;
 use mod_customcert\element\validatable_element_interface;
 use mod_customcert\element_helper;
 use mod_customcert\service\certificate_repository;
+use mod_customcert\service\element_factory;
 use mod_customcert\service\element_renderer;
+use mod_customcert\service\element_repository;
+use mod_customcert\service\issue_repository;
 use MoodleQuickForm;
 use pdf;
 use restore_customcert_activity_task;
@@ -475,14 +478,8 @@ class element extends base_element implements
             }
         } else {
             // Expiry date calculated from certificate award date.
-            $page = $DB->get_record('customcert_pages', ['id' => $this->get_pageid()], '*', MUST_EXIST);
-            $customcert = (new certificate_repository())->get_by_template_id_or_fail((int)$page->templateid);
-            $issue = $DB->get_record(
-                'customcert_issues',
-                ['userid' => $userid, 'customcertid' => $customcert->id],
-                '*',
-                IGNORE_MULTIPLE
-            );
+            $customcert = (new certificate_repository())->get_by_page_id_or_fail($this->get_pageid());
+            $issue = element_helper::get_issue_for_rendering((int)$customcert->id, (int)$userid);
             $starttime = $issue ? $issue->timecreated : null;
         }
 
@@ -501,13 +498,8 @@ class element extends base_element implements
      * can show an expiry date for reports), false otherwise.
      */
     public static function has_expiry($customcertid): bool {
-        global $DB;
-        $sql = "SELECT e.id
-                  FROM {customcert_elements} e
-                  JOIN {customcert_pages} p ON e.pageid = p.id
-                  JOIN {customcert} c ON p.templateid = c.templateid
-                 WHERE element = 'expiry' AND c.id = :customcertid";
-        return !empty($DB->get_records_sql($sql, ['customcertid' => $customcertid]));
+        $repository = new element_repository(element_factory::build_with_defaults());
+        return $repository->exists_of_type_for_certificate((int)$customcertid, 'expiry');
     }
 
     /**
@@ -515,12 +507,13 @@ class element extends base_element implements
      *
      * @param int $customcertid The certificate.
      * @param int $userid The user who has been awarded this certificate.
+     * @param int|null $issueid The user's issue to calculate the expiry of, or null for the preferred issue.
      * @return string HTML fragment, for example, '<span
      * class="customcertelement-expiry ok">Monday, 6 July 2026, 2:40 PM</span>'
      */
-    public static function get_expiry_html(int $customcertid, int $userid): string {
+    public static function get_expiry_html(int $customcertid, int $userid, ?int $issueid = null): string {
         global $OUTPUT;
-        $expiry = self::get_expiry_date($customcertid, $userid);
+        $expiry = self::get_expiry_date($customcertid, $userid, $issueid);
 
         // This can happen if the 'startfrom' date is course completion and the
         // student hasn't completed the course but has been awarded a
@@ -554,21 +547,25 @@ class element extends base_element implements
      *
      * @param int $customcertid The certificate.
      * @param int $userid The user who has been awarded this certificate.
-     * @return int Timestamp in Unix format (number of seconds since epoch).
+     * @param int|null $issueid The user's issue to calculate the expiry of, or null for the preferred issue.
+     * @return int Timestamp in Unix format (number of seconds since epoch), or 0 if the issue is not the
+     * user's issue of this certificate.
      */
-    public static function get_expiry_date(int $customcertid, int $userid): int {
-        global $DB;
-        $sql = "SELECT e.*
-                  FROM {customcert_elements} e
-                  JOIN {customcert_pages} p ON e.pageid = p.id
-                  JOIN {customcert} c ON p.templateid = c.templateid
-                 WHERE element = 'expiry' AND c.id = :customcertid";
-
+    public static function get_expiry_date(int $customcertid, int $userid, ?int $issueid = null): int {
         // As it's permitted to have more than one expiry element on a
-        // certificate we use the first returned by this query to calculate the
+        // certificate we use the first returned by the database to calculate the
         // expiry date for reporting.
-        $expirydata = $DB->get_records_sql($sql, ['customcertid' => $customcertid], 0, 1);
-        $element = new self(reset($expirydata));
-        return $element->expiry($userid);
+        $repository = new element_repository(element_factory::build_with_defaults());
+        $element = new self($repository->find_first_of_type_for_certificate($customcertid, 'expiry'));
+        if ($issueid === null) {
+            return $element->expiry($userid);
+        }
+
+        $issue = (new issue_repository())->find_by_id_for_user_certificate($issueid, $customcertid, $userid);
+        if (!$issue) {
+            return 0;
+        }
+
+        return element_helper::with_rendering_issue($customcertid, $userid, $issue, fn(): int => $element->expiry($userid));
     }
 }

@@ -132,6 +132,20 @@ final class issue_repository {
     }
 
     /**
+     * Get an issue by id, provided it is the given user's issue of the given certificate.
+     *
+     * @param int $id
+     * @param int $customcertid
+     * @param int $userid
+     * @return stdClass|null Null if no such issue exists.
+     */
+    public function find_by_id_for_user_certificate(int $id, int $customcertid, int $userid): ?stdClass {
+        global $DB;
+
+        return $DB->get_record('customcert_issues', ['id' => $id, 'customcertid' => $customcertid, 'userid' => $userid]) ?: null;
+    }
+
+    /**
      * Delete an issue by id, together with its stored PDF.
      *
      * @param int $id
