@@ -276,6 +276,27 @@ class behat_mod_customcert extends behat_base {
     }
 
     /**
+     * Checks how many distinct issues of a certificate a user has.
+     *
+     * phpcs:ignore
+     * @Then /^"(?P<user_name>(?:[^"]|\\")*)" should have "(?P<count>\d+)" issues of "(?P<certificate_name>(?:[^"]|\\")*)"$/
+     * @param string $username
+     * @param int $count
+     * @param string $certificatename
+     * @throws ExpectationException
+     */
+    public function user_should_have_issues_of($username, $count, $certificatename) {
+        global $DB;
+
+        $certificate = $DB->get_record('customcert', ['name' => $certificatename], '*', MUST_EXIST);
+        $user = $DB->get_record('user', ['username' => $username], '*', MUST_EXIST);
+        $actual = $DB->count_records('customcert_issues', ['customcertid' => $certificate->id, 'userid' => $user->id]);
+        if ($actual != $count) {
+            throw new ExpectationException("Expected {$count} issues for '{$username}', found {$actual}", $this->getSession());
+        }
+    }
+
+    /**
      * Gets the report download URL of a certificate issue, identified by its code, for a recipient.
      *
      * @param string $code
