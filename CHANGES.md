@@ -11,6 +11,9 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Added an Elements panel to the reposition elements page. Elements can be selected from the panel
   or the page preview, and the selected element is edited with a separate Edit element button
   instead of opening the editor on click (#1262).
+- Added X and Y position fields for the selected element on the reposition elements page. Dragging,
+  arrow keys and typed positions now keep elements within the page margins in the same way, with a
+  message when a move is limited or a value is rejected (#1263).
 
 ### Changed
 

@@ -10,5 +10,9 @@
   "EditElementModal": {
     "eject": "safe",
     "wrap": "safe"
+  },
+  "PositionInspector": {
+    "eject": "safe",
+    "wrap": "safe"
   }
 }

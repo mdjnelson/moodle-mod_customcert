@@ -35,14 +35,6 @@ import {
 } from './constants';
 import type {CertificatePage} from './types';
 
-/** Pixel rectangle relative to the PDF page origin (top-left). */
-export type PixelRect = {
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-};
-
 /**
  * Convert millimetres to CSS pixels.
  *
@@ -144,34 +136,6 @@ export function leftPxFromPosxMm(posxMm: number, refpoint: number, nodeWidthPx: 
 }
 
 /**
- * Convert a left pixel offset (PDF-relative) back into a stored mm X position
- * at the element's refpoint.
- *
- * Mirrors the legacy YUI savepositions()/rearrange-area _setPositionInForm() logic.
- *
- * @param leftPx Left offset in pixels relative to the PDF origin.
- * @param refpoint Reference-point constant.
- * @param nodeWidthPx Element width in pixels.
- * @returns Stored X position in millimetres.
- */
-export function posxMmFromLeftPx(leftPx: number, refpoint: number, nodeWidthPx: number): number {
-    let posx = leftPx;
-
-    switch (refpoint) {
-        case REF_POINT_TOPCENTER:
-            posx += nodeWidthPx / 2;
-            break;
-        case REF_POINT_TOPRIGHT:
-            posx += nodeWidthPx;
-            break;
-        default:
-            break;
-    }
-
-    return pxToMm(posx);
-}
-
-/**
  * Convert a stored mm Y position into a top offset in pixels from the PDF origin.
  *
  * @param posyMm Stored Y position in millimetres.
@@ -179,16 +143,6 @@ export function posxMmFromLeftPx(leftPx: number, refpoint: number, nodeWidthPx: 
  */
 export function topPxFromPosyMm(posyMm: number): number {
     return mmToPx(posyMm);
-}
-
-/**
- * Convert a top pixel offset (PDF-relative) back into a stored mm Y position.
- *
- * @param topPx Top offset in pixels relative to the PDF origin.
- * @returns Stored Y position in millimetres.
- */
-export function posyMmFromTopPx(topPx: number): number {
-    return pxToMm(topPx);
 }
 
 /**
@@ -216,52 +170,130 @@ export function pageBoundariesPx(page: CertificatePage): {
     };
 }
 
-/**
- * Whether any part of the element rectangle sits outside the usable PDF area.
- *
- * @param rect Element rectangle relative to the PDF origin.
- * @param page Page geometry in millimetres.
- * @returns True when the element is out of bounds.
- */
-export function isOutOfBounds(rect: PixelRect, page: CertificatePage): boolean {
-    const bounds = pageBoundariesPx(page);
-    const right = rect.left + rect.width;
-    const bottom = rect.top + rect.height;
+/** Element position in whole millimetres, at its reference point. */
+export type PositionMm = {
+    posx: number;
+    posy: number;
+};
 
-    if (rect.left < bounds.left || right > bounds.right) {
-        return true;
+/** A position after applying the page constraints. */
+export type ConstrainedPosition = PositionMm & {
+    /** True when the requested position had to be changed to respect the page bounds. */
+    constrained: boolean;
+};
+
+/** Tolerance for floating-point error when converting pixel bounds to whole millimetres. */
+const LIMIT_EPSILON_MM = 1e-6;
+
+/**
+ * Range of whole-mm stored positions that keep the element box inside the usable PDF area.
+ *
+ * The minimum is rounded up and the maximum down, so no permitted position lets the element
+ * extend past a margin or page edge. The box is the one the PDF places at the reference point
+ * (left edge, centre or right edge at X); the legacy 2px preview adjustment for the right
+ * reference point is not part of it, so a right-referenced element can sit exactly on the
+ * right margin. For an element larger than the usable area on an axis, min is greater than max.
+ *
+ * @param refpoint Reference-point constant.
+ * @param widthPx Rendered element width in pixels.
+ * @param heightPx Rendered element height in pixels.
+ * @param page Page geometry in millimetres.
+ * @returns Minimum and maximum X and Y positions in millimetres.
+ */
+export function positionLimitsMm(refpoint: number, widthPx: number, heightPx: number, page: CertificatePage): {
+    minx: number;
+    maxx: number;
+    miny: number;
+    maxy: number;
+} {
+    const bounds = pageBoundariesPx(page);
+    let offset = 0;
+    if (refpoint === REF_POINT_TOPCENTER) {
+        offset = widthPx / 2;
+    } else if (refpoint === REF_POINT_TOPRIGHT) {
+        offset = widthPx;
     }
-    if (rect.top < bounds.top || bottom > bounds.bottom) {
-        return true;
-    }
-    return false;
+
+    // Adding 0 turns a -0 result (e.g. for the top edge) into 0.
+    const ceilMm = (px: number) => Math.ceil((px / PIXELSINMM) - LIMIT_EPSILON_MM) + 0;
+    const floorMm = (px: number) => Math.floor((px / PIXELSINMM) + LIMIT_EPSILON_MM);
+
+    return {
+        minx: ceilMm(bounds.left + offset),
+        maxx: floorMm(bounds.right - widthPx + offset),
+        miny: ceilMm(bounds.top),
+        maxy: floorMm(bounds.bottom - heightPx),
+    };
 }
 
 /**
- * Clamp a proposed element rectangle so it stays fully inside the usable PDF area.
+ * Constrain one axis. The current value always stays allowed, so an element that is
+ * already out of bounds (or oversized) never jumps: it may move towards the usable
+ * area but not further away from it.
  *
- * @param rect Proposed rectangle relative to the PDF origin.
- * @param page Page geometry in millimetres.
- * @returns Clamped rectangle.
+ * @param value Requested value.
+ * @param current Current value.
+ * @param min Smallest in-bounds value.
+ * @param max Largest in-bounds value.
+ * @returns Constrained value.
  */
-export function clampRectToPage(rect: PixelRect, page: CertificatePage): PixelRect {
-    const bounds = pageBoundariesPx(page);
-    let {left, top, width, height} = rect;
+function constrainAxis(value: number, current: number, min: number, max: number): number {
+    // An oversized element may be placed anywhere it still covers the whole usable area.
+    const low = Math.min(min, max, current);
+    const high = Math.max(min, max, current);
 
-    if (left < bounds.left) {
-        left = bounds.left;
-    }
-    if (left + width > bounds.right) {
-        left = Math.max(bounds.left, bounds.right - width);
-    }
-    if (top < bounds.top) {
-        top = bounds.top;
-    }
-    if (top + height > bounds.bottom) {
-        top = Math.max(bounds.top, bounds.bottom - height);
-    }
+    return Math.min(Math.max(value, low), high);
+}
 
-    return {left, top, width, height};
+/**
+ * Constrain a requested position to the usable PDF area.
+ *
+ * Shared by drag, keyboard nudging and typed coordinates so all three agree.
+ *
+ * @param target Requested position in mm.
+ * @param current Current position in mm.
+ * @param refpoint Reference-point constant.
+ * @param widthPx Rendered element width in pixels.
+ * @param heightPx Rendered element height in pixels.
+ * @param page Page geometry in millimetres.
+ * @returns Constrained position and whether it differs from the request.
+ */
+export function constrainPosition(
+    target: PositionMm,
+    current: PositionMm,
+    refpoint: number,
+    widthPx: number,
+    heightPx: number,
+    page: CertificatePage,
+): ConstrainedPosition {
+    const limits = positionLimitsMm(refpoint, widthPx, heightPx, page);
+    const posx = constrainAxis(target.posx, current.posx, limits.minx, limits.maxx);
+    const posy = constrainAxis(target.posy, current.posy, limits.miny, limits.maxy);
+
+    return {posx, posy, constrained: posx !== target.posx || posy !== target.posy};
+}
+
+/**
+ * Whether a stored position lies outside the usable PDF area for the element's size.
+ *
+ * @param position Position in mm.
+ * @param refpoint Reference-point constant.
+ * @param widthPx Rendered element width in pixels.
+ * @param heightPx Rendered element height in pixels.
+ * @param page Page geometry in millimetres.
+ * @returns True when the element extends beyond the margins or page edges.
+ */
+export function isPositionOutOfBounds(
+    position: PositionMm,
+    refpoint: number,
+    widthPx: number,
+    heightPx: number,
+    page: CertificatePage,
+): boolean {
+    const limits = positionLimitsMm(refpoint, widthPx, heightPx, page);
+
+    return position.posx < limits.minx || position.posx > limits.maxx
+        || position.posy < limits.miny || position.posy > limits.maxy;
 }
 
 /** Edges of a rectangle in viewport coordinates, as returned by getBoundingClientRect(). */

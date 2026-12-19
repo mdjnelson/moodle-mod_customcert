@@ -61,6 +61,23 @@
     #page-mod-customcert-rearrange .rearrange-workspace {
         align-items: start;
         grid-template-columns: 16rem minmax(0, 1fr);
+        grid-template-rows: auto 1fr;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-elements-panel {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    /* The inspector follows the canvas in the markup, but sits below the panel on wide screens. */
+    #page-mod-customcert-rearrange .rearrange-position-inspector {
+        grid-column: 1;
+        grid-row: 2;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-canvas-wrap {
+        grid-column: 2;
+        grid-row: 1 / span 2;
     }
 }
 
@@ -101,6 +118,20 @@
     background-color: var(--bs-primary-bg-subtle, #cfe2ff);
     border-color: var(--bs-primary, #0f6cbf);
     font-weight: bold;
+}
+
+#page-mod-customcert-rearrange .rearrange-position-inspector {
+    background-color: var(--bs-body-bg, #fff);
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: var(--bs-border-radius, 0.25rem);
+    padding: 0.75rem;
+}
+
+#page-mod-customcert-rearrange .rearrange-position-fields {
+    display: grid;
+    gap: 0.5rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 0.5rem;
 }
 
 #page-mod-customcert-rearrange .rearrange-canvas-wrap #pdf {

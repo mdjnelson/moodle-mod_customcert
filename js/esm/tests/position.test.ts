@@ -31,15 +31,14 @@ import {
 } from '../src/constants';
 import {
     alignmentClassName,
-    clampRectToPage,
+    constrainPosition,
     effectiveNodeWidthPx,
-    isOutOfBounds,
+    isPositionOutOfBounds,
     isRectVisibleWithin,
     leftPxFromPosxMm,
     mmToPx,
     pageBoundariesPx,
-    posxMmFromLeftPx,
-    posyMmFromTopPx,
+    positionLimitsMm,
     pxToMm,
     refpointClassName,
     topPxFromPosyMm,
@@ -99,23 +98,8 @@ describe('position helpers', () => {
             expect(left).toBeCloseTo(mmToPx(50) - 100 + 2);
         });
 
-        it('round-trips left refpoint positions through mm and px', () => {
-            const nodeWidth = 80;
-            const originalMm = 42;
-            const left = leftPxFromPosxMm(originalMm, REF_POINT_TOPLEFT, nodeWidth);
-            expect(posxMmFromLeftPx(left, REF_POINT_TOPLEFT, nodeWidth)).toBe(originalMm);
-        });
-
-        it('round-trips center refpoint positions through mm and px', () => {
-            const nodeWidth = 80;
-            const originalMm = 42;
-            const left = leftPxFromPosxMm(originalMm, REF_POINT_TOPCENTER, nodeWidth);
-            expect(posxMmFromLeftPx(left, REF_POINT_TOPCENTER, nodeWidth)).toBe(originalMm);
-        });
-
         it('converts y positions without refpoint adjustment', () => {
             expect(topPxFromPosyMm(20)).toBeCloseTo(mmToPx(20));
-            expect(posyMmFromTopPx(mmToPx(20))).toBe(20);
         });
     });
 
@@ -141,29 +125,94 @@ describe('position helpers', () => {
             expect(bounds.top).toBe(0);
             expect(bounds.bottom).toBeCloseTo(mmToPx(297));
         });
+    });
 
-        it('detects elements outside the usable area', () => {
-            expect(isOutOfBounds({left: 0, top: 0, width: 10, height: 10}, page)).toBe(true);
-            expect(isOutOfBounds({
-                left: mmToPx(10),
-                top: 0,
-                width: 10,
-                height: 10,
-            }, page)).toBe(false);
-            expect(isOutOfBounds({
-                left: mmToPx(10),
-                top: -1,
-                width: 10,
-                height: 10,
-            }, page)).toBe(true);
+    describe('position constraints', () => {
+        const marginPage: CertificatePage = {width: 210, height: 297, leftmargin: 10, rightmargin: 10};
+
+        it.each([
+            [REF_POINT_TOPLEFT, 10, 173],
+            [REF_POINT_TOPCENTER, 24, 186],
+            [REF_POINT_TOPRIGHT, 37, 200],
+        ])('computes in-bounds mm limits for refpoint %i including margins', (refpoint, minx, maxx) => {
+            expect(positionLimitsMm(refpoint, 100, 20, marginPage)).toEqual({minx, maxx, miny: 0, maxy: 291});
         });
 
-        it('clamps rectangles into the usable area', () => {
-            const clamped = clampRectToPage({left: 0, top: -20, width: 50, height: 40}, page);
-            expect(clamped.left).toBeCloseTo(mmToPx(10));
-            expect(clamped.top).toBe(0);
-            expect(clamped.width).toBe(50);
-            expect(clamped.height).toBe(40);
+        it.each([REF_POINT_TOPLEFT, REF_POINT_TOPCENTER, REF_POINT_TOPRIGHT])(
+            'keeps the rendered element inside the margins at every permitted limit for refpoint %i',
+            (refpoint) => {
+                const bounds = pageBoundariesPx(marginPage);
+                const limits = positionLimitsMm(refpoint, 100, 20, marginPage);
+                // The right refpoint preview is shifted by the legacy 2px; the PDF box itself is not.
+                const previewShift = refpoint === REF_POINT_TOPRIGHT ? 2 : 0;
+                const edges = (posx: number, posy: number) => {
+                    const left = leftPxFromPosxMm(posx, refpoint, 100) - previewShift;
+                    const top = topPxFromPosyMm(posy);
+
+                    return {left, right: left + 100, top, bottom: top + 20};
+                };
+                const tolerance = 1e-9;
+
+                const min = edges(limits.minx, limits.miny);
+                const max = edges(limits.maxx, limits.maxy);
+                expect(min.left).toBeGreaterThanOrEqual(bounds.left - tolerance);
+                expect(min.top).toBeGreaterThanOrEqual(bounds.top);
+                expect(max.right).toBeLessThanOrEqual(bounds.right + tolerance);
+                expect(max.bottom).toBeLessThanOrEqual(bounds.bottom);
+
+                // One more millimetre in any direction crosses a boundary.
+                expect(edges(limits.minx - 1, 0).left).toBeLessThan(bounds.left);
+                expect(edges(limits.maxx + 1, 0).right).toBeGreaterThan(bounds.right);
+                expect(edges(0, limits.maxy + 1).bottom).toBeGreaterThan(bounds.bottom);
+            },
+        );
+
+        it('leaves in-bounds positions unchanged', () => {
+            expect(constrainPosition({posx: 50, posy: 60}, {posx: 20, posy: 30}, REF_POINT_TOPLEFT, 100, 20, marginPage))
+                .toEqual({posx: 50, posy: 60, constrained: false});
+        });
+
+        it('clamps requests beyond the margins and page edges and reports the constraint', () => {
+            expect(constrainPosition({posx: -40, posy: 400}, {posx: 20, posy: 30}, REF_POINT_TOPLEFT, 100, 20, marginPage))
+                .toEqual({posx: 10, posy: 291, constrained: true});
+            expect(constrainPosition({posx: 500, posy: -1}, {posx: 100, posy: 30}, REF_POINT_TOPRIGHT, 100, 20, marginPage))
+                .toEqual({posx: 200, posy: 0, constrained: true});
+        });
+
+        it('never moves an already out-of-bounds element further out, but allows moving it back', () => {
+            const current = {posx: 5, posy: 295};
+
+            expect(constrainPosition(current, current, REF_POINT_TOPLEFT, 100, 20, marginPage))
+                .toEqual({...current, constrained: false});
+            expect(constrainPosition({posx: 4, posy: 296}, current, REF_POINT_TOPLEFT, 100, 20, marginPage))
+                .toEqual({...current, constrained: true});
+            expect(constrainPosition({posx: 6, posy: 294}, current, REF_POINT_TOPLEFT, 100, 20, marginPage))
+                .toEqual({posx: 6, posy: 294, constrained: false});
+        });
+
+        it('keeps an oversized element in place and only lets it move while it still covers the usable area', () => {
+            // A 210mm-wide background is wider than the 190mm usable width.
+            const width = mmToPx(210);
+            const current = {posx: 0, posy: 0};
+
+            expect(positionLimitsMm(REF_POINT_TOPLEFT, width, 20, marginPage)).toMatchObject({minx: 10, maxx: -10});
+            expect(constrainPosition(current, current, REF_POINT_TOPLEFT, width, 20, marginPage))
+                .toEqual({...current, constrained: false});
+            expect(constrainPosition({posx: 8, posy: 0}, current, REF_POINT_TOPLEFT, width, 20, marginPage))
+                .toEqual({posx: 8, posy: 0, constrained: false});
+            expect(constrainPosition({posx: 30, posy: 0}, current, REF_POINT_TOPLEFT, width, 20, marginPage))
+                .toEqual({posx: 10, posy: 0, constrained: true});
+        });
+
+        it('detects positions outside the usable area', () => {
+            expect(isPositionOutOfBounds({posx: 10, posy: 0}, REF_POINT_TOPLEFT, 100, 20, marginPage)).toBe(false);
+            expect(isPositionOutOfBounds({posx: 9, posy: 0}, REF_POINT_TOPLEFT, 100, 20, marginPage)).toBe(true);
+            expect(isPositionOutOfBounds({posx: 173, posy: 291}, REF_POINT_TOPLEFT, 100, 20, marginPage)).toBe(false);
+            // Rounding to the nearest mm would allow these, but the element would cross the margin or page edge.
+            expect(isPositionOutOfBounds({posx: 174, posy: 0}, REF_POINT_TOPLEFT, 100, 20, marginPage)).toBe(true);
+            expect(isPositionOutOfBounds({posx: 10, posy: 292}, REF_POINT_TOPLEFT, 100, 20, marginPage)).toBe(true);
+            expect(isPositionOutOfBounds({posx: 200, posy: 293}, REF_POINT_TOPRIGHT, 100, 20, marginPage)).toBe(true);
+            expect(isPositionOutOfBounds({posx: 0, posy: 0}, REF_POINT_TOPLEFT, mmToPx(210), 20, marginPage)).toBe(true);
         });
     });
 

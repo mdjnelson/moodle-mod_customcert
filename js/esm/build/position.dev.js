@@ -74,29 +74,10 @@ function leftPxFromPosxMm(posxMm, refpoint, nodeWidthPx) {
   return posx;
 }
 __name(leftPxFromPosxMm, "leftPxFromPosxMm");
-function posxMmFromLeftPx(leftPx, refpoint, nodeWidthPx) {
-  let posx = leftPx;
-  switch (refpoint) {
-    case REF_POINT_TOPCENTER:
-      posx += nodeWidthPx / 2;
-      break;
-    case REF_POINT_TOPRIGHT:
-      posx += nodeWidthPx;
-      break;
-    default:
-      break;
-  }
-  return pxToMm(posx);
-}
-__name(posxMmFromLeftPx, "posxMmFromLeftPx");
 function topPxFromPosyMm(posyMm) {
   return mmToPx(posyMm);
 }
 __name(topPxFromPosyMm, "topPxFromPosyMm");
-function posyMmFromTopPx(topPx) {
-  return pxToMm(topPx);
-}
-__name(posyMmFromTopPx, "posyMmFromTopPx");
 function pageBoundariesPx(page) {
   const widthPx = mmToPx(page.width);
   const heightPx = mmToPx(page.height);
@@ -110,37 +91,43 @@ function pageBoundariesPx(page) {
   };
 }
 __name(pageBoundariesPx, "pageBoundariesPx");
-function isOutOfBounds(rect, page) {
+const LIMIT_EPSILON_MM = 1e-6;
+function positionLimitsMm(refpoint, widthPx, heightPx, page) {
   const bounds = pageBoundariesPx(page);
-  const right = rect.left + rect.width;
-  const bottom = rect.top + rect.height;
-  if (rect.left < bounds.left || right > bounds.right) {
-    return true;
+  let offset = 0;
+  if (refpoint === REF_POINT_TOPCENTER) {
+    offset = widthPx / 2;
+  } else if (refpoint === REF_POINT_TOPRIGHT) {
+    offset = widthPx;
   }
-  if (rect.top < bounds.top || bottom > bounds.bottom) {
-    return true;
-  }
-  return false;
+  const ceilMm = /* @__PURE__ */ __name((px) => Math.ceil(px / PIXELSINMM - LIMIT_EPSILON_MM) + 0, "ceilMm");
+  const floorMm = /* @__PURE__ */ __name((px) => Math.floor(px / PIXELSINMM + LIMIT_EPSILON_MM), "floorMm");
+  return {
+    minx: ceilMm(bounds.left + offset),
+    maxx: floorMm(bounds.right - widthPx + offset),
+    miny: ceilMm(bounds.top),
+    maxy: floorMm(bounds.bottom - heightPx)
+  };
 }
-__name(isOutOfBounds, "isOutOfBounds");
-function clampRectToPage(rect, page) {
-  const bounds = pageBoundariesPx(page);
-  let { left, top, width, height } = rect;
-  if (left < bounds.left) {
-    left = bounds.left;
-  }
-  if (left + width > bounds.right) {
-    left = Math.max(bounds.left, bounds.right - width);
-  }
-  if (top < bounds.top) {
-    top = bounds.top;
-  }
-  if (top + height > bounds.bottom) {
-    top = Math.max(bounds.top, bounds.bottom - height);
-  }
-  return { left, top, width, height };
+__name(positionLimitsMm, "positionLimitsMm");
+function constrainAxis(value, current, min, max) {
+  const low = Math.min(min, max, current);
+  const high = Math.max(min, max, current);
+  return Math.min(Math.max(value, low), high);
 }
-__name(clampRectToPage, "clampRectToPage");
+__name(constrainAxis, "constrainAxis");
+function constrainPosition(target, current, refpoint, widthPx, heightPx, page) {
+  const limits = positionLimitsMm(refpoint, widthPx, heightPx, page);
+  const posx = constrainAxis(target.posx, current.posx, limits.minx, limits.maxx);
+  const posy = constrainAxis(target.posy, current.posy, limits.miny, limits.maxy);
+  return { posx, posy, constrained: posx !== target.posx || posy !== target.posy };
+}
+__name(constrainPosition, "constrainPosition");
+function isPositionOutOfBounds(position, refpoint, widthPx, heightPx, page) {
+  const limits = positionLimitsMm(refpoint, widthPx, heightPx, page);
+  return position.posx < limits.minx || position.posx > limits.maxx || position.posy < limits.miny || position.posy > limits.maxy;
+}
+__name(isPositionOutOfBounds, "isPositionOutOfBounds");
 function isAxisVisible(start, end, clipStart, clipEnd) {
   if (start >= clipStart && end <= clipEnd) {
     return true;
@@ -154,15 +141,14 @@ function isRectVisibleWithin(rect, clips) {
 __name(isRectVisibleWithin, "isRectVisibleWithin");
 export {
   alignmentClassName,
-  clampRectToPage,
+  constrainPosition,
   effectiveNodeWidthPx,
-  isOutOfBounds,
+  isPositionOutOfBounds,
   isRectVisibleWithin,
   leftPxFromPosxMm,
   mmToPx,
   pageBoundariesPx,
-  posxMmFromLeftPx,
-  posyMmFromTopPx,
+  positionLimitsMm,
   pxToMm,
   refpointClassName,
   topPxFromPosyMm

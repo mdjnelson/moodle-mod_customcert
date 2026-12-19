@@ -39,15 +39,13 @@ import {
 } from './constants';
 import {
     alignmentClassName,
-    clampRectToPage,
+    constrainPosition,
     effectiveNodeWidthPx,
-    isOutOfBounds,
     leftPxFromPosxMm,
-    mmToPx,
-    posxMmFromLeftPx,
-    posyMmFromTopPx,
+    pxToMm,
     refpointClassName,
     topPxFromPosyMm,
+    type ConstrainedPosition,
 } from './position';
 import type {CertificateElement as CertificateElementData, CertificatePage} from './types';
 
@@ -56,8 +54,12 @@ export type CertificateElementProps = {
     element: CertificateElementData;
     /** Page geometry used for bounds checks. */
     page: CertificatePage;
-    /** Called when the user finishes a drag or keyboard move. */
-    onPositionChange: (id: number, posx: number, posy: number) => void;
+    /** Called when the user finishes a drag or keyboard move, with whether the page bounds limited it. */
+    onPositionChange: (id: number, posx: number, posy: number, constrained: boolean) => void;
+    /** Called with the live position while dragging, and with null when the drag ends or is cancelled. */
+    onDragPreview?: (id: number, position: ConstrainedPosition | null) => void;
+    /** Called with the rendered size in pixels used for bounds checks. */
+    onSizeChange?: (id: number, width: number, height: number) => void;
     /** Whether this element is the current selection. */
     selected: boolean;
     /** Layer above all elements where the selection indicator is drawn, so overlapping elements cannot hide it. */
@@ -92,6 +94,8 @@ export default function CertificateElement({
     selectionLayer = null,
     onSelect,
     onDeselect,
+    onDragPreview,
+    onSizeChange,
 }: CertificateElementProps) {
     const nodeRef = useRef<HTMLDivElement | null>(null);
     const dragRef = useRef<DragState | null>(null);
@@ -138,7 +142,8 @@ export default function CertificateElement({
         }
         const rect = node.getBoundingClientRect();
         setNodeSize({width: rect.width, height: rect.height});
-    }, []);
+        onSizeChange?.(element.id, effectiveNodeWidthPx(rect.width, element.width), rect.height);
+    }, [element.id, element.width, onSizeChange]);
 
     useLayoutEffect(() => {
         measure();
@@ -160,18 +165,31 @@ export default function CertificateElement({
     const left = dragOffset ? dragOffset.left : baseLeft;
     const top = dragOffset ? dragOffset.top : baseTop;
 
-    const commitPosition = useCallback((nextLeft: number, nextTop: number, width: number, height: number) => {
-        const rect = {left: nextLeft, top: nextTop, width, height};
-        if (isOutOfBounds(rect, page)) {
-            // Match legacy behaviour: reject the move and keep the previous position.
-            setDragOffset(null);
-            return;
+    /**
+     * The constrained position for the pointer location, or null while the movement is still
+     * within the click threshold. Uses the same mm conversion and bounds as keyboard and typed moves.
+     */
+    const dragTarget = useCallback((drag: DragState, clientX: number, clientY: number): ConstrainedPosition | null => {
+        const deltaX = clientX - drag.startClientX;
+        const deltaY = clientY - drag.startClientY;
+        if (Math.abs(deltaX) <= DRAG_THRESHOLD_PX && Math.abs(deltaY) <= DRAG_THRESHOLD_PX) {
+            return null;
         }
-        const posx = posxMmFromLeftPx(nextLeft, element.refpoint, width);
-        const posy = posyMmFromTopPx(nextTop);
-        setDragOffset(null);
-        onPositionChange(element.id, posx, posy);
-    }, [element.id, element.refpoint, onPositionChange, page]);
+
+        // Apply the pointer movement to the stored position rather than converting the rendered offset
+        // back, which would add the legacy right-refpoint preview adjustment to X on every drag.
+        return constrainPosition(
+            {
+                posx: element.posx + pxToMm(deltaX),
+                posy: element.posy + pxToMm(deltaY),
+            },
+            {posx: element.posx, posy: element.posy},
+            element.refpoint,
+            drag.width,
+            drag.height,
+            page,
+        );
+    }, [element.posx, element.posy, element.refpoint, page]);
 
     const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
         if (event.button !== 0) {
@@ -190,27 +208,32 @@ export default function CertificateElement({
             startClientY: event.clientY,
             originLeft: left,
             originTop: top,
-            width: rect.width,
+            width: effectiveNodeWidthPx(rect.width, element.width),
             height: rect.height,
         };
         // The press selects the element, so the click that follows this pointer gesture is ignored.
         skipClickRef.current = true;
         setDragOffset({left, top});
         onSelect(element.id);
-    }, [element.id, left, onSelect, top]);
+    }, [element.id, element.width, left, onSelect, top]);
 
     const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
         const drag = dragRef.current;
         if (!drag || drag.pointerId !== event.pointerId) {
             return;
         }
-        const deltaX = event.clientX - drag.startClientX;
-        const deltaY = event.clientY - drag.startClientY;
+        const target = dragTarget(drag, event.clientX, event.clientY);
+        if (!target) {
+            setDragOffset({left: drag.originLeft, top: drag.originTop});
+            onDragPreview?.(element.id, null);
+            return;
+        }
         setDragOffset({
-            left: drag.originLeft + deltaX,
-            top: drag.originTop + deltaY,
+            left: leftPxFromPosxMm(target.posx, element.refpoint, drag.width),
+            top: topPxFromPosyMm(target.posy),
         });
-    }, []);
+        onDragPreview?.(element.id, target);
+    }, [dragTarget, element.id, element.refpoint, onDragPreview]);
 
     const handlePointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
         const drag = dragRef.current;
@@ -222,16 +245,13 @@ export default function CertificateElement({
         if (node?.hasPointerCapture(event.pointerId)) {
             node.releasePointerCapture(event.pointerId);
         }
-        const deltaX = event.clientX - drag.startClientX;
-        const deltaY = event.clientY - drag.startClientY;
-        const nextLeft = drag.originLeft + deltaX;
-        const nextTop = drag.originTop + deltaY;
-        if (Math.abs(deltaX) > DRAG_THRESHOLD_PX || Math.abs(deltaY) > DRAG_THRESHOLD_PX) {
-            commitPosition(nextLeft, nextTop, drag.width, drag.height);
-        } else {
-            setDragOffset(null);
+        const target = dragTarget(drag, event.clientX, event.clientY);
+        setDragOffset(null);
+        onDragPreview?.(element.id, null);
+        if (target) {
+            onPositionChange(element.id, target.posx, target.posy, target.constrained);
         }
-    }, [commitPosition]);
+    }, [dragTarget, element.id, onDragPreview, onPositionChange]);
 
     /**
      * A cancelled pointer gesture (e.g. the browser takes over for a system gesture, or pointer
@@ -250,7 +270,8 @@ export default function CertificateElement({
             node.releasePointerCapture(event.pointerId);
         }
         setDragOffset(null);
-    }, []);
+        onDragPreview?.(element.id, null);
+    }, [element.id, onDragPreview]);
 
     const handleClick = useCallback(() => {
         if (skipClickRef.current) {
@@ -274,27 +295,26 @@ export default function CertificateElement({
             return;
         }
 
+        // Nudge in whole millimetres so every step moves the stored position by exactly the step size.
         const nudgeMm = event.shiftKey ? KEYBOARD_NUDGE_MM_LARGE : KEYBOARD_NUDGE_MM;
-        const nudgePx = mmToPx(nudgeMm);
-        let nextLeft = left;
-        let nextTop = top;
+        let {posx, posy} = element;
         let handled = false;
 
         switch (event.key) {
             case 'ArrowLeft':
-                nextLeft -= nudgePx;
+                posx -= nudgeMm;
                 handled = true;
                 break;
             case 'ArrowRight':
-                nextLeft += nudgePx;
+                posx += nudgeMm;
                 handled = true;
                 break;
             case 'ArrowUp':
-                nextTop -= nudgePx;
+                posy -= nudgeMm;
                 handled = true;
                 break;
             case 'ArrowDown':
-                nextTop += nudgePx;
+                posy += nudgeMm;
                 handled = true;
                 break;
             default:
@@ -307,26 +327,26 @@ export default function CertificateElement({
 
         event.preventDefault();
         onSelect(element.id);
-        const width = nodeSize.width || widthPx;
-        const height = nodeSize.height || 1;
-        const clamped = clampRectToPage({left: nextLeft, top: nextTop, width, height}, page);
-        const effectiveWidth = effectiveNodeWidthPx(width, element.width);
-        const posx = posxMmFromLeftPx(clamped.left, element.refpoint, effectiveWidth);
-        const posy = posyMmFromTopPx(clamped.top);
-        onPositionChange(element.id, posx, posy);
+        const target = constrainPosition(
+            {posx, posy},
+            {posx: element.posx, posy: element.posy},
+            element.refpoint,
+            widthPx,
+            nodeSize.height,
+            page,
+        );
+        onPositionChange(element.id, target.posx, target.posy, target.constrained);
     }, [
         element.id,
+        element.posx,
+        element.posy,
         element.refpoint,
-        element.width,
-        left,
         nodeSize.height,
-        nodeSize.width,
         onDeselect,
         onPositionChange,
         onSelect,
         page,
         selected,
-        top,
         widthPx,
     ]);
 
