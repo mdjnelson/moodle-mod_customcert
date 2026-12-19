@@ -694,14 +694,12 @@ final class external_test extends advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $customcert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
 
-        $student = $this->getDataGenerator()->create_user();
-        $this->getDataGenerator()->enrol_user($student->id, $course->id);
-
         // Issue 3 certificates.
         $ids = [];
-        $ids[] = $this->issue_certificate((int)$customcert->id, (int)$student->id);
-        $ids[] = $this->issue_certificate((int)$customcert->id, (int)$student->id);
-        $ids[] = $this->issue_certificate((int)$customcert->id, (int)$student->id);
+        for ($i = 0; $i < 3; $i++) {
+            $student = $this->getDataGenerator()->create_and_enrol($course);
+            $ids[] = $this->issue_certificate((int)$customcert->id, (int)$student->id);
+        }
 
         // Get first two with limit=2.
         $result1 = external::list_issues(null, null, null, false, 2, 0);
