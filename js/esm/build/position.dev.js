@@ -17,7 +17,9 @@ import {
   PIXELSINMM,
   REF_POINT_TOPCENTER,
   REF_POINT_TOPLEFT,
-  REF_POINT_TOPRIGHT
+  REF_POINT_TOPRIGHT,
+  ZOOM_FIT_MIN,
+  ZOOM_STEPS
 } from "./constants";
 function mmToPx(mm) {
   return mm * PIXELSINMM;
@@ -27,6 +29,31 @@ function pxToMm(px) {
   return Math.round(px / PIXELSINMM);
 }
 __name(pxToMm, "pxToMm");
+function clientToPagePx(clientPx, scale) {
+  return scale > 0 ? clientPx / scale : clientPx;
+}
+__name(clientToPagePx, "clientToPagePx");
+function clientToPagePoint(clientPx, originClientPx, scale) {
+  return clientToPagePx(clientPx - originClientPx, scale);
+}
+__name(clientToPagePoint, "clientToPagePoint");
+function fitZoom(availableWidthPx, page) {
+  const pageWidthPx = mmToPx(page.width);
+  if (availableWidthPx <= 0 || pageWidthPx <= 0) {
+    return 1;
+  }
+  return Math.max(ZOOM_FIT_MIN, Math.min(1, Math.floor(availableWidthPx / pageWidthPx * 100) / 100));
+}
+__name(fitZoom, "fitZoom");
+function stepZoom(scale, direction) {
+  const epsilon = 1e-6;
+  if (direction > 0) {
+    return ZOOM_STEPS.find((step) => step > scale + epsilon) ?? null;
+  }
+  const lower = ZOOM_STEPS.filter((step) => step < scale - epsilon);
+  return lower.length > 0 ? lower[lower.length - 1] : null;
+}
+__name(stepZoom, "stepZoom");
 function refpointClassName(refpoint) {
   switch (refpoint) {
     case REF_POINT_TOPCENTER:
@@ -141,8 +168,11 @@ function isRectVisibleWithin(rect, clips) {
 __name(isRectVisibleWithin, "isRectVisibleWithin");
 export {
   alignmentClassName,
+  clientToPagePoint,
+  clientToPagePx,
   constrainPosition,
   effectiveNodeWidthPx,
+  fitZoom,
   isPositionOutOfBounds,
   isRectVisibleWithin,
   leftPxFromPosxMm,
@@ -151,6 +181,7 @@ export {
   positionLimitsMm,
   pxToMm,
   refpointClassName,
+  stepZoom,
   topPxFromPosyMm
 };
 //# sourceMappingURL=position.dev.js.map

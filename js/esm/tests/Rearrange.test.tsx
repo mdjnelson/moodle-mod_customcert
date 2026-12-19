@@ -124,6 +124,11 @@ describe('Rearrange', () => {
         mockString('noelementsonpage', 'mod_customcert', 'There are no elements on this page.');
         mockString('noelementselected', 'mod_customcert', 'No element selected.');
         mockString('selectedelement', 'mod_customcert', 'Selected element: {$a}');
+        mockString('zoom', 'mod_customcert', 'Zoom');
+        mockString('zoomin', 'mod_customcert', 'Zoom in');
+        mockString('zoomout', 'mod_customcert', 'Zoom out');
+        mockString('zoomfitwidth', 'mod_customcert', 'Fit to width');
+        mockString('zoompercent', 'mod_customcert', '{$a}%');
         mockAmdModule('core/templates', {
             replaceNodeContents: jest.fn(async(element: Element, html: string) => {
                 if (typeof element !== 'string') {
@@ -648,6 +653,7 @@ describe('Rearrange', () => {
             positionconstrained: 'The position was limited to keep the element within the page margins.',
             positioninvalid: 'Enter a whole number of millimetres.',
             positionoutofbounds: 'This element extends beyond the page margins.',
+            positionnoselection: 'Select an element to set its position.',
         };
 
         let measure: jest.SpyInstance;
@@ -700,10 +706,15 @@ describe('Rearrange', () => {
         it('shows the selected element coordinates and reference point meaning', async() => {
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+            expect(coordinate('X (mm)')).toBeDisabled();
+            expect(coordinate('Y (mm)')).toBeDisabled();
+            expect(coordinate('X (mm)').value).toBe('');
+            expect(await screen.findByText(strings.positionnoselection)).toBeInTheDocument();
 
             fireEvent.click(listItem(11));
-            expect(await screen.findByRole('heading', {name: 'Position'})).toBeInTheDocument();
+            expect(screen.getByRole('heading', {name: 'Position'})).toBeInTheDocument();
+            expect(coordinate('X (mm)')).toBeEnabled();
+            expect(screen.queryByText(strings.positionnoselection)).not.toBeInTheDocument();
             expect(coordinate('X (mm)').value).toBe('20');
             expect(coordinate('Y (mm)').value).toBe('30');
             await waitFor(() => {
@@ -718,7 +729,9 @@ describe('Rearrange', () => {
             });
 
             fireEvent.click(listItem(12));
-            expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+            expect(coordinate('X (mm)')).toBeDisabled();
+            expect(coordinate('X (mm)').value).toBe('');
+            expect(screen.getByText(strings.positionnoselection)).toBeInTheDocument();
         });
 
         it('moves the element from typed coordinates and saves them', async() => {
@@ -800,7 +813,7 @@ describe('Rearrange', () => {
             expect(screen.getByRole('status')).toHaveTextContent(strings.positioninvalid);
 
             fireEvent.click(listItem(11));
-            expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+            expect(coordinate('X (mm)')).toBeDisabled();
             fireEvent.click(listItem(11));
 
             expect(coordinate('X (mm)').value).toBe('20');
@@ -939,17 +952,64 @@ describe('Rearrange', () => {
             });
         });
 
-        it('renders the inspector after the canvas so selecting does not shift the canvas', async() => {
+        it('keeps the inspector in the layout, between the elements list and the canvas, as selection changes', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const panel = document.querySelector('.rearrange-elements-panel') as HTMLElement;
+            const canvasColumn = document.querySelector('.rearrange-canvas-column') as HTMLElement;
+            const inspector = () => screen.getByRole('heading', {name: 'Position'}).closest('section') as HTMLElement;
+            const before = inspector();
+
+            expect(before.previousElementSibling).toBe(panel);
+            expect(before.nextElementSibling).toBe(canvasColumn);
+
+            fireEvent.click(canvasNode(11));
+            expect(inspector().previousElementSibling).toBe(panel);
+            expect(inspector().nextElementSibling).toBe(canvasColumn);
+
+            fireEvent.click(document.getElementById('pdf') as HTMLElement);
+            expect(inspector().previousElementSibling).toBe(panel);
+            expect(inspector().nextElementSibling).toBe(canvasColumn);
+        });
+
+        it('reaches the inspector after the elements list and before the canvas in tab order, without positive tabindex', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+
+            const workspace = document.querySelector('.rearrange-workspace') as HTMLElement;
+            const order = Array.from(workspace.querySelectorAll<HTMLElement>('button, input, [tabindex]'));
+            const position = (node: HTMLElement) => order.indexOf(node);
+            const zoomIn = screen.getByRole('button', {name: 'Zoom in'});
+
+            expect(position(listItem(12))).toBeLessThan(position(coordinate('X (mm)')));
+            expect(position(coordinate('X (mm)'))).toBeLessThan(position(coordinate('Y (mm)')));
+            expect(position(coordinate('Y (mm)'))).toBeLessThan(position(zoomIn));
+            expect(position(zoomIn)).toBeLessThan(position(canvasNode(11)));
+            expect(order.every(node => node.tabIndex <= 0)).toBe(true);
+        });
+
+        it('leaves the canvas markup and styles untouched as the inspector appears, changes and goes', async() => {
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
             const pdf = document.getElementById('pdf') as HTMLElement;
-            const pdfTop = pdf.compareDocumentPosition(listItem(11));
+            const sizer = pdf.parentElement as HTMLElement;
+            const canvasStyles = () => [sizer.style.cssText, pdf.style.cssText];
+            const before = canvasStyles();
 
             fireEvent.click(canvasNode(11));
-            const inspector = screen.getByRole('heading', {name: 'Position'}).closest('section') as HTMLElement;
+            expect(canvasStyles()).toEqual(before);
 
-            expect(pdf.compareDocumentPosition(inspector) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-            expect(pdf.compareDocumentPosition(listItem(11))).toBe(pdfTop);
+            // A rejected value shows a message in the inspector, changing its height.
+            fireEvent.change(coordinate('X (mm)'), {target: {value: 'abc'}});
+            fireEvent.keyDown(coordinate('X (mm)'), {key: 'Enter'});
+            expect(coordinate('X (mm)')).toHaveAttribute('aria-invalid', 'true');
+            expect(canvasStyles()).toEqual(before);
+
+            fireEvent.keyDown(coordinate('X (mm)'), {key: 'Escape'});
+            fireEvent.click(pdf);
+            expect(coordinate('X (mm)')).toBeDisabled();
+            expect(canvasStyles()).toEqual(before);
         });
 
         it('restores the current value on Escape without moving the element', async() => {
@@ -1098,6 +1158,263 @@ describe('Rearrange', () => {
                 fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
             });
             expect(savePositions).toHaveBeenCalledWith(7, [{id: 11, posx: 2, posy: 295}]);
+        });
+    });
+
+    describe('zoom', () => {
+        let clientWidth: jest.SpyInstance;
+
+        /**
+         * Renders the rearranger with the canvas a given width wide.
+         *
+         * @param width Available canvas width in pixels.
+         * @returns The zoom controls group.
+         */
+        async function renderWithWidth(width: number): Promise<HTMLElement> {
+            clientWidth = jest.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width);
+            render(<Rearrange {...baseProps} />);
+
+            return screen.findByRole('group', {name: 'Zoom'});
+        }
+
+        /**
+         * Returns the sizer that takes up the zoomed page size.
+         *
+         * @returns Sizer node.
+         */
+        function sizer(): HTMLElement {
+            return (document.getElementById('pdf') as HTMLElement).parentElement as HTMLElement;
+        }
+
+        afterEach(() => {
+            clientWidth.mockRestore();
+        });
+
+        it('fits the page to a narrow canvas by default', async() => {
+            const controls = await renderWithWidth(400);
+
+            // 210 mm is about 793.7 px, so the page is shown at 50%.
+            expect(within(controls).getByText('50%')).toBeInTheDocument();
+            expect(within(controls).getByRole('button', {name: 'Fit to width'})).toHaveAttribute('aria-pressed', 'true');
+            expect(document.getElementById('pdf')).toHaveStyle({transform: 'scale(0.5)', width: '210mm', height: '297mm'});
+            expect(parseFloat(sizer().style.width)).toBeCloseTo(210 * 3.779527559055 * 0.5);
+            expect(parseFloat(sizer().style.height)).toBeCloseTo(297 * 3.779527559055 * 0.5);
+        });
+
+        it('shows a page that already fits at its actual size', async() => {
+            const controls = await renderWithWidth(1200);
+
+            expect(within(controls).getByText('100%', {selector: '.rearrange-zoom-level'})).toBeInTheDocument();
+            expect((document.getElementById('pdf') as HTMLElement).style.transform).toBe('');
+        });
+
+        it.each([
+            ['25%', 0.25], ['50%', 0.5], ['75%', 0.75], ['100%', 1], ['125%', 1.25], ['150%', 1.5], ['200%', 2],
+        ])('sizes the scrollable area to the scaled page at %s', async(label, scale) => {
+            const controls = await renderWithWidth(1200);
+            const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
+            const pdf = document.getElementById('pdf') as HTMLElement;
+            const stepTo = (name: string, direction: 'Zoom in' | 'Zoom out') => {
+                for (let i = 0; i < 10 && level.textContent !== name; i++) {
+                    fireEvent.click(within(controls).getByRole('button', {name: direction}));
+                }
+            };
+
+            stepTo(label, scale < 1 ? 'Zoom out' : 'Zoom in');
+
+            expect(level).toHaveTextContent(label);
+            // The page keeps its real size and is scaled from its top-left corner into a box of the scaled size,
+            // so zooming out leaves no blank scrollable space and zooming in only scrolls the scaled page.
+            expect(parseFloat(sizer().style.width)).toBeCloseTo(210 * 3.779527559055 * scale);
+            expect(parseFloat(sizer().style.height)).toBeCloseTo(297 * 3.779527559055 * scale);
+            expect(pdf.style.width).toBe('210mm');
+            expect(pdf.style.height).toBe('297mm');
+            expect(pdf.style.position).toBe('absolute');
+            expect(pdf.style.transformOrigin).toBe('top left');
+            expect(pdf.style.transform).toBe(scale === 1 ? '' : `scale(${scale})`);
+        });
+
+        it('keeps elements placed beyond the page reachable by not clipping the page', async() => {
+            const props = {...baseProps, elements: [{...baseProps.elements[0], posx: 260, posy: 330}]};
+            clientWidth = jest.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+
+            // The element stays inside the scrollable canvas; neither the page nor the sizer clips it.
+            const pdf = document.getElementById('pdf') as HTMLElement;
+            expect(pdf).toContainElement(canvasNode(11));
+            expect(pdf.style.overflow).toBe('');
+            expect((pdf.parentElement as HTMLElement).style.overflow).toBe('');
+            expect(canvasNode(11).style.left).toBe(`${260 * 3.779527559055}px`);
+            expect(canvasNode(11).style.top).toBe(`${330 * 3.779527559055}px`);
+
+            fireEvent.click(listItem(11));
+            expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+            expect((screen.getByRole('spinbutton', {name: 'X (mm)'}) as HTMLInputElement).value).toBe('260');
+        });
+
+        it('fits to the width left inside the canvas padding', async() => {
+            const original = window.getComputedStyle.bind(window);
+            const computedStyle = jest.spyOn(window, 'getComputedStyle').mockImplementation((element: Element, pseudo?: string | null) => {
+                const style = original(element, pseudo);
+                if (!element.classList.contains('rearrange-canvas-wrap')) {
+                    return style;
+                }
+
+                return {paddingLeft: '10px', paddingRight: '10px'} as CSSStyleDeclaration;
+            });
+
+            try {
+                const controls = await renderWithWidth(400);
+
+                // 380 px usable of 793.7 px is 47%, where 400 px would have been 50%.
+                expect(within(controls).getByText('47%')).toBeInTheDocument();
+            } finally {
+                computedStyle.mockRestore();
+            }
+        });
+
+        it('zooms in, out, to 100% and back to fit from the controls', async() => {
+            const controls = await renderWithWidth(400);
+            const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
+            const zoomIn = within(controls).getByRole('button', {name: 'Zoom in'});
+            const zoomOut = within(controls).getByRole('button', {name: 'Zoom out'});
+            const fit = within(controls).getByRole('button', {name: 'Fit to width'});
+
+            fireEvent.click(zoomIn);
+            expect(level).toHaveTextContent('75%');
+            expect(fit).toHaveAttribute('aria-pressed', 'false');
+
+            fireEvent.click(within(controls).getByRole('button', {name: '100%'}));
+            expect(level).toHaveTextContent('100%');
+            expect((document.getElementById('pdf') as HTMLElement).style.transform).toBe('');
+
+            fireEvent.click(zoomIn);
+            fireEvent.click(zoomIn);
+            fireEvent.click(zoomIn);
+            expect(level).toHaveTextContent('200%');
+            expect(zoomIn).toHaveAttribute('aria-disabled', 'true');
+            zoomIn.focus();
+            fireEvent.click(zoomIn);
+            expect(level).toHaveTextContent('200%');
+            expect(zoomIn).toHaveFocus();
+
+            for (let i = 0; i < 7; i++) {
+                fireEvent.click(zoomOut);
+            }
+            expect(level).toHaveTextContent('25%');
+            expect(zoomOut).toHaveAttribute('aria-disabled', 'true');
+            expect(zoomIn).toHaveAttribute('aria-disabled', 'false');
+
+            fireEvent.click(fit);
+            expect(level).toHaveTextContent('50%');
+            expect(fit).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        describe('when the canvas is resized', () => {
+            const originalObserver = global.ResizeObserver;
+            let callbacks: ResizeObserverCallback[];
+
+            beforeEach(() => {
+                callbacks = [];
+                global.ResizeObserver = class {
+                    constructor(callback: ResizeObserverCallback) {
+                        callbacks.push(callback);
+                    }
+
+                    observe() {}
+
+                    unobserve() {}
+
+                    disconnect() {}
+                } as unknown as typeof ResizeObserver;
+            });
+
+            afterEach(() => {
+                global.ResizeObserver = originalObserver;
+            });
+
+            /**
+             * Resizes the canvas and notifies every observer.
+             *
+             * @param width New canvas width in pixels.
+             */
+            function resizeCanvas(width: number) {
+                clientWidth.mockReturnValue(width);
+                act(() => {
+                    callbacks.forEach(callback => {
+                        callback([], {} as ResizeObserver);
+                    });
+                });
+            }
+
+            it('refits the page while in fit mode without changing positions', async() => {
+                const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+                expectRedirect({url: baseProps.editurl});
+                const controls = await renderWithWidth(400);
+                const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
+                const {left, top} = canvasNode(11).style;
+                fireEvent.click(listItem(11));
+                expect(level).toHaveTextContent('50%');
+
+                resizeCanvas(1200);
+                expect(level).toHaveTextContent('100%');
+                resizeCanvas(300);
+                expect(level).toHaveTextContent('37%');
+
+                expect(canvasNode(11).style.left).toBe(left);
+                expect(canvasNode(11).style.top).toBe(top);
+                expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
+                });
+                expect(savePositions).toHaveBeenCalledWith(7, [
+                    {id: 11, posx: 20, posy: 30},
+                    {id: 12, posx: 40, posy: 60},
+                ]);
+            });
+
+            it('keeps a manual zoom when the canvas is resized', async() => {
+                const controls = await renderWithWidth(400);
+                const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
+                const left = canvasNode(12).style.left;
+                fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
+                fireEvent.click(listItem(12));
+                expect(level).toHaveTextContent('75%');
+
+                resizeCanvas(1200);
+                resizeCanvas(250);
+
+                expect(level).toHaveTextContent('75%');
+                expect(within(controls).getByRole('button', {name: 'Fit to width'})).toHaveAttribute('aria-pressed', 'false');
+                expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
+                expect(canvasNode(12).style.left).toBe(left);
+            });
+        });
+
+        it('keeps stored positions and keyboard movement unchanged when zooming', async() => {
+            const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+            expectRedirect({url: baseProps.editurl});
+            const controls = await renderWithWidth(400);
+            const {left, top} = canvasNode(11).style;
+
+            fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
+            fireEvent.click(within(controls).getByRole('button', {name: '100%'}));
+            fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
+            fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
+            expect(canvasNode(11).style.left).toBe(left);
+            expect(canvasNode(11).style.top).toBe(top);
+
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
+            });
+            expect(savePositions).toHaveBeenCalledWith(7, [
+                {id: 11, posx: 21, posy: 30},
+                {id: 12, posx: 40, posy: 60},
+            ]);
         });
     });
 });

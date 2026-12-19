@@ -4,6 +4,8 @@ import { jsxDEV } from "react/jsx-dev-runtime";
 /**
  * Inline X/Y position inspector for the selected certificate element.
  *
+ * It stays on screen with disabled fields while nothing is selected, so the layout does not change on selection.
+ *
  * @module     mod_customcert/PositionInspector
  * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -31,8 +33,9 @@ function PositionInspector({
   const [drafts, setDrafts] = useState({ x: null, y: null });
   const inputReferences = useRef({ x: null, y: null });
   const [shownPosition, setShownPosition] = useState(position);
+  const noSelection = position === null;
   const [committing, setCommitting] = useState(false);
-  if (shownPosition.posx !== position.posx || shownPosition.posy !== position.posy) {
+  if (shownPosition?.posx !== position?.posx || shownPosition?.posy !== position?.posy) {
     setShownPosition(position);
     if (!committing) {
       setDrafts({ x: null, y: null });
@@ -52,7 +55,8 @@ function PositionInspector({
     topright: "Measured in mm from the top-left corner of the page to the top-right corner of the element.",
     constrained: "The position was limited to keep the element within the page margins.",
     invalid: "Enter a whole number of millimetres.",
-    outofbounds: "This element extends beyond the page margins."
+    outofbounds: "This element extends beyond the page margins.",
+    noselection: "Select an element to set its position."
   });
   const headingId = useId();
   const xId = useId();
@@ -70,8 +74,9 @@ function PositionInspector({
       { key: "positionreftopright", component: "mod_customcert" },
       { key: "positionconstrained", component: "mod_customcert" },
       { key: "positioninvalid", component: "mod_customcert" },
-      { key: "positionoutofbounds", component: "mod_customcert" }
-    ]).then(([heading, x, y, topleft, topcenter, topright, constrained, invalid, outofbounds]) => {
+      { key: "positionoutofbounds", component: "mod_customcert" },
+      { key: "positionnoselection", component: "mod_customcert" }
+    ]).then(([heading, x, y, topleft, topcenter, topright, constrained, invalid, outofbounds, noselection]) => {
       if (!cancelled) {
         setLabels({
           heading,
@@ -82,7 +87,8 @@ function PositionInspector({
           topright,
           constrained,
           invalid,
-          outofbounds
+          outofbounds,
+          noselection
         });
       }
       return void 0;
@@ -106,8 +112,8 @@ function PositionInspector({
       }
       setDrafts({ x: null, y: null });
       return {
-        posx: drafts.x === null ? position.posx : Number(drafts.x.trim()),
-        posy: drafts.y === null ? position.posy : Number(drafts.y.trim())
+        posx: drafts.x === null ? position?.posx ?? 0 : Number(drafts.x.trim()),
+        posy: drafts.y === null ? position?.posy ?? 0 : Number(drafts.y.trim())
       };
     }
   }));
@@ -123,7 +129,7 @@ function PositionInspector({
     setDrafts((current) => ({ ...current, [axis]: null }));
     setCommitting(true);
     const value = Number(draft.trim());
-    onChange(axis === "x" ? value : position.posx, axis === "y" ? value : position.posy);
+    onChange(axis === "x" ? value : position?.posx ?? 0, axis === "y" ? value : position?.posy ?? 0);
     if (isInvalid(axis === "x" ? "y" : "x")) {
       onInvalid();
     }
@@ -137,12 +143,14 @@ function PositionInspector({
       setDrafts((current) => ({ ...current, [axis]: null }));
       const other = axis === "x" ? "y" : "x";
       if (feedback === "invalid" && !isInvalid(other)) {
-        onChange(position.posx, position.posy);
+        onChange(position?.posx ?? 0, position?.posy ?? 0);
       }
     }
   }, "handleKeyDown");
   let refpointLabel = labels.topleft;
-  if (refpoint === REF_POINT_TOPCENTER) {
+  if (noSelection) {
+    refpointLabel = labels.noselection;
+  } else if (refpoint === REF_POINT_TOPCENTER) {
     refpointLabel = labels.topcenter;
   } else if (refpoint === REF_POINT_TOPRIGHT) {
     refpointLabel = labels.topright;
@@ -158,7 +166,7 @@ function PositionInspector({
   const field = /* @__PURE__ */ __name((axis, id, label, value) => /* @__PURE__ */ jsxDEV("div", { className: "rearrange-position-field", children: [
     /* @__PURE__ */ jsxDEV("label", { htmlFor: id, className: "form-label small mb-1", children: label }, void 0, false, {
       fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-      lineNumber: 247,
+      lineNumber: 255,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV(
@@ -173,8 +181,8 @@ function PositionInspector({
         step: 1,
         className: "form-control form-control-sm",
         "data-axis": axis,
-        value: drafts[axis] ?? String(value),
-        disabled,
+        value: drafts[axis] ?? (value === void 0 ? "" : String(value)),
+        disabled: disabled || noSelection,
         "aria-invalid": feedback === "invalid" && isInvalid(axis) ? true : void 0,
         "aria-describedby": `${refpointId} ${feedbackId}`,
         onChange: (event) => {
@@ -192,33 +200,33 @@ function PositionInspector({
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-        lineNumber: 248,
+        lineNumber: 256,
         columnNumber: 13
       },
       this
     )
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-    lineNumber: 246,
+    lineNumber: 254,
     columnNumber: 9
   }, this), "field");
   return /* @__PURE__ */ jsxDEV("section", { className: "rearrange-position-inspector", "aria-labelledby": headingId, children: [
     /* @__PURE__ */ jsxDEV("h5", { id: headingId, className: "h6 rearrange-position-heading", children: labels.heading }, void 0, false, {
       fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-      lineNumber: 278,
+      lineNumber: 286,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV("div", { className: "rearrange-position-fields", children: [
-      field("x", xId, labels.x, position.posx),
-      field("y", yId, labels.y, position.posy)
+      field("x", xId, labels.x, position?.posx),
+      field("y", yId, labels.y, position?.posy)
     ] }, void 0, true, {
       fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-      lineNumber: 279,
+      lineNumber: 287,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV("p", { id: refpointId, className: "rearrange-position-refpoint small text-body-secondary", children: refpointLabel }, void 0, false, {
       fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-      lineNumber: 283,
+      lineNumber: 291,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV(
@@ -238,14 +246,14 @@ function PositionInspector({
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-        lineNumber: 284,
+        lineNumber: 292,
         columnNumber: 13
       },
       this
     )
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-    lineNumber: 277,
+    lineNumber: 285,
     columnNumber: 9
   }, this);
 }

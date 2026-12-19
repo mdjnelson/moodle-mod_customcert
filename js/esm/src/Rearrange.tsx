@@ -39,13 +39,16 @@ import {
 import {getString, getStrings} from '@moodle/lms/core/stringUtils';
 import {redirect} from '@moodle/lms/core/location';
 import CertificateElement from './CertificateElement';
+import {REF_POINT_TOPLEFT} from './constants';
 import EditElementModal from './EditElementModal';
 import PositionInspector, {type PositionFeedback, type PositionInspectorHandle} from './PositionInspector';
 import {
     constrainPosition,
+    fitZoom,
     isPositionOutOfBounds,
     isRectVisibleWithin,
     mmToPx,
+    stepZoom,
     type ConstrainedPosition,
 } from './position';
 import {notifyException, savePositions} from './repository';
@@ -54,6 +57,30 @@ import type {
     ElementPositionValue,
     RearrangeProps,
 } from './types';
+
+/**
+ * A computed CSS length in pixels.
+ *
+ * @param value Computed value such as "10px".
+ * @returns The length, or 0 when the value is not a pixel length (such as an unmeasured empty string).
+ */
+function cssPixels(value: string): number {
+    const pixels = Number(value.replace('px', ''));
+
+    return Number.isNaN(pixels) ? 0 : pixels;
+}
+
+/**
+ * Horizontal padding of an element in pixels, so fitting uses the width actually available to the page.
+ *
+ * @param element Element to measure.
+ * @returns Combined left and right padding.
+ */
+function horizontalPadding(element: HTMLElement): number {
+    const style = getComputedStyle(element);
+
+    return cssPixels(style.paddingLeft) + cssPixels(style.paddingRight);
+}
 
 /**
  * Top-level rearranger mounted via Moodle's React auto-init mechanism.
@@ -86,6 +113,17 @@ export default function Rearrange(props: RearrangeProps) {
     const [noElementsLabel, setNoElementsLabel] = useState('There are no elements on this page.');
     const [noSelectionLabel, setNoSelectionLabel] = useState('No element selected.');
     const [selectedTemplate, setSelectedTemplate] = useState('Selected element: {$a}');
+    const [zoomLabels, setZoomLabels] = useState({
+        group: 'Zoom',
+        zoomIn: 'Zoom in',
+        zoomOut: 'Zoom out',
+        fit: 'Fit to width',
+        percent: '{$a}%',
+    });
+    // Display zoom: 'fit' follows the available width, a number is a fixed scale factor.
+    const [zoomMode, setZoomMode] = useState<'fit' | number>('fit');
+    const [fitScale, setFitScale] = useState(1);
+    const zoom = zoomMode === 'fit' ? fitScale : zoomMode;
     const [fallbackNames, setFallbackNames] = useState<Record<number, string>>({});
     const [selectionLayer, setSelectionLayer] = useState<HTMLDivElement | null>(null);
     // Rendered element sizes in pixels, reported by the canvas, for bounds checks on typed positions.
@@ -146,13 +184,25 @@ export default function Rearrange(props: RearrangeProps) {
             {key: 'noelementsonpage', component: 'mod_customcert'},
             {key: 'noelementselected', component: 'mod_customcert'},
             {key: 'selectedelement', component: 'mod_customcert', param: '{$a}'},
-        ]).then(([edit, list, empty, none, selection]) => {
+            {key: 'zoom', component: 'mod_customcert'},
+            {key: 'zoomin', component: 'mod_customcert'},
+            {key: 'zoomout', component: 'mod_customcert'},
+            {key: 'zoomfitwidth', component: 'mod_customcert'},
+            {key: 'zoompercent', component: 'mod_customcert', param: '{$a}'},
+        ]).then(([edit, list, empty, none, selection, group, zoomIn, zoomOut, fit, percent]) => {
             if (!cancelled) {
                 setEditLabel(edit);
                 setElementsLabel(list);
                 setNoElementsLabel(empty);
                 setNoSelectionLabel(none);
                 setSelectedTemplate(selection);
+                setZoomLabels({
+                    group,
+                    zoomIn,
+                    zoomOut,
+                    fit,
+                    percent,
+                });
             }
 
             return undefined;
@@ -197,11 +247,52 @@ export default function Rearrange(props: RearrangeProps) {
         return fallbackNames[element.id] ?? `Element ${element.id}`;
     }, [fallbackNames]);
 
+    // The page is laid out at its actual size and scaled for display only, so element positions and
+    // sizes inside it stay in unscaled page pixels. It is anchored to the top-left of a sizer that
+    // takes up the scaled size, so scrolling and centring follow the zoom in either page direction.
     const pageStyle = useMemo(() => ({
         width: `${page.width}mm`,
         height: `${page.height}mm`,
-        position: 'relative' as const,
-    }), [page.height, page.width]);
+        position: 'absolute' as const,
+        top: 0,
+        left: 0,
+        transform: zoom === 1 ? undefined : `scale(${zoom})`,
+        transformOrigin: 'top left',
+    }), [page.height, page.width, zoom]);
+
+    const sizerStyle = useMemo(() => ({
+        width: mmToPx(page.width) * zoom,
+        height: mmToPx(page.height) * zoom,
+    }), [page.height, page.width, zoom]);
+
+    useEffect(() => {
+        const wrap = canvasWrapReference.current;
+        if (!wrap) {
+            return undefined;
+        }
+
+        const update = () => {
+            setFitScale(fitZoom(wrap.clientWidth - horizontalPadding(wrap), page));
+        };
+
+        update();
+
+        if (typeof ResizeObserver === 'undefined') {
+            return undefined;
+        }
+
+        const observer = new ResizeObserver(update);
+        observer.observe(wrap);
+
+        return () => {
+            observer.disconnect();
+        };
+    }, [page]);
+
+    const zoomButtonClass = 'btn btn-outline-secondary btn-sm';
+    const zoomInTo = stepZoom(zoom, 1);
+    const zoomOutTo = stepZoom(zoom, -1);
+    const zoomPercent = (scale: number) => zoomLabels.percent.replace('{$a}', () => String(Math.round(scale * 100)));
 
     const editingElement = editingId === null
         ? null
@@ -296,6 +387,9 @@ export default function Rearrange(props: RearrangeProps) {
 
     const selectedSize = selectedElement ? sizes[selectedElement.id] ?? {width: 0, height: 0} : null;
     const selectedPosition = dragPreview !== null && dragPreview.id === selectedId ? dragPreview : selectedElement;
+    const inspected = selectedElement && selectedPosition && selectedSize
+        ? {element: selectedElement, position: selectedPosition, size: selectedSize}
+        : null;
 
     const handleSelect = useCallback((id: number) => {
         setSelectedId(id);
@@ -484,70 +578,131 @@ export default function Rearrange(props: RearrangeProps) {
                             </ul>
                         )}
                 </section>
-                <div ref={canvasWrapReference} className='rearrange-canvas-wrap'>
-                    <div
-                        id="pdf"
-                        className="rearrange-pdf"
-                        data-templateid={templateid}
-                        data-contextid={contextid}
-                        style={pageStyle}
-                        role="group"
-                        aria-label={pageLabel}
-                        onClick={handleCanvasClick}
-                    >
-                        {(page.leftmargin > 0) && (
+                {/*
+                    Before the canvas, so the tab order follows the visual order: under the Elements list on wide
+                    screens, above the canvas on narrow ones. It is always shown, with disabled fields until an
+                    element is selected, so selecting or deselecting never changes the layout. It is static, so it
+                    never covers the page.
+                */}
+                <PositionInspector
+                    ref={inspectorReference}
+                    key={inspected?.element.id ?? 'none'}
+                    position={inspected && {posx: inspected.position.posx, posy: inspected.position.posy}}
+                    refpoint={inspected?.element.refpoint ?? REF_POINT_TOPLEFT}
+                    outOfBounds={inspected !== null && isPositionOutOfBounds(
+                        inspected.position,
+                        inspected.element.refpoint,
+                        inspected.size.width,
+                        inspected.size.height,
+                        page,
+                    )}
+                    feedback={inspected && positionFeedback?.id === inspected.element.id
+                        ? positionFeedback.feedback
+                        : null}
+                    disabled={saving}
+                    onChange={(posx, posy) => {
+                        handlePositionInput(posx, posy);
+                    }}
+                    onInvalid={handleInvalidPosition}
+                />
+                <div className='rearrange-canvas-column'>
+                    {/* Controls stay enabled when unavailable, so keyboard focus is not lost at the zoom limits. */}
+                    <div className='rearrange-zoom-controls' role='group' aria-label={zoomLabels.group}>
+                        <button
+                            type='button'
+                            className={`${zoomButtonClass} rearrange-zoom-out${zoomOutTo === null ? ' disabled' : ''}`}
+                            aria-label={zoomLabels.zoomOut}
+                            title={zoomLabels.zoomOut}
+                            aria-disabled={zoomOutTo === null}
+                            onClick={() => {
+                                if (zoomOutTo !== null) {
+                                    setZoomMode(zoomOutTo);
+                                }
+                            }}
+                        >
+                            <span aria-hidden='true'>{'\u{2212}'}</span>
+                        </button>
+                        <span className='rearrange-zoom-level' aria-live='polite' aria-atomic='true'>{zoomPercent(zoom)}</span>
+                        <button
+                            type='button'
+                            className={`${zoomButtonClass} rearrange-zoom-in${zoomInTo === null ? ' disabled' : ''}`}
+                            aria-label={zoomLabels.zoomIn}
+                            title={zoomLabels.zoomIn}
+                            aria-disabled={zoomInTo === null}
+                            onClick={() => {
+                                if (zoomInTo !== null) {
+                                    setZoomMode(zoomInTo);
+                                }
+                            }}
+                        >
+                            <span aria-hidden='true'>+</span>
+                        </button>
+                        <button
+                            type='button'
+                            className={`${zoomButtonClass} rearrange-zoom-reset`}
+                            onClick={() => {
+                                setZoomMode(1);
+                            }}
+                        >
+                            {zoomPercent(1)}
+                        </button>
+                        <button
+                            type='button'
+                            className={`${zoomButtonClass} rearrange-zoom-fit`}
+                            aria-pressed={zoomMode === 'fit'}
+                            onClick={() => {
+                                setZoomMode('fit');
+                            }}
+                        >
+                            {zoomLabels.fit}
+                        </button>
+                    </div>
+                    <div ref={canvasWrapReference} className='rearrange-canvas-wrap'>
+                        <div className='rearrange-zoom-sizer' style={sizerStyle}>
                             <div
-                                className="rearrange-margin-guide rearrange-margin-guide-left"
-                                style={{left: leftGuide}}
-                                aria-hidden="true"
-                            />
-                        )}
-                        {(page.rightmargin > 0) && (
-                            <div
-                                className="rearrange-margin-guide rearrange-margin-guide-right"
-                                style={{left: rightGuide}}
-                                aria-hidden="true"
-                            />
-                        )}
-                        {elements.map((element) => (
-                            <CertificateElement
-                                key={element.id}
-                                element={element}
-                                page={page}
-                                onPositionChange={handlePositionChange}
-                                selected={element.id === selectedId}
-                                selectionLayer={selectionLayer}
-                                onSelect={handleSelect}
-                                onDeselect={handleDeselect}
-                                onDragPreview={handleDragPreview}
-                                onSizeChange={handleSizeChange}
-                            />
-                        ))}
-                        <div ref={setSelectionLayer} className='rearrange-selection-layer' aria-hidden='true'/>
+                                id="pdf"
+                                className="rearrange-pdf"
+                                data-templateid={templateid}
+                                data-contextid={contextid}
+                                style={pageStyle}
+                                role="group"
+                                aria-label={pageLabel}
+                                onClick={handleCanvasClick}
+                            >
+                                {(page.leftmargin > 0) && (
+                                    <div
+                                        className="rearrange-margin-guide rearrange-margin-guide-left"
+                                        style={{left: leftGuide}}
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                {(page.rightmargin > 0) && (
+                                    <div
+                                        className="rearrange-margin-guide rearrange-margin-guide-right"
+                                        style={{left: rightGuide}}
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                {elements.map((element) => (
+                                    <CertificateElement
+                                        key={element.id}
+                                        element={element}
+                                        page={page}
+                                        onPositionChange={handlePositionChange}
+                                        selected={element.id === selectedId}
+                                        selectionLayer={selectionLayer}
+                                        onSelect={handleSelect}
+                                        onDeselect={handleDeselect}
+                                        onDragPreview={handleDragPreview}
+                                        onSizeChange={handleSizeChange}
+                                        scale={zoom}
+                                    />
+                                ))}
+                                <div ref={setSelectionLayer} className='rearrange-selection-layer' aria-hidden='true'/>
+                            </div>
+                        </div>
                     </div>
                 </div>
-                {/* After the canvas, so showing it on selection never shifts the canvas under the pointer. */}
-                {selectedElement && selectedPosition && selectedSize && (
-                    <PositionInspector
-                        ref={inspectorReference}
-                        key={selectedElement.id}
-                        position={{posx: selectedPosition.posx, posy: selectedPosition.posy}}
-                        refpoint={selectedElement.refpoint}
-                        outOfBounds={isPositionOutOfBounds(
-                            selectedPosition,
-                            selectedElement.refpoint,
-                            selectedSize.width,
-                            selectedSize.height,
-                            page,
-                        )}
-                        feedback={positionFeedback?.id === selectedElement.id ? positionFeedback.feedback : null}
-                        disabled={saving}
-                        onChange={(posx, posy) => {
-                            handlePositionInput(posx, posy);
-                        }}
-                        onInvalid={handleInvalidPosition}
-                    />
-                )}
             </div>
             {editingElement && (
                 <EditElementModal
