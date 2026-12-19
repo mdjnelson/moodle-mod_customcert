@@ -55,3 +55,9 @@ export const KEYBOARD_NUDGE_MM_LARGE = 5;
  * deliberate drag promptly.
  */
 export const DRAG_THRESHOLD_PX = 8;
+
+/** Display zoom levels offered by the zoom in and zoom out controls, as scale factors. */
+export const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+
+/** Smallest zoom Fit to width may choose, so very wide pages still fit narrow screens. */
+export const ZOOM_FIT_MIN = 0.01;

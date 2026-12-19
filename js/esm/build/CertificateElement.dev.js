@@ -24,13 +24,23 @@ import {
 } from "./constants";
 import {
   alignmentClassName,
+  clientToPagePoint,
+  clientToPagePx,
+  pxToMm,
   constrainPosition,
   effectiveNodeWidthPx,
   leftPxFromPosxMm,
-  pxToMm,
   refpointClassName,
   topPxFromPosyMm
 } from "./position";
+function pagePoint(node, clientX, clientY, scale) {
+  const origin = node?.parentElement?.getBoundingClientRect();
+  return {
+    x: clientToPagePoint(clientX, origin?.left ?? 0, scale),
+    y: clientToPagePoint(clientY, origin?.top ?? 0, scale)
+  };
+}
+__name(pagePoint, "pagePoint");
 function CertificateElement({
   element,
   page,
@@ -40,7 +50,8 @@ function CertificateElement({
   onSelect,
   onDeselect,
   onDragPreview,
-  onSizeChange
+  onSizeChange,
+  scale = 1
 }) {
   const nodeRef = useRef(null);
   const dragRef = useRef(null);
@@ -81,9 +92,11 @@ function CertificateElement({
       return;
     }
     const rect = node.getBoundingClientRect();
-    setNodeSize({ width: rect.width, height: rect.height });
-    onSizeChange?.(element.id, effectiveNodeWidthPx(rect.width, element.width), rect.height);
-  }, [element.id, element.width, onSizeChange]);
+    const width = clientToPagePx(rect.width, scale);
+    const height = clientToPagePx(rect.height, scale);
+    setNodeSize({ width, height });
+    onSizeChange?.(element.id, effectiveNodeWidthPx(width, element.width), height);
+  }, [element.id, element.width, onSizeChange, scale]);
   useLayoutEffect(() => {
     measure();
   }, [measure, element.html, element.width, element.refpoint]);
@@ -102,11 +115,19 @@ function CertificateElement({
   const left = dragOffset ? dragOffset.left : baseLeft;
   const top = dragOffset ? dragOffset.top : baseTop;
   const dragTarget = useCallback((drag, clientX, clientY) => {
-    const deltaX = clientX - drag.startClientX;
-    const deltaY = clientY - drag.startClientY;
-    if (Math.abs(deltaX) <= DRAG_THRESHOLD_PX && Math.abs(deltaY) <= DRAG_THRESHOLD_PX) {
+    if (!drag.started && Math.abs(clientX - drag.startClientX) <= DRAG_THRESHOLD_PX && Math.abs(clientY - drag.startClientY) <= DRAG_THRESHOLD_PX) {
       return null;
     }
+    if (!drag.started && drag.startScale !== scale) {
+      const press = pagePoint(nodeRef.current, drag.startClientX, drag.startClientY, scale);
+      drag.startPageX = press.x;
+      drag.startPageY = press.y;
+      drag.startScale = scale;
+    }
+    drag.started = true;
+    const point = pagePoint(nodeRef.current, clientX, clientY, scale);
+    const deltaX = point.x - drag.startPageX;
+    const deltaY = point.y - drag.startPageY;
     return constrainPosition(
       {
         posx: element.posx + pxToMm(deltaX),
@@ -118,7 +139,7 @@ function CertificateElement({
       drag.height,
       page
     );
-  }, [element.posx, element.posy, element.refpoint, page]);
+  }, [element.posx, element.posy, element.refpoint, page, scale]);
   const handlePointerDown = useCallback((event) => {
     if (event.button !== 0) {
       return;
@@ -130,19 +151,24 @@ function CertificateElement({
     event.preventDefault();
     node.setPointerCapture(event.pointerId);
     const rect = node.getBoundingClientRect();
+    const start = pagePoint(node, event.clientX, event.clientY, scale);
     dragRef.current = {
       pointerId: event.pointerId,
       startClientX: event.clientX,
       startClientY: event.clientY,
+      startPageX: start.x,
+      startPageY: start.y,
+      startScale: scale,
+      started: false,
       originLeft: left,
       originTop: top,
-      width: effectiveNodeWidthPx(rect.width, element.width),
-      height: rect.height
+      width: effectiveNodeWidthPx(clientToPagePx(rect.width, scale), element.width),
+      height: clientToPagePx(rect.height, scale)
     };
     skipClickRef.current = true;
     setDragOffset({ left, top });
     onSelect(element.id);
-  }, [element.id, element.width, left, onSelect, top]);
+  }, [element.id, element.width, left, onSelect, scale, top]);
   const handlePointerMove = useCallback((event) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) {
@@ -284,7 +310,7 @@ function CertificateElement({
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-        lineNumber: 367,
+        lineNumber: 423,
         columnNumber: 13
       },
       this
@@ -325,7 +351,7 @@ function CertificateElement({
     false,
     {
       fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-      lineNumber: 382,
+      lineNumber: 438,
       columnNumber: 9
     },
     this
@@ -335,7 +361,7 @@ function CertificateElement({
     indicator
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-    lineNumber: 419,
+    lineNumber: 475,
     columnNumber: 9
   }, this);
 }
