@@ -242,7 +242,7 @@ export default function EditElementModal({
         setSaving(true);
         try {
             const values = serializeForm(form);
-            // Server returns generic layout properties (width/pos/refpoint/alignment/html)
+            // Server returns the name and generic layout properties (width/pos/refpoint/alignment/html)
             // so React state stays in sync without a page reload.
             const saved = await saveElement(templateid, element.id, values);
             // Only tell Moodle the form is no longer dirty once the save has actually
@@ -250,6 +250,7 @@ export default function EditElementModal({
             await resetFormDirtyStates();
             onSaved({
                 id: saved.id,
+                name: saved.name,
                 html: saved.html,
                 width: saved.width,
                 refpoint: saved.refpoint,

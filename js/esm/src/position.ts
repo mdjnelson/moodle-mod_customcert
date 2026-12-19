@@ -263,3 +263,42 @@ export function clampRectToPage(rect: PixelRect, page: CertificatePage): PixelRe
 
     return {left, top, width, height};
 }
+
+/** Edges of a rectangle in viewport coordinates, as returned by getBoundingClientRect(). */
+export type ClientEdges = {
+    top: number;
+    right: number;
+    bottom: number;
+    left: number;
+};
+
+/**
+ * Whether one axis of a rectangle is visible within a clipping range: either it fits entirely,
+ * or it is larger than the range and already overlaps it (so scrolling cannot show more of it).
+ *
+ * @param start Rectangle start edge.
+ * @param end Rectangle end edge.
+ * @param clipStart Clipping range start edge.
+ * @param clipEnd Clipping range end edge.
+ * @returns True when no scrolling along this axis would improve visibility.
+ */
+function isAxisVisible(start: number, end: number, clipStart: number, clipEnd: number): boolean {
+    if (start >= clipStart && end <= clipEnd) {
+        return true;
+    }
+
+    return end - start > clipEnd - clipStart && start < clipEnd && end > clipStart;
+}
+
+/**
+ * Whether a rectangle is visible within every one of the given clipping rectangles, such as the
+ * browser viewport and the scrollable canvas container.
+ *
+ * @param rect Element rectangle.
+ * @param clips Clipping rectangles.
+ * @returns True when the element does not need scrolling into view.
+ */
+export function isRectVisibleWithin(rect: ClientEdges, clips: ClientEdges[]): boolean {
+    return clips.every(clip => isAxisVisible(rect.left, rect.right, clip.left, clip.right)
+        && isAxisVisible(rect.top, rect.bottom, clip.top, clip.bottom));
+}

@@ -34,6 +34,7 @@ import {
     clampRectToPage,
     effectiveNodeWidthPx,
     isOutOfBounds,
+    isRectVisibleWithin,
     leftPxFromPosxMm,
     mmToPx,
     pageBoundariesPx,
@@ -163,6 +164,29 @@ describe('position helpers', () => {
             expect(clamped.top).toBe(0);
             expect(clamped.width).toBe(50);
             expect(clamped.height).toBe(40);
+        });
+    });
+
+    describe('isRectVisibleWithin', () => {
+        const viewport = {top: 0, left: 0, bottom: 800, right: 1000};
+        const container = {top: 100, left: 0, bottom: 700, right: 400};
+
+        it('is visible when the rectangle fits inside every clip', () => {
+            expect(isRectVisibleWithin({top: 150, left: 10, bottom: 170, right: 60}, [viewport, container])).toBe(true);
+        });
+
+        it('is hidden when the rectangle is outside one of the clips', () => {
+            expect(isRectVisibleWithin({top: 150, left: 500, bottom: 170, right: 560}, [viewport, container])).toBe(false);
+            expect(isRectVisibleWithin({top: 900, left: 10, bottom: 920, right: 60}, [viewport, container])).toBe(false);
+        });
+
+        it('is hidden when a rectangle that fits is only partly visible', () => {
+            expect(isRectVisibleWithin({top: 150, left: 380, bottom: 170, right: 420}, [container])).toBe(false);
+        });
+
+        it('is visible when a rectangle larger than the clip already overlaps it', () => {
+            expect(isRectVisibleWithin({top: 50, left: -100, bottom: 900, right: 900}, [container])).toBe(true);
+            expect(isRectVisibleWithin({top: 50, left: 500, bottom: 900, right: 1500}, [container])).toBe(false);
         });
     });
 });

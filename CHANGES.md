@@ -6,6 +6,12 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 
 ## [6.0] - [Unreleased]
 
+### Added
+
+- Added an Elements panel to the reposition elements page. Elements can be selected from the panel
+  or the page preview, and the selected element is edited with a separate Edit element button
+  instead of opening the editor on click (#1262).
+
 ### Changed
 
 - **Breaking change:** Removed `element_renderer`, `pdf_renderer` and `html_renderer`, along with the

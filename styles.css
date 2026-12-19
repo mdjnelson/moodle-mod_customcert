@@ -51,12 +51,56 @@
     background-color: var(--bs-tertiary-bg, #f8f9fa);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: var(--bs-border-radius, 0.25rem);
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: minmax(0, 1fr);
     padding: 2rem 1rem;
+}
+
+@media (min-width: 992px) {
+    #page-mod-customcert-rearrange .rearrange-workspace {
+        align-items: start;
+        grid-template-columns: 16rem minmax(0, 1fr);
+    }
 }
 
 #page-mod-customcert-rearrange .rearrange-canvas-wrap {
     display: flex;
     overflow-x: auto;
+}
+
+#page-mod-customcert-rearrange .rearrange-elements-panel {
+    background-color: var(--bs-body-bg, #fff);
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: var(--bs-border-radius, 0.25rem);
+    padding: 0.75rem;
+}
+
+#page-mod-customcert-rearrange .rearrange-elements-list {
+    margin: 0;
+    max-height: 12rem;
+    overflow-y: auto;
+}
+
+@media (min-width: 992px) {
+    #page-mod-customcert-rearrange .rearrange-elements-list {
+        max-height: 60vh;
+    }
+}
+
+#page-mod-customcert-rearrange .rearrange-elements-item {
+    border: 1px solid transparent;
+    display: block;
+    margin-block-end: 0.25rem;
+    overflow-wrap: anywhere;
+    text-align: start;
+    width: 100%;
+}
+
+#page-mod-customcert-rearrange .rearrange-elements-item.is-selected {
+    background-color: var(--bs-primary-bg-subtle, #cfe2ff);
+    border-color: var(--bs-primary, #0f6cbf);
+    font-weight: bold;
 }
 
 #page-mod-customcert-rearrange .rearrange-canvas-wrap #pdf {
@@ -106,6 +150,53 @@
     box-shadow: 0 0 0 2px var(--bs-primary, #0f6cbf), 0 0.25rem 0.5rem rgba(0, 0, 0, 0.25);
     opacity: 0.85;
     z-index: 10;
+}
+
+/*
+    The selection indicator is drawn in a layer after all elements, so an overlapping element cannot
+    hide it. It does not change element geometry or stacking order.
+*/
+#page-mod-customcert-rearrange .rearrange-selection-layer {
+    bottom: 0;
+    left: 0;
+    pointer-events: none;
+    position: absolute;
+    right: 0;
+    top: 0;
+    z-index: 11;
+}
+
+#page-mod-customcert-rearrange .rearrange-selection-indicator {
+    outline: 2px dashed var(--bs-primary, #0f6cbf);
+    outline-offset: 3px;
+    position: absolute;
+}
+
+#page-mod-customcert-rearrange .rearrange-selection-indicator:after {
+    background-color: var(--bs-primary, #0f6cbf);
+    border: 2px solid #fff;
+    border-radius: 50%;
+    content: "";
+    height: 10px;
+    position: absolute;
+    top: -5px;
+    width: 10px;
+}
+
+/* The marker follows the PDF reference point, so it uses physical sides regardless of page direction. */
+#page-mod-customcert-rearrange .rearrange-selection-indicator.refpoint-left:after {
+    /* rtl:ignore */
+    left: -5px;
+}
+
+#page-mod-customcert-rearrange .rearrange-selection-indicator.refpoint-center:after {
+    /* rtl:ignore */
+    left: calc(50% - 5px);
+}
+
+#page-mod-customcert-rearrange .rearrange-selection-indicator.refpoint-right:after {
+    /* rtl:ignore */
+    right: -5px;
 }
 
 #page-mod-customcert-rearrange .element.refpoint-left:before {

@@ -110,6 +110,7 @@ final class external_test extends advanced_testcase {
         $cleaned = external_api::clean_returnvalue(external::save_element_returns(), $result);
         $this->assertIsArray($cleaned);
         $this->assertSame((int)$element->id, (int)$cleaned['id']);
+        $this->assertSame($element->name, $cleaned['name']);
         $this->assertArrayHasKey('posx', $cleaned);
         $this->assertArrayHasKey('posy', $cleaned);
         $this->assertArrayHasKey('width', $cleaned);

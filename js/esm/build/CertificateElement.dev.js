@@ -1,6 +1,6 @@
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
-import { jsxDEV } from "react/jsx-dev-runtime";
+import { Fragment, jsxDEV } from "react/jsx-dev-runtime";
 /**
  * Draggable / keyboard-operable certificate element preview.
  *
@@ -15,6 +15,7 @@ import {
   useRef,
   useState
 } from "react";
+import { createPortal } from "react-dom";
 import { getString } from "@moodle/lms/core/stringUtils";
 import {
   DRAG_THRESHOLD_PX,
@@ -37,7 +38,10 @@ function CertificateElement({
   element,
   page,
   onPositionChange,
-  onEdit
+  selected,
+  selectionLayer = null,
+  onSelect,
+  onDeselect
 }) {
   const nodeRef = useRef(null);
   const dragRef = useRef(null);
@@ -128,9 +132,10 @@ function CertificateElement({
       width: rect.width,
       height: rect.height
     };
-    skipClickRef.current = false;
+    skipClickRef.current = true;
     setDragOffset({ left, top });
-  }, [left, top]);
+    onSelect(element.id);
+  }, [element.id, left, onSelect, top]);
   const handlePointerMove = useCallback((event) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) {
@@ -138,9 +143,6 @@ function CertificateElement({
     }
     const deltaX = event.clientX - drag.startClientX;
     const deltaY = event.clientY - drag.startClientY;
-    if (Math.abs(deltaX) > DRAG_THRESHOLD_PX || Math.abs(deltaY) > DRAG_THRESHOLD_PX) {
-      skipClickRef.current = true;
-    }
     setDragOffset({
       left: drag.originLeft + deltaX,
       top: drag.originTop + deltaY
@@ -161,7 +163,6 @@ function CertificateElement({
     const nextLeft = drag.originLeft + deltaX;
     const nextTop = drag.originTop + deltaY;
     if (Math.abs(deltaX) > DRAG_THRESHOLD_PX || Math.abs(deltaY) > DRAG_THRESHOLD_PX) {
-      skipClickRef.current = true;
       commitPosition(nextLeft, nextTop, drag.width, drag.height);
     } else {
       setDragOffset(null);
@@ -185,12 +186,17 @@ function CertificateElement({
       skipClickRef.current = false;
       return;
     }
-    onEdit(element.id);
-  }, [element.id, onEdit]);
+    onSelect(element.id);
+  }, [element.id, onSelect]);
   const handleKeyDown = useCallback((event) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      onEdit(element.id);
+      onSelect(element.id);
+      return;
+    }
+    if (event.key === "Escape" && selected) {
+      event.preventDefault();
+      onDeselect();
       return;
     }
     const nudgeMm = event.shiftKey ? KEYBOARD_NUDGE_MM_LARGE : KEYBOARD_NUDGE_MM;
@@ -222,6 +228,7 @@ function CertificateElement({
       return;
     }
     event.preventDefault();
+    onSelect(element.id);
     const width = nodeSize.width || widthPx;
     const height = nodeSize.height || 1;
     const clamped = clampRectToPage({ left: nextLeft, top: nextTop, width, height }, page);
@@ -236,9 +243,11 @@ function CertificateElement({
     left,
     nodeSize.height,
     nodeSize.width,
-    onEdit,
+    onDeselect,
     onPositionChange,
+    onSelect,
     page,
+    selected,
     top,
     widthPx
   ]);
@@ -246,10 +255,35 @@ function CertificateElement({
     "element",
     refpointClassName(element.refpoint),
     alignmentClassName(element.alignment),
-    dragOffset ? "is-dragging" : ""
+    dragOffset ? "is-dragging" : "",
+    selected ? "is-selected" : ""
   ].filter(Boolean).join(" ");
   const label = element.name ? `${element.name}` : defaultName;
-  return /* @__PURE__ */ jsxDEV(
+  const indicator = selected && selectionLayer ? createPortal(
+    /* @__PURE__ */ jsxDEV(
+      "div",
+      {
+        className: `rearrange-selection-indicator ${refpointClassName(element.refpoint)}`,
+        "data-elementid": element.id,
+        style: {
+          left,
+          top,
+          width: nodeSize.width,
+          height: nodeSize.height
+        }
+      },
+      void 0,
+      false,
+      {
+        fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
+        lineNumber: 347,
+        columnNumber: 13
+      },
+      this
+    ),
+    selectionLayer
+  ) : null;
+  const preview = /* @__PURE__ */ jsxDEV(
     "div",
     {
       ref: nodeRef,
@@ -260,6 +294,7 @@ function CertificateElement({
       tabIndex: 0,
       "aria-label": label,
       "aria-roledescription": draggableLabel,
+      "aria-pressed": selected,
       "aria-grabbed": dragOffset ? true : void 0,
       style: {
         left,
@@ -273,6 +308,7 @@ function CertificateElement({
       onPointerMove: handlePointerMove,
       onPointerUp: handlePointerUp,
       onPointerCancel: handlePointerCancel,
+      onLostPointerCapture: handlePointerCancel,
       onClick: handleClick,
       onKeyDown: handleKeyDown,
       dangerouslySetInnerHTML: { __html: element.html }
@@ -281,11 +317,19 @@ function CertificateElement({
     false,
     {
       fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-      lineNumber: 330,
+      lineNumber: 362,
       columnNumber: 9
     },
     this
   );
+  return /* @__PURE__ */ jsxDEV(Fragment, { children: [
+    preview,
+    indicator
+  ] }, void 0, true, {
+    fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
+    lineNumber: 399,
+    columnNumber: 9
+  }, this);
 }
 __name(CertificateElement, "CertificateElement");
 export {
