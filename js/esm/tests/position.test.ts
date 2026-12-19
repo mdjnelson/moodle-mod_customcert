@@ -31,8 +31,11 @@ import {
 } from '../src/constants';
 import {
     alignmentClassName,
+    clientToPagePoint,
+    clientToPagePx,
     constrainPosition,
     effectiveNodeWidthPx,
+    fitZoom,
     isPositionOutOfBounds,
     isRectVisibleWithin,
     leftPxFromPosxMm,
@@ -41,6 +44,7 @@ import {
     positionLimitsMm,
     pxToMm,
     refpointClassName,
+    stepZoom,
     topPxFromPosyMm,
 } from '../src/position';
 import type {CertificatePage} from '../src/types';
@@ -236,6 +240,91 @@ describe('position helpers', () => {
         it('is visible when a rectangle larger than the clip already overlaps it', () => {
             expect(isRectVisibleWithin({top: 50, left: -100, bottom: 900, right: 900}, [container])).toBe(true);
             expect(isRectVisibleWithin({top: 50, left: 500, bottom: 900, right: 1500}, [container])).toBe(false);
+        });
+    });
+
+    describe('display zoom', () => {
+        const scales = [0.5, 1, 1.5];
+
+        it.each(scales)('converts viewport distances to unscaled page pixels at %p', (scale) => {
+            expect(clientToPagePx(100 * scale, scale)).toBeCloseTo(100);
+            expect(clientToPagePx(-40 * scale, scale)).toBeCloseTo(-40);
+        });
+
+        it('leaves distances unchanged for an invalid scale', () => {
+            expect(clientToPagePx(100, 0)).toBe(100);
+        });
+
+        it.each(scales)('round-trips every whole-mm pointer movement at %p', (scale) => {
+            for (let mm = -60; mm <= 60; mm++) {
+                const start = clientToPagePoint(300, 120, scale);
+                const end = clientToPagePoint(300 + (mmToPx(mm) * scale), 120, scale);
+                expect(pxToMm(end - start)).toBe(mm);
+            }
+        });
+
+        it('measures pointer points against the current page origin, so scrolling changes the result', () => {
+            expect(clientToPagePoint(400, 100, 1.5)).toBeCloseTo(200);
+            // The page scrolled 30 viewport px left under a stationary pointer: 20 page px further along.
+            expect(clientToPagePoint(400, 70, 1.5)).toBeCloseTo(220);
+        });
+
+        it.each(
+            scales.flatMap(scale => [REF_POINT_TOPLEFT, REF_POINT_TOPCENTER, REF_POINT_TOPRIGHT].map(refpoint => [scale, refpoint])),
+        )('keeps the same limits and positions for a measured element at %p, refpoint %p', (scale, refpoint) => {
+            // A 100 x 20 px element, as measured in the viewport at this zoom.
+            const width = clientToPagePx(100 * scale, scale);
+            const height = clientToPagePx(20 * scale, scale);
+            const expected = positionLimitsMm(refpoint, 100, 20, page);
+
+            expect(positionLimitsMm(refpoint, width, height, page)).toEqual(expected);
+
+            const current = {posx: 100, posy: 100};
+            const moved = constrainPosition(
+                {posx: current.posx + pxToMm(-5000 / scale), posy: current.posy + pxToMm(5000 / scale)},
+                current,
+                refpoint,
+                width,
+                height,
+                page,
+            );
+            expect(moved).toEqual({posx: expected.minx, posy: expected.maxy, constrained: true});
+
+            // The element box at the left limit starts on the left margin whatever the zoom.
+            expect(leftPxFromPosxMm(expected.minx, refpoint, width)).toBeGreaterThanOrEqual(mmToPx(page.leftmargin) - 1e-6);
+        });
+
+        it('fits portrait, landscape and custom page widths without enlarging them', () => {
+            const portrait = {...page, width: 210};
+            const landscape = {...page, width: 297};
+            const custom = {...page, width: 500};
+
+            expect(fitZoom(375, portrait)).toBe(0.47);
+            expect(fitZoom(1200, portrait)).toBe(1);
+            expect(fitZoom(800, landscape)).toBe(0.71);
+            expect(fitZoom(1600, landscape)).toBe(1);
+            expect(fitZoom(1200, custom)).toBe(0.63);
+            // Fit may go below the manual minimum so a large custom page still fits a narrow screen.
+            expect(fitZoom(375, custom)).toBe(0.19);
+            for (const width of [320, 375, 768, 1024, 1440]) {
+                for (const fitted of [portrait, landscape, custom, {...page, width: 1000}, {...page, width: 2000}]) {
+                    const scale = fitZoom(width, fitted);
+                    expect(mmToPx(fitted.width) * scale).toBeLessThanOrEqual(width);
+                }
+            }
+        });
+
+        it('keeps the actual size when the available width is unknown', () => {
+            expect(fitZoom(0, page)).toBe(1);
+        });
+
+        it('steps between zoom levels, including from a fitted zoom', () => {
+            expect(stepZoom(1, 1)).toBe(1.25);
+            expect(stepZoom(1, -1)).toBe(0.75);
+            expect(stepZoom(0.71, 1)).toBe(0.75);
+            expect(stepZoom(0.71, -1)).toBe(0.5);
+            expect(stepZoom(2, 1)).toBeNull();
+            expect(stepZoom(0.25, -1)).toBeNull();
         });
     });
 });

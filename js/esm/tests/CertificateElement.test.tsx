@@ -678,4 +678,263 @@ describe('CertificateElement pointer interaction', () => {
             ]);
         });
     });
+
+    describe('display zoom', () => {
+        const marginPage: CertificatePage = {width: 210, height: 297, leftmargin: 10, rightmargin: 10};
+        const pxInMm = 3.779527559055;
+
+        /**
+         * Renders the element at a display zoom, with its 100 x 20 px box measured at that zoom.
+         *
+         * @param scale Display zoom factor.
+         * @param overrides Element property overrides.
+         * @returns Callback mocks and the element node.
+         */
+        function renderAtScale(scale: number, overrides: Partial<CertificateElementData> = {}) {
+            jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+                left: 0,
+                top: 0,
+                right: 100 * scale,
+                bottom: 20 * scale,
+                width: 100 * scale,
+                height: 20 * scale,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+            });
+            const onPositionChange = jest.fn();
+            const onSizeChange = jest.fn();
+            const onSelect = jest.fn();
+            render(
+                <CertificateElement
+                    element={{...element, ...overrides}}
+                    page={marginPage}
+                    onPositionChange={onPositionChange}
+                    onSizeChange={onSizeChange}
+                    selected={true}
+                    onSelect={onSelect}
+                    onDeselect={jest.fn()}
+                    scale={scale}
+                />,
+            );
+
+            return {onPositionChange, onSizeChange, onSelect, node: screen.getByRole('button', {name: 'Course name'})};
+        }
+
+        it.each([0.5, 1, 1.5])('reports the unscaled size and position at %p', (scale) => {
+            const {onSizeChange, node} = renderAtScale(scale);
+
+            expect(onSizeChange).toHaveBeenLastCalledWith(21, 100, 20);
+            expect(parseFloat(node.style.left)).toBeCloseTo(20 * pxInMm);
+            expect(parseFloat(node.style.top)).toBeCloseTo(30 * pxInMm);
+        });
+
+        it.each([
+            [0.5, 0], [0.5, 1], [0.5, 2],
+            [1, 0], [1, 1], [1, 2],
+            [1.5, 0], [1.5, 1], [1.5, 2],
+        ])('converts a drag at %p to whole page millimetres for refpoint %p', (scale, refpoint) => {
+            const {onPositionChange, node} = renderAtScale(scale, {refpoint, posx: 100, posy: 100});
+            // Move 15 mm right and 10 mm down on the page, as seen in the zoomed viewport, plus a fraction.
+            const dx = ((15 * pxInMm) + 1) * scale;
+            const dy = ((10 * pxInMm) - 1) * scale;
+
+            firePointerSequence(node, {downX: 50, downY: 10, moveX: 50 + dx, moveY: 10 + dy, upX: 50 + dx, upY: 10 + dy});
+
+            expect(onPositionChange).toHaveBeenCalledTimes(1);
+            expect(onPositionChange).toHaveBeenCalledWith(21, 115, 110, false);
+        });
+
+        it.each([
+            [0.5, 0], [0.5, 1], [0.5, 2],
+            [1.5, 0], [1.5, 1], [1.5, 2],
+        ])('stops a drag at %p at the same margin limits for refpoint %p', (scale, refpoint) => {
+            const limits = positionLimitsMm(refpoint, 100, 20, marginPage);
+            const {onPositionChange, node} = renderAtScale(scale, {refpoint, posx: 100, posy: 100});
+
+            firePointerSequence(node, {downX: 50, downY: 10, upX: 3000, upY: 3000});
+            expect(onPositionChange).toHaveBeenLastCalledWith(21, limits.maxx, limits.maxy, true);
+
+            firePointerSequence(node, {downX: 50, downY: 10, upX: -3000, upY: -3000});
+            expect(onPositionChange).toHaveBeenLastCalledWith(21, limits.minx, limits.miny, true);
+        });
+
+        it('keeps the click threshold in viewport pixels when zoomed out', () => {
+            const {onPositionChange, onSelect, node} = renderAtScale(0.5);
+
+            // 6 viewport px would be 3 mm of page movement at 50%, but is still a click.
+            firePointerSequence(node, {downX: 50, downY: 10, moveX: 56, moveY: 10, upX: 56, upY: 10});
+
+            expect(onPositionChange).not.toHaveBeenCalled();
+            expect(onSelect).toHaveBeenCalledTimes(1);
+        });
+
+        /**
+         * Renders the element in a page whose on-screen origin can change, as when the canvas scrolls
+         * or is re-scaled during a drag.
+         *
+         * @param scale Initial display zoom factor.
+         * @param overrides Element property overrides.
+         * @returns Render helpers, callbacks, the element node and a setter for the page origin.
+         */
+        function renderInScrollablePage(scale: number, overrides: Partial<CertificateElementData> = {}) {
+            const origin = {left: 0, top: 0};
+            let current = scale;
+            jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+                const isElement = this.classList.contains('element');
+                const width = isElement ? 100 * current : 0;
+                const height = isElement ? 20 * current : 0;
+                const left = isElement ? 0 : origin.left;
+                const top = isElement ? 0 : origin.top;
+
+                return {
+                    left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON: () => ({}),
+                } as DOMRect;
+            });
+            const onPositionChange = jest.fn();
+            const onDragPreview = jest.fn();
+            const props = {
+                page: marginPage,
+                onPositionChange,
+                onDragPreview,
+                selected: true,
+                onSelect: jest.fn(),
+                onDeselect: jest.fn(),
+            };
+            const ui = (zoom: number) => (
+                <CertificateElement {...props} element={{...element, posx: 100, posy: 100, ...overrides}} scale={zoom}/>
+            );
+            const {rerender} = render(ui(scale));
+
+            return {
+                onPositionChange,
+                onDragPreview,
+                node: screen.getByRole('button', {name: 'Course name'}),
+                origin,
+                setScale: (zoom: number) => {
+                    current = zoom;
+                    rerender(ui(zoom));
+                },
+            };
+        }
+
+        /**
+         * Dispatches a pointer event on a node.
+         *
+         * @param node Target node.
+         * @param type Event type.
+         * @param clientX Pointer X.
+         * @param clientY Pointer Y.
+         */
+        function pointer(node: Element, type: string, clientX: number, clientY: number) {
+            act(() => {
+                node.dispatchEvent(new MouseEvent(type, {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX,
+                    clientY,
+                    // @ts-expect-error jsdom's MouseEvent does not type pointerId.
+                    pointerId: 1,
+                    button: 0,
+                }));
+            });
+        }
+
+        it('accounts for the canvas scrolling during a drag at 150%', () => {
+            const {onPositionChange, node, origin} = renderInScrollablePage(1.5);
+
+            pointer(node, 'pointerdown', 200, 100);
+            // The pointer moves 15 mm right (viewport px at 150%) while the canvas scrolls 60 px left.
+            origin.left = -60;
+            const x = 200 + (15 * pxInMm * 1.5);
+            pointer(node, 'pointermove', x, 100);
+            pointer(node, 'pointerup', x, 100);
+
+            // Content moved 40 page px (about 10.6 mm) under the pointer on top of the pointer's own 15 mm.
+            expect(onPositionChange).toHaveBeenCalledWith(21, 100 + Math.round(15 + (60 / 1.5 / pxInMm)), 100, false);
+        });
+
+        it('keeps an established drag when the pointer returns within the click threshold after scrolling', () => {
+            const {onPositionChange, node, origin} = renderInScrollablePage(1.5);
+
+            pointer(node, 'pointerdown', 200, 100);
+            pointer(node, 'pointermove', 230, 100);
+            // The canvas scrolls 60 px right, then the pointer returns to where it was pressed.
+            origin.left = 60;
+            pointer(node, 'pointermove', 200, 100);
+            pointer(node, 'pointerup', 200, 100);
+
+            // The page moved 60 viewport px (40 page px, about 11 mm) under the pointer.
+            expect(onPositionChange).toHaveBeenCalledTimes(1);
+            expect(onPositionChange).toHaveBeenCalledWith(21, 100 - Math.round(40 / pxInMm), 100, false);
+        });
+
+        it('commits no change when the canvas scroll exactly cancels the pointer movement', () => {
+            const {onPositionChange, node, origin} = renderInScrollablePage(1.5);
+
+            pointer(node, 'pointerdown', 200, 100);
+            origin.left = 150;
+            pointer(node, 'pointermove', 350, 100);
+            pointer(node, 'pointerup', 350, 100);
+
+            expect(onPositionChange).toHaveBeenCalledWith(21, 100, 100, false);
+        });
+
+        it('treats a stationary press and release as a click when the zoom changes in between', () => {
+            const {onPositionChange, onDragPreview, node, setScale} = renderInScrollablePage(0.5);
+
+            pointer(node, 'pointerdown', 100, 100);
+            setScale(1);
+            pointer(node, 'pointerup', 100, 100);
+
+            expect(onPositionChange).not.toHaveBeenCalled();
+            expect(onDragPreview).not.toHaveBeenCalledWith(21, expect.objectContaining({posx: expect.any(Number)}));
+        });
+
+        it('treats a stationary press and release as a click when the page origin moves in between', () => {
+            const {onPositionChange, node, origin} = renderInScrollablePage(1);
+
+            pointer(node, 'pointerdown', 100, 100);
+            origin.left = 150;
+            pointer(node, 'pointerup', 100, 100);
+
+            expect(onPositionChange).not.toHaveBeenCalled();
+        });
+
+        it('measures a drag that starts after the zoom changed from the press location in the new layout', () => {
+            const {onPositionChange, node, setScale} = renderInScrollablePage(0.5);
+
+            pointer(node, 'pointerdown', 100, 100);
+            setScale(1);
+            pointer(node, 'pointermove', 100 + (20 * pxInMm), 100);
+            pointer(node, 'pointerup', 100 + (20 * pxInMm), 100);
+
+            expect(onPositionChange).toHaveBeenCalledWith(21, 120, 100, false);
+        });
+
+        it('keeps the drag aligned with the pointer when the zoom changes mid-drag', () => {
+            const {onPositionChange, node, setScale} = renderInScrollablePage(0.5);
+
+            // The pointer starts 100 viewport px (200 page px) from the page origin, at 50%.
+            pointer(node, 'pointerdown', 100, 100);
+            pointer(node, 'pointermove', 120, 100);
+            setScale(1);
+            // After fit changes to 100% the same page point is 200 viewport px from the origin; the pointer
+            // has moved 20 mm right of it.
+            pointer(node, 'pointermove', 200 + (20 * pxInMm), 200);
+            pointer(node, 'pointerup', 200 + (20 * pxInMm), 200);
+
+            expect(onPositionChange).toHaveBeenCalledWith(21, 120, 100, false);
+        });
+
+        it('nudges by whole millimetres whatever the zoom', () => {
+            const {onPositionChange, node} = renderAtScale(1.5, {posx: 100, posy: 100});
+
+            act(() => {
+                node.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key: 'ArrowRight'}));
+            });
+
+            expect(onPositionChange).toHaveBeenCalledWith(21, 101, 100, false);
+        });
+    });
 });

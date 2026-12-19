@@ -14,6 +14,10 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Added X and Y position fields for the selected element on the reposition elements page. Dragging,
   arrow keys and typed positions now keep elements within the page margins in the same way, with a
   message when a move is limited or a value is rejected (#1263).
+- Added zoom controls to the reposition elements page: zoom in and out, 100% and Fit to width, with the
+  page fitted to the available width by default. Zooming only changes the display; dragging, arrow keys and
+  saved positions are unchanged. The position fields now sit under the Elements list, above the page preview
+  on narrow screens, and stay in place with disabled fields until an element is selected (#1264).
 
 ### Changed
 

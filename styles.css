@@ -64,26 +64,45 @@
         grid-template-rows: auto 1fr;
     }
 
-    #page-mod-customcert-rearrange .rearrange-elements-panel {
-        grid-column: 1;
-        grid-row: 1;
-    }
-
-    /* The inspector follows the canvas in the markup, but sits below the panel on wide screens. */
+    #page-mod-customcert-rearrange .rearrange-elements-panel,
     #page-mod-customcert-rearrange .rearrange-position-inspector {
         grid-column: 1;
-        grid-row: 2;
     }
 
-    #page-mod-customcert-rearrange .rearrange-canvas-wrap {
+    #page-mod-customcert-rearrange .rearrange-canvas-column {
         grid-column: 2;
         grid-row: 1 / span 2;
     }
 }
 
+#page-mod-customcert-rearrange .rearrange-canvas-column {
+    min-width: 0;
+}
+
+#page-mod-customcert-rearrange .rearrange-zoom-controls {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    justify-content: flex-end;
+    margin-bottom: 0.5rem;
+}
+
+#page-mod-customcert-rearrange .rearrange-zoom-level {
+    font-variant-numeric: tabular-nums;
+    min-width: 3.5rem;
+    text-align: center;
+}
+
+/*
+    The padding keeps the page shadow and the selection outline of an element on the page edge inside the
+    scroll box, which would otherwise clip them. It is scrollable, never hidden, so elements placed beyond
+    the page stay reachable.
+*/
 #page-mod-customcert-rearrange .rearrange-canvas-wrap {
     display: flex;
     overflow-x: auto;
+    padding: 0.625rem;
 }
 
 #page-mod-customcert-rearrange .rearrange-elements-panel {
@@ -120,11 +139,57 @@
     font-weight: bold;
 }
 
+/*
+    Comes before the canvas in the markup, matching the visual order: under the Elements list on wide screens and
+    above the canvas on narrow ones. It is always shown, with its fields disabled until an element is selected.
+    Below 992px the explanation and message areas keep room for a line more than the longest English wording, so
+    selecting an element or showing a message cannot move the canvas below. The minimums are in lines of text, so
+    they grow with the text size and never clip it. On wide screens the canvas is in the other column.
+*/
 #page-mod-customcert-rearrange .rearrange-position-inspector {
     background-color: var(--bs-body-bg, #fff);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: var(--bs-border-radius, 0.25rem);
     padding: 0.75rem;
+}
+
+@media (max-width: 991.98px) {
+    #page-mod-customcert-rearrange .rearrange-position-refpoint {
+        min-height: 6em;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-position-feedback {
+        min-height: 4.5em;
+    }
+}
+
+@media (min-width: 768px) and (max-width: 991.98px) {
+    #page-mod-customcert-rearrange .rearrange-position-inspector {
+        column-gap: 1rem;
+        display: grid;
+        grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+    }
+
+    #page-mod-customcert-rearrange .rearrange-position-heading,
+    #page-mod-customcert-rearrange .rearrange-position-fields {
+        grid-column: 1;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-position-refpoint,
+    #page-mod-customcert-rearrange .rearrange-position-feedback {
+        grid-column: 2;
+    }
+
+    /* The explanation spans the heading and fields, so its reserved room does not push them apart. */
+    #page-mod-customcert-rearrange .rearrange-position-refpoint {
+        grid-row: 1 / span 2;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-position-feedback {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        min-height: 3em;
+    }
 }
 
 #page-mod-customcert-rearrange .rearrange-position-fields {
@@ -134,8 +199,11 @@
     margin-bottom: 0.5rem;
 }
 
-#page-mod-customcert-rearrange .rearrange-canvas-wrap #pdf {
+/* Takes up the zoomed size of the page, which is scaled from its top-left corner inside it. */
+#page-mod-customcert-rearrange .rearrange-zoom-sizer {
+    flex-shrink: 0;
     margin-inline: auto;
+    position: relative;
 }
 
 #page-mod-customcert-rearrange .element {

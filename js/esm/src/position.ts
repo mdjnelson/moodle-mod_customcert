@@ -32,6 +32,8 @@ import {
     REF_POINT_TOPCENTER,
     REF_POINT_TOPLEFT,
     REF_POINT_TOPRIGHT,
+    ZOOM_FIT_MIN,
+    ZOOM_STEPS,
 } from './constants';
 import type {CertificatePage} from './types';
 
@@ -53,6 +55,68 @@ export function mmToPx(mm: number): number {
  */
 export function pxToMm(px: number): number {
     return Math.round(px / PIXELSINMM);
+}
+
+/**
+ * Convert a distance measured in the zoomed viewport, such as a pointer delta or a
+ * getBoundingClientRect() size, to unscaled page pixels.
+ *
+ * @param clientPx Distance in viewport pixels.
+ * @param scale Display zoom factor applied to the page.
+ * @returns Distance in unscaled page pixels.
+ */
+export function clientToPagePx(clientPx: number, scale: number): number {
+    return scale > 0 ? clientPx / scale : clientPx;
+}
+
+/**
+ * Convert a pointer coordinate in the zoomed viewport to unscaled page pixels, relative to
+ * the page's current on-screen origin, so scrolling or re-scaling during a gesture is accounted for.
+ *
+ * @param clientPx Pointer coordinate in viewport pixels.
+ * @param originClientPx Current viewport coordinate of the page's top-left corner on the same axis.
+ * @param scale Display zoom factor applied to the page.
+ * @returns Coordinate in unscaled page pixels.
+ */
+export function clientToPagePoint(clientPx: number, originClientPx: number, scale: number): number {
+    return clientToPagePx(clientPx - originClientPx, scale);
+}
+
+/**
+ * The zoom factor at which the whole page width fits the available width, never enlarging
+ * the page beyond its actual size. It may be lower than the manual zoom minimum.
+ *
+ * @param availableWidthPx Width available for the page in CSS pixels.
+ * @param page Page geometry in millimetres.
+ * @returns Zoom factor, or 1 when the available width is unknown.
+ */
+export function fitZoom(availableWidthPx: number, page: CertificatePage): number {
+    const pageWidthPx = mmToPx(page.width);
+    if (availableWidthPx <= 0 || pageWidthPx <= 0) {
+        return 1;
+    }
+
+    // Rounded down to a whole percentage so the scaled page never overflows by a fraction of a pixel.
+    // Fitting may go below the manual zoom minimum so large pages still fit narrow screens.
+    return Math.max(ZOOM_FIT_MIN, Math.min(1, Math.floor((availableWidthPx / pageWidthPx) * 100) / 100));
+}
+
+/**
+ * The next zoom step above or below the current zoom factor.
+ *
+ * @param scale Current zoom factor, which need not be one of the steps (e.g. after fitting).
+ * @param direction 1 to zoom in, -1 to zoom out.
+ * @returns The next step, or null when there is none in that direction.
+ */
+export function stepZoom(scale: number, direction: 1 | -1): number | null {
+    const epsilon = 1e-6;
+    if (direction > 0) {
+        return ZOOM_STEPS.find(step => step > scale + epsilon) ?? null;
+    }
+
+    const lower = ZOOM_STEPS.filter(step => step < scale - epsilon);
+
+    return lower.length > 0 ? lower[lower.length - 1] : null;
 }
 
 /**

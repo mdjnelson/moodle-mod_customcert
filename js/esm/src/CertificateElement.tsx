@@ -39,10 +39,12 @@ import {
 } from './constants';
 import {
     alignmentClassName,
+    clientToPagePoint,
+    clientToPagePx,
+    pxToMm,
     constrainPosition,
     effectiveNodeWidthPx,
     leftPxFromPosxMm,
-    pxToMm,
     refpointClassName,
     topPxFromPosyMm,
     type ConstrainedPosition,
@@ -68,17 +70,46 @@ export type CertificateElementProps = {
     onSelect: (id: number) => void;
     /** Called when the user clears the selection with Escape. */
     onDeselect: () => void;
+    /** Display zoom factor applied to the page, used to convert viewport measurements to page pixels. */
+    scale?: number;
 };
 
 type DragState = {
     pointerId: number;
+    /** Pointer press location in viewport pixels, which decides whether the gesture is a click or a drag. */
     startClientX: number;
     startClientY: number;
+    /** Pointer start in unscaled page pixels, so scrolling or zoom changes during the drag do not skew it. */
+    startPageX: number;
+    startPageY: number;
+    /** The display zoom that startPageX and startPageY were measured at. */
+    startScale: number;
+    /** Whether the movement has crossed the click threshold, after which the page-relative start is final. */
+    started: boolean;
     originLeft: number;
     originTop: number;
     width: number;
     height: number;
 };
+
+/**
+ * A pointer location in unscaled page pixels, relative to the page (the node's offset parent)
+ * as it is currently drawn, which follows scrolling and zoom changes.
+ *
+ * @param node Element node, whose parent is the page.
+ * @param clientX Pointer X in viewport pixels.
+ * @param clientY Pointer Y in viewport pixels.
+ * @param scale Display zoom factor applied to the page.
+ * @returns Pointer location in page pixels.
+ */
+function pagePoint(node: HTMLElement | null, clientX: number, clientY: number, scale: number) {
+    const origin = node?.parentElement?.getBoundingClientRect();
+
+    return {
+        x: clientToPagePoint(clientX, origin?.left ?? 0, scale),
+        y: clientToPagePoint(clientY, origin?.top ?? 0, scale),
+    };
+}
 
 /**
  * One certificate element on the rearranger canvas.
@@ -96,6 +127,7 @@ export default function CertificateElement({
     onDeselect,
     onDragPreview,
     onSizeChange,
+    scale = 1,
 }: CertificateElementProps) {
     const nodeRef = useRef<HTMLDivElement | null>(null);
     const dragRef = useRef<DragState | null>(null);
@@ -140,10 +172,13 @@ export default function CertificateElement({
         if (!node) {
             return;
         }
+        // The rendered box is scaled by the display zoom; sizes are kept in unscaled page pixels.
         const rect = node.getBoundingClientRect();
-        setNodeSize({width: rect.width, height: rect.height});
-        onSizeChange?.(element.id, effectiveNodeWidthPx(rect.width, element.width), rect.height);
-    }, [element.id, element.width, onSizeChange]);
+        const width = clientToPagePx(rect.width, scale);
+        const height = clientToPagePx(rect.height, scale);
+        setNodeSize({width, height});
+        onSizeChange?.(element.id, effectiveNodeWidthPx(width, element.width), height);
+    }, [element.id, element.width, onSizeChange, scale]);
 
     useLayoutEffect(() => {
         measure();
@@ -170,14 +205,30 @@ export default function CertificateElement({
      * within the click threshold. Uses the same mm conversion and bounds as keyboard and typed moves.
      */
     const dragTarget = useCallback((drag: DragState, clientX: number, clientY: number): ConstrainedPosition | null => {
-        const deltaX = clientX - drag.startClientX;
-        const deltaY = clientY - drag.startClientY;
-        if (Math.abs(deltaX) <= DRAG_THRESHOLD_PX && Math.abs(deltaY) <= DRAG_THRESHOLD_PX) {
+        // Whether this is a drag is decided by the pointer's own movement, so the page being resized or
+        // re-scaled under a stationary pointer cannot turn a click into a move. Once started, it stays a drag.
+        if (!drag.started
+            && Math.abs(clientX - drag.startClientX) <= DRAG_THRESHOLD_PX
+            && Math.abs(clientY - drag.startClientY) <= DRAG_THRESHOLD_PX) {
             return null;
         }
 
+        if (!drag.started && drag.startScale !== scale) {
+            // The zoom changed before the drag began, so measure the press location in the current layout.
+            const press = pagePoint(nodeRef.current, drag.startClientX, drag.startClientY, scale);
+            drag.startPageX = press.x;
+            drag.startPageY = press.y;
+            drag.startScale = scale;
+        }
+
+        drag.started = true;
+        const point = pagePoint(nodeRef.current, clientX, clientY, scale);
+        const deltaX = point.x - drag.startPageX;
+        const deltaY = point.y - drag.startPageY;
+
         // Apply the pointer movement to the stored position rather than converting the rendered offset
         // back, which would add the legacy right-refpoint preview adjustment to X on every drag.
+        // The movement is measured against the page's current on-screen position, in unscaled page pixels.
         return constrainPosition(
             {
                 posx: element.posx + pxToMm(deltaX),
@@ -189,7 +240,7 @@ export default function CertificateElement({
             drag.height,
             page,
         );
-    }, [element.posx, element.posy, element.refpoint, page]);
+    }, [element.posx, element.posy, element.refpoint, page, scale]);
 
     const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
         if (event.button !== 0) {
@@ -202,20 +253,25 @@ export default function CertificateElement({
         event.preventDefault();
         node.setPointerCapture(event.pointerId);
         const rect = node.getBoundingClientRect();
+        const start = pagePoint(node, event.clientX, event.clientY, scale);
         dragRef.current = {
             pointerId: event.pointerId,
             startClientX: event.clientX,
             startClientY: event.clientY,
+            startPageX: start.x,
+            startPageY: start.y,
+            startScale: scale,
+            started: false,
             originLeft: left,
             originTop: top,
-            width: effectiveNodeWidthPx(rect.width, element.width),
-            height: rect.height,
+            width: effectiveNodeWidthPx(clientToPagePx(rect.width, scale), element.width),
+            height: clientToPagePx(rect.height, scale),
         };
         // The press selects the element, so the click that follows this pointer gesture is ignored.
         skipClickRef.current = true;
         setDragOffset({left, top});
         onSelect(element.id);
-    }, [element.id, element.width, left, onSelect, top]);
+    }, [element.id, element.width, left, onSelect, scale, top]);
 
     const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
         const drag = dragRef.current;

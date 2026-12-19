@@ -15,6 +15,8 @@ const ALIGN_RIGHT = "R";
 const KEYBOARD_NUDGE_MM = 1;
 const KEYBOARD_NUDGE_MM_LARGE = 5;
 const DRAG_THRESHOLD_PX = 8;
+const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+const ZOOM_FIT_MIN = 0.01;
 export {
   ALIGN_CENTER,
   ALIGN_LEFT,
@@ -25,6 +27,8 @@ export {
   PIXELSINMM,
   REF_POINT_TOPCENTER,
   REF_POINT_TOPLEFT,
-  REF_POINT_TOPRIGHT
+  REF_POINT_TOPRIGHT,
+  ZOOM_FIT_MIN,
+  ZOOM_STEPS
 };
 //# sourceMappingURL=constants.dev.js.map
