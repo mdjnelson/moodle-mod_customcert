@@ -24,13 +24,10 @@ import {
 } from "./constants";
 import {
   alignmentClassName,
-  clampRectToPage,
+  constrainPosition,
   effectiveNodeWidthPx,
-  isOutOfBounds,
   leftPxFromPosxMm,
-  mmToPx,
-  posxMmFromLeftPx,
-  posyMmFromTopPx,
+  pxToMm,
   refpointClassName,
   topPxFromPosyMm
 } from "./position";
@@ -41,7 +38,9 @@ function CertificateElement({
   selected,
   selectionLayer = null,
   onSelect,
-  onDeselect
+  onDeselect,
+  onDragPreview,
+  onSizeChange
 }) {
   const nodeRef = useRef(null);
   const dragRef = useRef(null);
@@ -83,7 +82,8 @@ function CertificateElement({
     }
     const rect = node.getBoundingClientRect();
     setNodeSize({ width: rect.width, height: rect.height });
-  }, []);
+    onSizeChange?.(element.id, effectiveNodeWidthPx(rect.width, element.width), rect.height);
+  }, [element.id, element.width, onSizeChange]);
   useLayoutEffect(() => {
     measure();
   }, [measure, element.html, element.width, element.refpoint]);
@@ -101,17 +101,24 @@ function CertificateElement({
   const baseTop = topPxFromPosyMm(element.posy);
   const left = dragOffset ? dragOffset.left : baseLeft;
   const top = dragOffset ? dragOffset.top : baseTop;
-  const commitPosition = useCallback((nextLeft, nextTop, width, height) => {
-    const rect = { left: nextLeft, top: nextTop, width, height };
-    if (isOutOfBounds(rect, page)) {
-      setDragOffset(null);
-      return;
+  const dragTarget = useCallback((drag, clientX, clientY) => {
+    const deltaX = clientX - drag.startClientX;
+    const deltaY = clientY - drag.startClientY;
+    if (Math.abs(deltaX) <= DRAG_THRESHOLD_PX && Math.abs(deltaY) <= DRAG_THRESHOLD_PX) {
+      return null;
     }
-    const posx = posxMmFromLeftPx(nextLeft, element.refpoint, width);
-    const posy = posyMmFromTopPx(nextTop);
-    setDragOffset(null);
-    onPositionChange(element.id, posx, posy);
-  }, [element.id, element.refpoint, onPositionChange, page]);
+    return constrainPosition(
+      {
+        posx: element.posx + pxToMm(deltaX),
+        posy: element.posy + pxToMm(deltaY)
+      },
+      { posx: element.posx, posy: element.posy },
+      element.refpoint,
+      drag.width,
+      drag.height,
+      page
+    );
+  }, [element.posx, element.posy, element.refpoint, page]);
   const handlePointerDown = useCallback((event) => {
     if (event.button !== 0) {
       return;
@@ -129,25 +136,30 @@ function CertificateElement({
       startClientY: event.clientY,
       originLeft: left,
       originTop: top,
-      width: rect.width,
+      width: effectiveNodeWidthPx(rect.width, element.width),
       height: rect.height
     };
     skipClickRef.current = true;
     setDragOffset({ left, top });
     onSelect(element.id);
-  }, [element.id, left, onSelect, top]);
+  }, [element.id, element.width, left, onSelect, top]);
   const handlePointerMove = useCallback((event) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
     }
-    const deltaX = event.clientX - drag.startClientX;
-    const deltaY = event.clientY - drag.startClientY;
+    const target = dragTarget(drag, event.clientX, event.clientY);
+    if (!target) {
+      setDragOffset({ left: drag.originLeft, top: drag.originTop });
+      onDragPreview?.(element.id, null);
+      return;
+    }
     setDragOffset({
-      left: drag.originLeft + deltaX,
-      top: drag.originTop + deltaY
+      left: leftPxFromPosxMm(target.posx, element.refpoint, drag.width),
+      top: topPxFromPosyMm(target.posy)
     });
-  }, []);
+    onDragPreview?.(element.id, target);
+  }, [dragTarget, element.id, element.refpoint, onDragPreview]);
   const handlePointerUp = useCallback((event) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) {
@@ -158,16 +170,13 @@ function CertificateElement({
     if (node?.hasPointerCapture(event.pointerId)) {
       node.releasePointerCapture(event.pointerId);
     }
-    const deltaX = event.clientX - drag.startClientX;
-    const deltaY = event.clientY - drag.startClientY;
-    const nextLeft = drag.originLeft + deltaX;
-    const nextTop = drag.originTop + deltaY;
-    if (Math.abs(deltaX) > DRAG_THRESHOLD_PX || Math.abs(deltaY) > DRAG_THRESHOLD_PX) {
-      commitPosition(nextLeft, nextTop, drag.width, drag.height);
-    } else {
-      setDragOffset(null);
+    const target = dragTarget(drag, event.clientX, event.clientY);
+    setDragOffset(null);
+    onDragPreview?.(element.id, null);
+    if (target) {
+      onPositionChange(element.id, target.posx, target.posy, target.constrained);
     }
-  }, [commitPosition]);
+  }, [dragTarget, element.id, onDragPreview, onPositionChange]);
   const handlePointerCancel = useCallback((event) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) {
@@ -180,7 +189,8 @@ function CertificateElement({
       node.releasePointerCapture(event.pointerId);
     }
     setDragOffset(null);
-  }, []);
+    onDragPreview?.(element.id, null);
+  }, [element.id, onDragPreview]);
   const handleClick = useCallback(() => {
     if (skipClickRef.current) {
       skipClickRef.current = false;
@@ -200,25 +210,23 @@ function CertificateElement({
       return;
     }
     const nudgeMm = event.shiftKey ? KEYBOARD_NUDGE_MM_LARGE : KEYBOARD_NUDGE_MM;
-    const nudgePx = mmToPx(nudgeMm);
-    let nextLeft = left;
-    let nextTop = top;
+    let { posx, posy } = element;
     let handled = false;
     switch (event.key) {
       case "ArrowLeft":
-        nextLeft -= nudgePx;
+        posx -= nudgeMm;
         handled = true;
         break;
       case "ArrowRight":
-        nextLeft += nudgePx;
+        posx += nudgeMm;
         handled = true;
         break;
       case "ArrowUp":
-        nextTop -= nudgePx;
+        posy -= nudgeMm;
         handled = true;
         break;
       case "ArrowDown":
-        nextTop += nudgePx;
+        posy += nudgeMm;
         handled = true;
         break;
       default:
@@ -229,26 +237,26 @@ function CertificateElement({
     }
     event.preventDefault();
     onSelect(element.id);
-    const width = nodeSize.width || widthPx;
-    const height = nodeSize.height || 1;
-    const clamped = clampRectToPage({ left: nextLeft, top: nextTop, width, height }, page);
-    const effectiveWidth = effectiveNodeWidthPx(width, element.width);
-    const posx = posxMmFromLeftPx(clamped.left, element.refpoint, effectiveWidth);
-    const posy = posyMmFromTopPx(clamped.top);
-    onPositionChange(element.id, posx, posy);
+    const target = constrainPosition(
+      { posx, posy },
+      { posx: element.posx, posy: element.posy },
+      element.refpoint,
+      widthPx,
+      nodeSize.height,
+      page
+    );
+    onPositionChange(element.id, target.posx, target.posy, target.constrained);
   }, [
     element.id,
+    element.posx,
+    element.posy,
     element.refpoint,
-    element.width,
-    left,
     nodeSize.height,
-    nodeSize.width,
     onDeselect,
     onPositionChange,
     onSelect,
     page,
     selected,
-    top,
     widthPx
   ]);
   const className = [
@@ -276,7 +284,7 @@ function CertificateElement({
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-        lineNumber: 347,
+        lineNumber: 367,
         columnNumber: 13
       },
       this
@@ -317,7 +325,7 @@ function CertificateElement({
     false,
     {
       fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-      lineNumber: 362,
+      lineNumber: 382,
       columnNumber: 9
     },
     this
@@ -327,7 +335,7 @@ function CertificateElement({
     indicator
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-    lineNumber: 399,
+    lineNumber: 419,
     columnNumber: 9
   }, this);
 }

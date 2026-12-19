@@ -22,6 +22,7 @@
 
 import {act, render, screen} from '@testing-library/react';
 import CertificateElement from '../src/CertificateElement';
+import {positionLimitsMm} from '../src/position';
 import type {CertificateElement as CertificateElementData, CertificatePage} from '../src/types';
 
 const page: CertificatePage = {
@@ -186,7 +187,7 @@ describe('CertificateElement pointer interaction', () => {
 
         expect(onSelect).toHaveBeenCalledTimes(1);
         expect(onSelect).toHaveBeenCalledWith(21);
-        expect(onPositionChange).toHaveBeenCalledWith(21, expect.any(Number), expect.any(Number));
+        expect(onPositionChange).toHaveBeenCalledWith(21, expect.any(Number), expect.any(Number), false);
     });
 
     it('commits a drag and selects once when movement is only observed at pointerup', () => {
@@ -208,7 +209,7 @@ describe('CertificateElement pointer interaction', () => {
         // is only visible from the pointerdown/pointerup coordinates.
         firePointerSequence(node, {downX: 50, downY: 10, upX: 90, upY: 40});
 
-        expect(onPositionChange).toHaveBeenCalledWith(21, expect.any(Number), expect.any(Number));
+        expect(onPositionChange).toHaveBeenCalledWith(21, expect.any(Number), expect.any(Number), false);
         expect(onSelect).toHaveBeenCalledTimes(1);
     });
 
@@ -528,5 +529,153 @@ describe('CertificateElement pointer interaction', () => {
 
         expect(node).not.toHaveClass('is-selected');
         expect(node).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    describe('position constraints', () => {
+        const marginPage: CertificatePage = {width: 210, height: 297, leftmargin: 10, rightmargin: 10};
+
+        /**
+         * Renders the element on the margin page.
+         *
+         * @param overrides Element property overrides.
+         * @returns Callback mocks and the element node.
+         */
+        function renderOnMarginPage(overrides: Partial<CertificateElementData> = {}) {
+            const onPositionChange = jest.fn();
+            const onDragPreview = jest.fn();
+            render(
+                <CertificateElement
+                    element={{...element, ...overrides}}
+                    page={marginPage}
+                    onPositionChange={onPositionChange}
+                    onDragPreview={onDragPreview}
+                    selected={true}
+                    onSelect={jest.fn()}
+                    onDeselect={jest.fn()}
+                />,
+            );
+
+            return {onPositionChange, onDragPreview, node: screen.getByRole('button', {name: 'Course name'})};
+        }
+
+        /**
+         * Presses an arrow key on a node.
+         *
+         * @param node Target node.
+         * @param key Arrow key name.
+         * @param shiftKey Whether Shift is held.
+         */
+        function nudge(node: Element, key: string, shiftKey = false) {
+            act(() => {
+                node.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key, shiftKey}));
+            });
+        }
+
+        it.each([0, 1, 2])('nudges by exactly 1 mm, or 5 mm with Shift, for refpoint %i', (refpoint) => {
+            const {onPositionChange, node} = renderOnMarginPage({refpoint, posx: 100, posy: 100});
+
+            nudge(node, 'ArrowRight');
+            nudge(node, 'ArrowLeft', true);
+            nudge(node, 'ArrowUp');
+            nudge(node, 'ArrowDown', true);
+
+            expect(onPositionChange.mock.calls).toEqual([
+                [21, 101, 100, false],
+                [21, 95, 100, false],
+                [21, 100, 99, false],
+                [21, 100, 105, false],
+            ]);
+        });
+
+        it.each([0, 1, 2])('stops drags and nudges at the same margin limits for refpoint %i', (refpoint) => {
+            const limits = positionLimitsMm(refpoint, 100, 20, marginPage);
+            const {onPositionChange, onDragPreview, node} = renderOnMarginPage({refpoint, posx: 100, posy: 100});
+
+            firePointerSequence(node, {downX: 50, downY: 10, moveX: 3000, moveY: 3000, upX: 3000, upY: 3000});
+
+            expect(onDragPreview).toHaveBeenCalledWith(21, {posx: limits.maxx, posy: limits.maxy, constrained: true});
+            expect(onDragPreview).toHaveBeenLastCalledWith(21, null);
+            expect(onPositionChange).toHaveBeenLastCalledWith(21, limits.maxx, limits.maxy, true);
+
+            firePointerSequence(node, {downX: 50, downY: 10, upX: -3000, upY: -3000});
+            expect(onPositionChange).toHaveBeenLastCalledWith(21, limits.minx, limits.miny, true);
+        });
+
+        it('keeps X unchanged for purely vertical drags of a right-referenced element', () => {
+            const onPositionChange = jest.fn();
+            const props = {
+                page: marginPage,
+                onPositionChange,
+                selected: true,
+                onSelect: jest.fn(),
+                onDeselect: jest.fn(),
+            };
+            const {rerender} = render(<CertificateElement {...props} element={{...element, refpoint: 2, posx: 100, posy: 50}}/>);
+            const node = screen.getByRole('button', {name: 'Course name'});
+
+            // Repeated drags well inside the page, so clamping cannot hide any drift.
+            let posy = 50;
+            for (let i = 0; i < 3; i++) {
+                firePointerSequence(node, {downX: 50, downY: 10, moveX: 50, moveY: 48, upX: 50, upY: 48});
+                expect(onPositionChange).toHaveBeenLastCalledWith(21, 100, posy + 10, false);
+                posy += 10;
+                rerender(<CertificateElement {...props} element={{...element, refpoint: 2, posx: 100, posy}}/>);
+            }
+        });
+
+        it('reports a blocked nudge at the margin without moving the element', () => {
+            const {onPositionChange, node} = renderOnMarginPage({posx: 10, posy: 0});
+
+            nudge(node, 'ArrowLeft');
+            nudge(node, 'ArrowUp');
+
+            expect(onPositionChange.mock.calls).toEqual([
+                [21, 10, 0, true],
+                [21, 10, 0, true],
+            ]);
+        });
+
+        it('shows the constrained position while dragging, snapped to whole millimetres', () => {
+            const {node} = renderOnMarginPage({posx: 20, posy: 30});
+            const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
+
+            act(() => {
+                node.dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                node.dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: -500, clientY: 10}));
+            });
+
+            // Held at the 10 mm left margin rather than following the pointer off the page.
+            expect(parseFloat(node.style.left)).toBeCloseTo(10 * 3.779527559055);
+        });
+
+        it('does not move an out-of-bounds or oversized element on press, click or cancelled drag', () => {
+            // The mocked 100px-wide box at 5 mm is left of the 10 mm margin.
+            const {onPositionChange, node} = renderOnMarginPage({posx: 5, posy: 295});
+            const {left, top} = node.style;
+
+            firePointerSequence(node, {downX: 50, downY: 10, upX: 50, upY: 10});
+            firePointerSequence(node, {downX: 50, downY: 10, moveX: 400, moveY: 400, upX: 400, upY: 400, cancel: true});
+            act(() => {
+                node.click();
+            });
+
+            expect(onPositionChange).not.toHaveBeenCalled();
+            expect(node.style.left).toBe(left);
+            expect(node.style.top).toBe(top);
+        });
+
+        it('lets an out-of-bounds element move back towards the page but not further out', () => {
+            const {onPositionChange, node} = renderOnMarginPage({posx: 5, posy: 295});
+
+            nudge(node, 'ArrowLeft');
+            nudge(node, 'ArrowDown');
+            nudge(node, 'ArrowRight');
+
+            expect(onPositionChange.mock.calls).toEqual([
+                [21, 5, 295, true],
+                [21, 5, 295, true],
+                [21, 6, 295, false],
+            ]);
+        });
     });
 });

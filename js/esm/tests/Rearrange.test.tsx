@@ -636,4 +636,468 @@ describe('Rearrange', () => {
             expect(canvasNode(12)).toHaveClass('is-selected');
         });
     });
+
+    describe('position inspector', () => {
+        const strings: Record<string, string> = {
+            position: 'Position',
+            positionxmm: 'X (mm)',
+            positionymm: 'Y (mm)',
+            positionreftopleft: 'Measured to the top-left corner of the element.',
+            positionreftopcenter: 'Measured to the centre of the top edge of the element.',
+            positionreftopright: 'Measured to the top-right corner of the element.',
+            positionconstrained: 'The position was limited to keep the element within the page margins.',
+            positioninvalid: 'Enter a whole number of millimetres.',
+            positionoutofbounds: 'This element extends beyond the page margins.',
+        };
+
+        let measure: jest.SpyInstance;
+
+        beforeEach(() => {
+            Object.entries(strings).forEach(([key, value]) => mockString(key, 'mod_customcert', value));
+            HTMLElement.prototype.setPointerCapture = jest.fn();
+            HTMLElement.prototype.releasePointerCapture = jest.fn();
+            HTMLElement.prototype.hasPointerCapture = jest.fn(() => true);
+            // Every element preview measures 100px by 20px.
+            measure = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+                left: 0,
+                top: 0,
+                right: 100,
+                bottom: 20,
+                width: 100,
+                height: 20,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+            });
+        });
+
+        afterEach(() => {
+            measure.mockRestore();
+        });
+
+        /**
+         * Returns an inspector coordinate input.
+         *
+         * @param name Accessible name.
+         * @returns Input element.
+         */
+        function coordinate(name: 'X (mm)' | 'Y (mm)'): HTMLInputElement {
+            return screen.getByRole('spinbutton', {name}) as HTMLInputElement;
+        }
+
+        /**
+         * Types a value into a coordinate input and commits it with Enter.
+         *
+         * @param name Accessible name.
+         * @param value Typed value.
+         */
+        function typeCoordinate(name: 'X (mm)' | 'Y (mm)', value: string) {
+            const input = coordinate(name);
+            fireEvent.change(input, {target: {value}});
+            fireEvent.keyDown(input, {key: 'Enter'});
+        }
+
+        it('shows the selected element coordinates and reference point meaning', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+
+            fireEvent.click(listItem(11));
+            expect(await screen.findByRole('heading', {name: 'Position'})).toBeInTheDocument();
+            expect(coordinate('X (mm)').value).toBe('20');
+            expect(coordinate('Y (mm)').value).toBe('30');
+            await waitFor(() => {
+                expect(coordinate('X (mm)')).toHaveAccessibleDescription(expect.stringContaining(strings.positionreftopleft));
+            });
+
+            fireEvent.click(listItem(12));
+            expect(coordinate('X (mm)').value).toBe('40');
+            expect(coordinate('Y (mm)').value).toBe('60');
+            await waitFor(() => {
+                expect(coordinate('X (mm)')).toHaveAccessibleDescription(expect.stringContaining(strings.positionreftopcenter));
+            });
+
+            fireEvent.click(listItem(12));
+            expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+        });
+
+        it('moves the element from typed coordinates and saves them', async() => {
+            const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+            expectRedirect({url: baseProps.editurl});
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            const before = canvasNode(11).style.left;
+
+            typeCoordinate('X (mm)', '50');
+            const input = coordinate('Y (mm)');
+            fireEvent.change(input, {target: {value: '70'}});
+            fireEvent.blur(input);
+
+            expect(coordinate('X (mm)').value).toBe('50');
+            expect(coordinate('Y (mm)').value).toBe('70');
+            expect(canvasNode(11).style.left).not.toBe(before);
+            expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
+            });
+            expect(savePositions).toHaveBeenCalledWith(7, expect.arrayContaining([
+                expect.objectContaining({id: 11, posx: 50, posy: 70}),
+            ]));
+        });
+
+        it('rejects invalid input with visible feedback and keeps the element in place', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            const left = canvasNode(11).style.left;
+
+            typeCoordinate('X (mm)', '12.5');
+
+            // The rejected value stays in its field so it can be corrected.
+            expect(screen.getByRole('status')).toHaveTextContent(strings.positioninvalid);
+            expect(coordinate('X (mm)')).toHaveAttribute('aria-invalid', 'true');
+            expect(coordinate('Y (mm)')).not.toHaveAttribute('aria-invalid');
+            expect(coordinate('X (mm)').value).toBe('12.5');
+            expect(canvasNode(11).style.left).toBe(left);
+
+            fireEvent.blur(coordinate('X (mm)'));
+            expect(coordinate('X (mm)').value).toBe('12.5');
+            expect(canvasNode(11).style.left).toBe(left);
+
+            typeCoordinate('X (mm)', '21');
+            expect(screen.getByRole('status')).toBeEmptyDOMElement();
+            expect(coordinate('X (mm)')).not.toHaveAttribute('aria-invalid');
+        });
+
+        it('clears the error when a rejected value is corrected back to the current value or discarded', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+
+            typeCoordinate('Y (mm)', '1e3');
+            expect(screen.getByRole('status')).toHaveTextContent(strings.positioninvalid);
+            typeCoordinate('Y (mm)', '30');
+            expect(screen.getByRole('status')).toBeEmptyDOMElement();
+            expect(coordinate('Y (mm)')).not.toHaveAttribute('aria-invalid');
+            expect(coordinate('Y (mm)').value).toBe('30');
+
+            typeCoordinate('X (mm)', '1.5');
+            expect(screen.getByRole('status')).toHaveTextContent(strings.positioninvalid);
+            fireEvent.keyDown(coordinate('X (mm)'), {key: 'Escape'});
+            expect(screen.getByRole('status')).toBeEmptyDOMElement();
+            expect(coordinate('X (mm)')).not.toHaveAttribute('aria-invalid');
+            expect(coordinate('X (mm)').value).toBe('20');
+            expect(coordinate('Y (mm)').value).toBe('30');
+        });
+
+        it('drops the error for a discarded rejected value when the element is selected again', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            typeCoordinate('X (mm)', '12.5');
+            expect(screen.getByRole('status')).toHaveTextContent(strings.positioninvalid);
+
+            fireEvent.click(listItem(11));
+            expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+            fireEvent.click(listItem(11));
+
+            expect(coordinate('X (mm)').value).toBe('20');
+            expect(screen.getByRole('status')).toBeEmptyDOMElement();
+            expect(coordinate('X (mm)')).not.toHaveAttribute('aria-invalid');
+
+            // Selecting another element and coming back behaves the same.
+            typeCoordinate('Y (mm)', 'x');
+            fireEvent.click(listItem(12));
+            fireEvent.click(listItem(11));
+            expect(screen.getByRole('status')).toBeEmptyDOMElement();
+        });
+
+        describe('unconfirmed typed values when a button is used', () => {
+            // Values are typed without Enter or blur, as in browsers where clicking a button does not move focus.
+            it.each([
+                ['Save and close', baseProps.editurl],
+                ['Save and continue', baseProps.rearrangeurl],
+            ])('%s saves the typed position', async(button, url) => {
+                const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+                expectRedirect({url});
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(12));
+                fireEvent.change(coordinate('X (mm)'), {target: {value: '70'}});
+                fireEvent.change(coordinate('Y (mm)'), {target: {value: '80'}});
+
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: button}));
+                });
+
+                expect(savePositions).toHaveBeenCalledWith(7, [
+                    {id: 11, posx: 20, posy: 30},
+                    {id: 12, posx: 70, posy: 80},
+                ]);
+            });
+
+            it('saves the constrained position when the typed value is beyond the margins', async() => {
+                const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+                expectRedirect({url: baseProps.editurl});
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
+                fireEvent.change(coordinate('X (mm)'), {target: {value: '1000'}});
+
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
+                });
+
+                expect(savePositions).toHaveBeenCalledWith(7, expect.arrayContaining([
+                    expect.objectContaining({id: 11, posx: 173, posy: 30}),
+                ]));
+            });
+
+            it.each(['Save and close', 'Save and continue', 'Edit element'])(
+                '%s is blocked with visible feedback when a typed value is invalid',
+                async(button) => {
+                    const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+                    const fetchOne = jest.spyOn(Ajax, 'fetchOne');
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+                    fireEvent.click(listItem(11));
+                    fireEvent.change(coordinate('X (mm)'), {target: {value: '30'}});
+                    fireEvent.change(coordinate('Y (mm)'), {target: {value: '-'}});
+
+                    await act(async() => {
+                        fireEvent.click(screen.getByRole('button', {name: button}));
+                    });
+
+                    expect(savePositions).not.toHaveBeenCalled();
+                    expect(fetchOne).not.toHaveBeenCalled();
+                    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                    expect(screen.getByRole('status')).toHaveTextContent(strings.positioninvalid);
+                    expect(coordinate('Y (mm)')).toHaveAttribute('aria-invalid', 'true');
+                    expect(coordinate('Y (mm)')).toHaveFocus();
+                    // Nothing is applied while any typed value is rejected.
+                    expect(coordinate('X (mm)').value).toBe('30');
+                    expect(canvasNode(11).style.left).toBe(`${20 * 3.779527559055}px`);
+                },
+            );
+
+            it.each(['Save and close', 'Save and continue', 'Edit element'])(
+                '%s is blocked by a rejected X after a valid Y is committed by blur',
+                async(button) => {
+                    const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+                    const fetchOne = jest.spyOn(Ajax, 'fetchOne');
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+                    fireEvent.click(listItem(11));
+
+                    // Blur fires before the click, as in browsers that move focus to the button.
+                    fireEvent.change(coordinate('X (mm)'), {target: {value: '12.5'}});
+                    fireEvent.blur(coordinate('X (mm)'));
+                    fireEvent.change(coordinate('Y (mm)'), {target: {value: '40'}});
+                    fireEvent.blur(coordinate('Y (mm)'));
+
+                    expect(coordinate('Y (mm)').value).toBe('40');
+                    expect(coordinate('X (mm)').value).toBe('12.5');
+                    expect(coordinate('X (mm)')).toHaveAttribute('aria-invalid', 'true');
+                    expect(screen.getByRole('status')).toHaveTextContent(strings.positioninvalid);
+
+                    await act(async() => {
+                        fireEvent.click(screen.getByRole('button', {name: button}));
+                    });
+
+                    expect(savePositions).not.toHaveBeenCalled();
+                    expect(fetchOne).not.toHaveBeenCalled();
+                    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                    expect(screen.getByRole('status')).toHaveTextContent(strings.positioninvalid);
+                    expect(coordinate('X (mm)')).toHaveAttribute('aria-invalid', 'true');
+                    expect(coordinate('X (mm)')).toHaveFocus();
+                    expect(coordinate('X (mm)').value).toBe('12.5');
+                },
+            );
+
+            it('Edit element opens the form with the typed position', async() => {
+                jest.spyOn(Ajax, 'fetchOne').mockResolvedValue({
+                    html: '<form id="editelementform"><input id="id_posx" value="40"><input id="id_posy" value="60">'
+                        + '<button type="submit" id="id_savechanges">Save</button></form>',
+                    javascript: '',
+                });
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(12));
+                fireEvent.change(coordinate('Y (mm)'), {target: {value: '90'}});
+
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Edit element'}));
+                });
+
+                const dialog = await screen.findByRole('dialog');
+                await waitFor(() => {
+                    expect(dialog.querySelector<HTMLInputElement>('#id_posy')?.value).toBe('90');
+                });
+                expect(dialog.querySelector<HTMLInputElement>('#id_posx')?.value).toBe('40');
+            });
+        });
+
+        it('renders the inspector after the canvas so selecting does not shift the canvas', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const pdf = document.getElementById('pdf') as HTMLElement;
+            const pdfTop = pdf.compareDocumentPosition(listItem(11));
+
+            fireEvent.click(canvasNode(11));
+            const inspector = screen.getByRole('heading', {name: 'Position'}).closest('section') as HTMLElement;
+
+            expect(pdf.compareDocumentPosition(inspector) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+            expect(pdf.compareDocumentPosition(listItem(11))).toBe(pdfTop);
+        });
+
+        it('restores the current value on Escape without moving the element', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            const input = coordinate('Y (mm)');
+
+            fireEvent.change(input, {target: {value: '99'}});
+            fireEvent.keyDown(input, {key: 'Escape'});
+            fireEvent.blur(input);
+
+            expect(input.value).toBe('30');
+            expect(canvasNode(11)).toHaveClass('is-selected');
+        });
+
+        it.each([
+            [0, 173],
+            [1, 186],
+            [2, 200],
+        ])('constrains typed, nudged and dragged positions identically for refpoint %i', async(refpoint, maxx) => {
+            const props = {
+                ...baseProps,
+                elements: [{...baseProps.elements[0], refpoint, posx: 100, posy: 100}],
+            };
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+
+            typeCoordinate('X (mm)', '1000');
+            expect(coordinate('X (mm)').value).toBe(String(maxx));
+            expect(screen.getByRole('status')).toHaveTextContent(strings.positionconstrained);
+
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+            expect(coordinate('X (mm)').value).toBe(String(maxx));
+            expect(screen.getByRole('status')).toHaveTextContent(strings.positionconstrained);
+
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowLeft'});
+            expect(coordinate('X (mm)').value).toBe(String(maxx - 1));
+            expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+            const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
+            act(() => {
+                canvasNode(11).dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                canvasNode(11).dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 3000, clientY: 10}));
+            });
+            expect(coordinate('X (mm)').value).toBe(String(maxx));
+            expect(screen.getByRole('status')).toHaveTextContent(strings.positionconstrained);
+        });
+
+        it('discards an unconfirmed typed value when the element is dragged, so a later blur keeps the drag', async() => {
+            const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+            expectRedirect({url: baseProps.editurl});
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            const input = coordinate('X (mm)');
+            input.focus();
+            fireEvent.change(input, {target: {value: '50'}});
+            const node = canvasNode(11);
+            const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
+
+            // The pointer press prevents default, so the input keeps focus during the drag.
+            act(() => {
+                node.dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                // About 10 mm right and 5 mm down.
+                node.dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 88, clientY: 29}));
+            });
+            expect(input).toHaveFocus();
+            expect(input.value).toBe('30');
+            expect(coordinate('Y (mm)').value).toBe('35');
+
+            act(() => {
+                node.dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 88, clientY: 29}));
+            });
+            fireEvent.blur(input);
+
+            expect(input.value).toBe('30');
+            expect(coordinate('Y (mm)').value).toBe('35');
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
+            });
+            expect(savePositions).toHaveBeenCalledWith(7, expect.arrayContaining([
+                expect.objectContaining({id: 11, posx: 30, posy: 35}),
+            ]));
+        });
+
+        it('discards an unconfirmed typed value when the element is nudged', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            const input = coordinate('Y (mm)');
+            fireEvent.change(input, {target: {value: '90'}});
+
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+            expect(input.value).toBe('30');
+            fireEvent.blur(input);
+
+            expect(coordinate('X (mm)').value).toBe('21');
+            expect(input.value).toBe('30');
+        });
+
+        it('shows live coordinates while dragging and restores them when the drag is cancelled', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const node = canvasNode(11);
+            const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
+
+            act(() => {
+                node.dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                // About 10 mm right and 5 mm down.
+                node.dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 88, clientY: 29}));
+            });
+            expect(coordinate('X (mm)').value).toBe('30');
+            expect(coordinate('Y (mm)').value).toBe('35');
+
+            act(() => {
+                node.dispatchEvent(new MouseEvent('pointercancel', pointer));
+            });
+            expect(coordinate('X (mm)').value).toBe('20');
+            expect(coordinate('Y (mm)').value).toBe('30');
+        });
+
+        it('explains an out-of-bounds element without moving it on load or selection', async() => {
+            const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+            expectRedirect({url: baseProps.editurl});
+            const props = {
+                ...baseProps,
+                elements: [{...baseProps.elements[0], posx: 2, posy: 295}],
+            };
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+            const {left, top} = canvasNode(11).style;
+
+            fireEvent.click(canvasNode(11));
+            fireEvent.click(listItem(11));
+            fireEvent.click(listItem(11));
+
+            expect(screen.getByRole('status')).toHaveTextContent(strings.positionoutofbounds);
+            expect(coordinate('X (mm)').value).toBe('2');
+            expect(coordinate('Y (mm)').value).toBe('295');
+            expect(canvasNode(11).style.left).toBe(left);
+            expect(canvasNode(11).style.top).toBe(top);
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
+            });
+            expect(savePositions).toHaveBeenCalledWith(7, [{id: 11, posx: 2, posy: 295}]);
+        });
+    });
 });

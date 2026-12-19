@@ -40,7 +40,14 @@ import {getString, getStrings} from '@moodle/lms/core/stringUtils';
 import {redirect} from '@moodle/lms/core/location';
 import CertificateElement from './CertificateElement';
 import EditElementModal from './EditElementModal';
-import {isRectVisibleWithin, mmToPx} from './position';
+import PositionInspector, {type PositionFeedback, type PositionInspectorHandle} from './PositionInspector';
+import {
+    constrainPosition,
+    isPositionOutOfBounds,
+    isRectVisibleWithin,
+    mmToPx,
+    type ConstrainedPosition,
+} from './position';
 import {notifyException, savePositions} from './repository';
 import type {
     CertificateElement as CertificateElementData,
@@ -81,7 +88,20 @@ export default function Rearrange(props: RearrangeProps) {
     const [selectedTemplate, setSelectedTemplate] = useState('Selected element: {$a}');
     const [fallbackNames, setFallbackNames] = useState<Record<number, string>>({});
     const [selectionLayer, setSelectionLayer] = useState<HTMLDivElement | null>(null);
+    // Rendered element sizes in pixels, reported by the canvas, for bounds checks on typed positions.
+    const [sizes, setSizes] = useState<Record<number, {width: number; height: number}>>({});
+    const [dragPreview, setDragPreview] = useState<(ConstrainedPosition & {id: number}) | null>(null);
+    const [positionFeedback, setPositionFeedback] = useState<{id: number; feedback: PositionFeedback} | null>(null);
+    const [feedbackSelectionId, setFeedbackSelectionId] = useState<number | null>(null);
+    // Rejected typed values are discarded with the inspector when the selection changes, so drop their error too.
+    if (feedbackSelectionId !== selectedId) {
+        setFeedbackSelectionId(selectedId);
+        if (positionFeedback?.feedback === 'invalid') {
+            setPositionFeedback(null);
+        }
+    }
     const canvasWrapReference = useRef<HTMLDivElement | null>(null);
+    const inspectorReference = useRef<PositionInspectorHandle | null>(null);
     const panelHeadingId = useId();
     const selectionStatusId = useId();
 
@@ -187,15 +207,95 @@ export default function Rearrange(props: RearrangeProps) {
         ? null
         : elements.find((element) => element.id === editingId) ?? null;
 
-    const handlePositionChange = useCallback((id: number, posx: number, posy: number) => {
+    const handlePositionChange = useCallback((id: number, posx: number, posy: number, constrained: boolean) => {
         setElements((current) => current.map((element) => (
             element.id === id ? {...element, posx, posy} : element
         )));
+        setPositionFeedback(constrained ? {id, feedback: 'constrained'} : null);
+    }, []);
+
+    const handleDragPreview = useCallback((id: number, position: ConstrainedPosition | null) => {
+        // Pointer moves are snapped to whole millimetres, so most of them do not change the preview.
+        setDragPreview(current => {
+            if (position === null) {
+                return null;
+            }
+
+            if (current?.id === id && current.posx === position.posx && current.posy === position.posy
+                && current.constrained === position.constrained) {
+                return current;
+            }
+
+            return {...position, id};
+        });
+        setPositionFeedback(current => {
+            if (!position?.constrained) {
+                return null;
+            }
+
+            return current?.id === id && current.feedback === 'constrained' ? current : {id, feedback: 'constrained'};
+        });
+    }, []);
+
+    const handleSizeChange = useCallback((id: number, width: number, height: number) => {
+        setSizes(current => {
+            const size = current[id] as {width: number; height: number} | undefined;
+            if (size?.width === width && size.height === height) {
+                return current;
+            }
+
+            return {...current, [id]: {width, height}};
+        });
     }, []);
 
     const selectedElement = selectedId === null
         ? null
         : elements.find(element => element.id === selectedId) ?? null;
+
+    const handlePositionInput = useCallback((posx: number, posy: number): CertificateElementData[] => {
+        if (!selectedElement) {
+            return elements;
+        }
+
+        const size = sizes[selectedElement.id] ?? {width: 0, height: 0};
+        const target = constrainPosition(
+            {posx, posy},
+            {posx: selectedElement.posx, posy: selectedElement.posy},
+            selectedElement.refpoint,
+            size.width,
+            size.height,
+            page,
+        );
+        handlePositionChange(selectedElement.id, target.posx, target.posy, target.constrained);
+
+        return elements.map(element => (
+            element.id === selectedElement.id ? {...element, posx: target.posx, posy: target.posy} : element
+        ));
+    }, [elements, handlePositionChange, page, selectedElement, sizes]);
+
+    /**
+     * Apply a typed position that was not confirmed with Enter or blur, which browsers do not always fire
+     * before a button click.
+     *
+     * @returns The elements including that position, or null when a typed value was rejected.
+     */
+    const commitPendingPosition = useCallback((): CertificateElementData[] | null => {
+        const pending = inspectorReference.current?.commitPending() ?? null;
+        if (pending === 'invalid') {
+            return null;
+        }
+
+        return pending === null ? elements : handlePositionInput(pending.posx, pending.posy);
+    }, [elements, handlePositionInput]);
+
+    const handleInvalidPosition = useCallback(() => {
+        if (selectedId !== null) {
+            setPositionFeedback({id: selectedId, feedback: 'invalid'});
+        }
+    }, [selectedId]);
+
+    const selectedSize = selectedElement ? sizes[selectedElement.id] ?? {width: 0, height: 0} : null;
+    const selectedPosition = dragPreview !== null && dragPreview.id === selectedId ? dragPreview : selectedElement;
 
     const handleSelect = useCallback((id: number) => {
         setSelectedId(id);
@@ -251,12 +351,12 @@ export default function Rearrange(props: RearrangeProps) {
     }, []);
 
     const handleEditSelected = useCallback(() => {
-        if (selectedId === null) {
+        if (selectedId === null || commitPendingPosition() === null) {
             return;
         }
 
         setEditingId(selectedId);
-    }, [selectedId]);
+    }, [commitPendingPosition, selectedId]);
 
     const handleCloseEdit = useCallback(() => {
         setEditingId(null);
@@ -269,29 +369,32 @@ export default function Rearrange(props: RearrangeProps) {
         setEditingId(null);
     }, []);
 
-    const collectPositions = useCallback((): ElementPositionValue[] => {
-        return elements.map((element) => ({
-            id: element.id,
-            posx: element.posx,
-            posy: element.posy,
-        }));
-    }, [elements]);
-
     const handleSavePositions = useCallback(async(redirectUrl: string) => {
         if (savingRef.current) {
             return;
         }
+
+        const current = commitPendingPosition();
+        if (current === null) {
+            return;
+        }
+
+        const positions: ElementPositionValue[] = current.map((element) => ({
+            id: element.id,
+            posx: element.posx,
+            posy: element.posy,
+        }));
         savingRef.current = true;
         setSaving(true);
         try {
-            await savePositions(templateid, collectPositions());
+            await savePositions(templateid, positions);
             redirect(redirectUrl);
         } catch (error) {
             savingRef.current = false;
             setSaving(false);
             await notifyException(error);
         }
-    }, [collectPositions, templateid]);
+    }, [commitPendingPosition, templateid]);
 
     const handleSaveAndClose = useCallback(() => {
         void handleSavePositions(editurl);
@@ -416,11 +519,35 @@ export default function Rearrange(props: RearrangeProps) {
                                 selectionLayer={selectionLayer}
                                 onSelect={handleSelect}
                                 onDeselect={handleDeselect}
+                                onDragPreview={handleDragPreview}
+                                onSizeChange={handleSizeChange}
                             />
                         ))}
                         <div ref={setSelectionLayer} className='rearrange-selection-layer' aria-hidden='true'/>
                     </div>
                 </div>
+                {/* After the canvas, so showing it on selection never shifts the canvas under the pointer. */}
+                {selectedElement && selectedPosition && selectedSize && (
+                    <PositionInspector
+                        ref={inspectorReference}
+                        key={selectedElement.id}
+                        position={{posx: selectedPosition.posx, posy: selectedPosition.posy}}
+                        refpoint={selectedElement.refpoint}
+                        outOfBounds={isPositionOutOfBounds(
+                            selectedPosition,
+                            selectedElement.refpoint,
+                            selectedSize.width,
+                            selectedSize.height,
+                            page,
+                        )}
+                        feedback={positionFeedback?.id === selectedElement.id ? positionFeedback.feedback : null}
+                        disabled={saving}
+                        onChange={(posx, posy) => {
+                            handlePositionInput(posx, posy);
+                        }}
+                        onInvalid={handleInvalidPosition}
+                    />
+                )}
             </div>
             {editingElement && (
                 <EditElementModal
