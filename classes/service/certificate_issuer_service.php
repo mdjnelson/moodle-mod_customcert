@@ -113,17 +113,12 @@ final class certificate_issuer_service {
      *   needs_email_processing()) flags for the issue
      */
     public function issue_if_needed(int $customcertid, int $userid): ?object {
-        $issue = $this->find_existing_issue($customcertid, $userid);
+        // Issuance returns the existing issue if there is one, possibly created or processed by another request
+        // since any earlier lookup, so its actual state is read rather than assumed to be new and unprocessed.
+        // Issuance has just marked the issues table for reading from the primary, so this read is current.
+        $this->issues->create($customcertid, $userid);
 
-        if ($issue) {
-            return $issue;
-        }
-
-        // A newly created issue is always explicitly 0 (known, retryable), never NULL -- see
-        // certificate_issue_service::issue_certificate().
-        $issueid = $this->issues->create($customcertid, $userid);
-
-        return (object)['id' => $issueid, 'emailed' => 0, 'studentemailed' => 0];
+        return $this->find_existing_issue($customcertid, $userid);
     }
 
     /**
