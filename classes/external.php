@@ -215,6 +215,7 @@ class external extends external_api {
         // Return generic layout + preview HTML for the rearranger (element-type agnostic).
         return [
             'id' => $instance->get_id(),
+            'name' => $instance->get_name(),
             'posx' => (int)($layout->posx ?? 0),
             'posy' => (int)($layout->posy ?? 0),
             'width' => $instance instanceof stylable_element_interface ? $instance->get_width() : null,
@@ -263,6 +264,7 @@ class external extends external_api {
         return new external_single_structure(
             [
                 'id' => new external_value(PARAM_INT, 'The element id'),
+                'name' => new external_value(PARAM_TEXT, 'The element name'),
                 'posx' => new external_value(PARAM_INT, 'X position in mm'),
                 'posy' => new external_value(PARAM_INT, 'Y position in mm'),
                 'width' => new external_value(PARAM_INT, 'Optional max width in mm', VALUE_REQUIRED, null, NULL_ALLOWED),

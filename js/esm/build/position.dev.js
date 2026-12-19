@@ -141,11 +141,23 @@ function clampRectToPage(rect, page) {
   return { left, top, width, height };
 }
 __name(clampRectToPage, "clampRectToPage");
+function isAxisVisible(start, end, clipStart, clipEnd) {
+  if (start >= clipStart && end <= clipEnd) {
+    return true;
+  }
+  return end - start > clipEnd - clipStart && start < clipEnd && end > clipStart;
+}
+__name(isAxisVisible, "isAxisVisible");
+function isRectVisibleWithin(rect, clips) {
+  return clips.every((clip) => isAxisVisible(rect.left, rect.right, clip.left, clip.right) && isAxisVisible(rect.top, rect.bottom, clip.top, clip.bottom));
+}
+__name(isRectVisibleWithin, "isRectVisibleWithin");
 export {
   alignmentClassName,
   clampRectToPage,
   effectiveNodeWidthPx,
   isOutOfBounds,
+  isRectVisibleWithin,
   leftPxFromPosxMm,
   mmToPx,
   pageBoundariesPx,

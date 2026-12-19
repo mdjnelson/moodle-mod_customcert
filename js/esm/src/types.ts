@@ -97,6 +97,8 @@ export type ElementFormValue = {
 export type SaveElementResult = {
     /** Element instance id. */
     id: number;
+    /** Saved display name. */
+    name: string;
     /** X position in mm. */
     posx: number;
     /** Y position in mm. */

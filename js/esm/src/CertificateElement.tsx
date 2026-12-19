@@ -30,6 +30,7 @@ import {
     type KeyboardEvent as ReactKeyboardEvent,
     type PointerEvent as ReactPointerEvent,
 } from 'react';
+import {createPortal} from 'react-dom';
 import {getString} from '@moodle/lms/core/stringUtils';
 import {
     DRAG_THRESHOLD_PX,
@@ -57,8 +58,14 @@ export type CertificateElementProps = {
     page: CertificatePage;
     /** Called when the user finishes a drag or keyboard move. */
     onPositionChange: (id: number, posx: number, posy: number) => void;
-    /** Called when the user activates the element for editing. */
-    onEdit: (id: number) => void;
+    /** Whether this element is the current selection. */
+    selected: boolean;
+    /** Layer above all elements where the selection indicator is drawn, so overlapping elements cannot hide it. */
+    selectionLayer?: HTMLElement | null;
+    /** Called when the user selects the element by click, tap, keyboard, drag or nudge. */
+    onSelect: (id: number) => void;
+    /** Called when the user clears the selection with Escape. */
+    onDeselect: () => void;
 };
 
 type DragState = {
@@ -81,7 +88,10 @@ export default function CertificateElement({
     element,
     page,
     onPositionChange,
-    onEdit,
+    selected,
+    selectionLayer = null,
+    onSelect,
+    onDeselect,
 }: CertificateElementProps) {
     const nodeRef = useRef<HTMLDivElement | null>(null);
     const dragRef = useRef<DragState | null>(null);
@@ -183,9 +193,11 @@ export default function CertificateElement({
             width: rect.width,
             height: rect.height,
         };
-        skipClickRef.current = false;
+        // The press selects the element, so the click that follows this pointer gesture is ignored.
+        skipClickRef.current = true;
         setDragOffset({left, top});
-    }, [left, top]);
+        onSelect(element.id);
+    }, [element.id, left, onSelect, top]);
 
     const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
         const drag = dragRef.current;
@@ -194,9 +206,6 @@ export default function CertificateElement({
         }
         const deltaX = event.clientX - drag.startClientX;
         const deltaY = event.clientY - drag.startClientY;
-        if (Math.abs(deltaX) > DRAG_THRESHOLD_PX || Math.abs(deltaY) > DRAG_THRESHOLD_PX) {
-            skipClickRef.current = true;
-        }
         setDragOffset({
             left: drag.originLeft + deltaX,
             top: drag.originTop + deltaY,
@@ -218,10 +227,6 @@ export default function CertificateElement({
         const nextLeft = drag.originLeft + deltaX;
         const nextTop = drag.originTop + deltaY;
         if (Math.abs(deltaX) > DRAG_THRESHOLD_PX || Math.abs(deltaY) > DRAG_THRESHOLD_PX) {
-            // Movement past the threshold may only be observed here (e.g. no intermediate
-            // pointermove was processed before pointerup); ensure the subsequent click is
-            // still ignored so a completed drag never also opens the editor.
-            skipClickRef.current = true;
             commitPosition(nextLeft, nextTop, drag.width, drag.height);
         } else {
             setDragOffset(null);
@@ -229,9 +234,9 @@ export default function CertificateElement({
     }, [commitPosition]);
 
     /**
-     * A cancelled pointer gesture (e.g. the browser takes over for a system gesture) must
-     * never be treated as a completed drag: release capture, clear drag state and the
-     * temporary offset, and do not commit any position.
+     * A cancelled pointer gesture (e.g. the browser takes over for a system gesture, or pointer
+     * capture is lost) must never be treated as a completed drag: release capture, clear drag
+     * state and the temporary offset, and do not commit any position.
      */
     const handlePointerCancel = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
         const drag = dragRef.current;
@@ -252,13 +257,20 @@ export default function CertificateElement({
             skipClickRef.current = false;
             return;
         }
-        onEdit(element.id);
-    }, [element.id, onEdit]);
+
+        onSelect(element.id);
+    }, [element.id, onSelect]);
 
     const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
         if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
-            onEdit(element.id);
+            onSelect(element.id);
+            return;
+        }
+
+        if (event.key === 'Escape' && selected) {
+            event.preventDefault();
+            onDeselect();
             return;
         }
 
@@ -294,6 +306,7 @@ export default function CertificateElement({
         }
 
         event.preventDefault();
+        onSelect(element.id);
         const width = nodeSize.width || widthPx;
         const height = nodeSize.height || 1;
         const clamped = clampRectToPage({left: nextLeft, top: nextTop, width, height}, page);
@@ -308,9 +321,11 @@ export default function CertificateElement({
         left,
         nodeSize.height,
         nodeSize.width,
-        onEdit,
+        onDeselect,
         onPositionChange,
+        onSelect,
         page,
+        selected,
         top,
         widthPx,
     ]);
@@ -320,13 +335,30 @@ export default function CertificateElement({
         refpointClassName(element.refpoint),
         alignmentClassName(element.alignment),
         dragOffset ? 'is-dragging' : '',
+        selected ? 'is-selected' : '',
     ].filter(Boolean).join(' ');
 
     const label = element.name
         ? `${element.name}`
         : defaultName;
 
-    return (
+    const indicator = selected && selectionLayer
+        ? createPortal(
+            <div
+                className={`rearrange-selection-indicator ${refpointClassName(element.refpoint)}`}
+                data-elementid={element.id}
+                style={{
+                    left,
+                    top,
+                    width: nodeSize.width,
+                    height: nodeSize.height,
+                }}
+            />,
+            selectionLayer,
+        )
+        : null;
+
+    const preview = (
         <div
             ref={nodeRef}
             id={`element-${element.id}`}
@@ -336,6 +368,7 @@ export default function CertificateElement({
             tabIndex={0}
             aria-label={label}
             aria-roledescription={draggableLabel}
+            aria-pressed={selected}
             aria-grabbed={dragOffset ? true : undefined}
             style={{
                 left,
@@ -349,6 +382,7 @@ export default function CertificateElement({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerCancel}
+            onLostPointerCapture={handlePointerCancel}
             onClick={handleClick}
             onKeyDown={handleKeyDown}
             // The server-rendered preview HTML from each element plugin's render_html() stays
@@ -359,5 +393,12 @@ export default function CertificateElement({
             // via the "pointer-events: none" CSS rule on ".element *".
             dangerouslySetInnerHTML={{__html: element.html}}
         />
+    );
+
+    return (
+        <>
+            {preview}
+            {indicator}
+        </>
     );
 }

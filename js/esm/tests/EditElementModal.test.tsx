@@ -38,6 +38,7 @@ const element: CertificateElement = {
 
 const savedElement: SaveElementResult = {
     id: 12,
+    name: 'Student name',
     posx: 40,
     posy: 60,
     width: 50,

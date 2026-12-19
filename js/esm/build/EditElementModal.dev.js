@@ -179,6 +179,7 @@ function EditElementModal({
       await resetFormDirtyStates();
       onSaved({
         id: saved.id,
+        name: saved.name,
         html: saved.html,
         width: saved.width,
         refpoint: saved.refpoint,
@@ -213,7 +214,7 @@ function EditElementModal({
             /* @__PURE__ */ jsxDEV("div", { className: "modal-header", children: [
               /* @__PURE__ */ jsxDEV("h2", { id: titleId, className: "modal-title h5 mb-0", children: title }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-                lineNumber: 285,
+                lineNumber: 286,
                 columnNumber: 25
               }, this),
               /* @__PURE__ */ jsxDEV(
@@ -229,24 +230,24 @@ function EditElementModal({
                 false,
                 {
                   fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-                  lineNumber: 286,
+                  lineNumber: 287,
                   columnNumber: 25
                 },
                 this
               )
             ] }, void 0, true, {
               fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-              lineNumber: 284,
+              lineNumber: 285,
               columnNumber: 21
             }, this),
             /* @__PURE__ */ jsxDEV("div", { className: "modal-body", children: [
               loading && /* @__PURE__ */ jsxDEV("div", { className: "text-center p-3", role: "status", children: /* @__PURE__ */ jsxDEV("div", { className: "spinner-border", "aria-hidden": "true" }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-                lineNumber: 297,
+                lineNumber: 298,
                 columnNumber: 33
               }, this) }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-                lineNumber: 296,
+                lineNumber: 297,
                 columnNumber: 29
               }, this),
               /* @__PURE__ */ jsxDEV(
@@ -261,14 +262,14 @@ function EditElementModal({
                 false,
                 {
                   fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-                  lineNumber: 300,
+                  lineNumber: 301,
                   columnNumber: 25
                 },
                 this
               )
             ] }, void 0, true, {
               fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-              lineNumber: 294,
+              lineNumber: 295,
               columnNumber: 21
             }, this)
           ]
@@ -277,13 +278,13 @@ function EditElementModal({
         true,
         {
           fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-          lineNumber: 275,
+          lineNumber: 276,
           columnNumber: 17
         },
         this
       ) }, void 0, false, {
         fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-        lineNumber: 274,
+        lineNumber: 275,
         columnNumber: 13
       }, this)
     },
@@ -291,7 +292,7 @@ function EditElementModal({
     false,
     {
       fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-      lineNumber: 267,
+      lineNumber: 268,
       columnNumber: 9
     },
     this

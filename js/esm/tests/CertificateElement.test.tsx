@@ -124,34 +124,38 @@ describe('CertificateElement pointer interaction', () => {
         });
     });
 
-    it('opens the editor on a stationary pointer down/up', () => {
-        const onEdit = jest.fn();
+    it('selects the element on a stationary pointer down/up', () => {
+        const onSelect = jest.fn();
         const onPositionChange = jest.fn();
         render(
             <CertificateElement
                 element={element}
                 page={page}
                 onPositionChange={onPositionChange}
-                onEdit={onEdit}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
             />,
         );
         const node = screen.getByRole('button', {name: 'Course name'});
 
         firePointerSequence(node, {downX: 50, downY: 10, upX: 50, upY: 10});
 
-        expect(onEdit).toHaveBeenCalledWith(21);
+        expect(onSelect).toHaveBeenCalledWith(21);
         expect(onPositionChange).not.toHaveBeenCalled();
     });
 
-    it('still opens the editor when the pointer moves slightly during a click', () => {
-        const onEdit = jest.fn();
+    it('still selects the element when the pointer moves slightly during a click', () => {
+        const onSelect = jest.fn();
         const onPositionChange = jest.fn();
         render(
             <CertificateElement
                 element={element}
                 page={page}
                 onPositionChange={onPositionChange}
-                onEdit={onEdit}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
             />,
         );
         const node = screen.getByRole('button', {name: 'Course name'});
@@ -159,38 +163,43 @@ describe('CertificateElement pointer interaction', () => {
         // Small incidental movement (well under the drag threshold) during a real click.
         firePointerSequence(node, {downX: 50, downY: 10, moveX: 52, moveY: 11, upX: 52, upY: 11});
 
-        expect(onEdit).toHaveBeenCalledWith(21);
+        expect(onSelect).toHaveBeenCalledWith(21);
         expect(onPositionChange).not.toHaveBeenCalled();
     });
 
-    it('treats a deliberate large pointer movement as a drag, not a click', () => {
-        const onEdit = jest.fn();
+    it('treats a deliberate large pointer movement as a drag that selects the element once', () => {
+        const onSelect = jest.fn();
         const onPositionChange = jest.fn();
         render(
             <CertificateElement
                 element={element}
                 page={page}
                 onPositionChange={onPositionChange}
-                onEdit={onEdit}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
             />,
         );
         const node = screen.getByRole('button', {name: 'Course name'});
 
         firePointerSequence(node, {downX: 50, downY: 10, moveX: 90, moveY: 40, upX: 90, upY: 40});
 
-        expect(onEdit).not.toHaveBeenCalled();
+        expect(onSelect).toHaveBeenCalledTimes(1);
+        expect(onSelect).toHaveBeenCalledWith(21);
         expect(onPositionChange).toHaveBeenCalledWith(21, expect.any(Number), expect.any(Number));
     });
 
-    it('commits a drag but does not open the editor when movement is only observed at pointerup', () => {
-        const onEdit = jest.fn();
+    it('commits a drag and selects once when movement is only observed at pointerup', () => {
+        const onSelect = jest.fn();
         const onPositionChange = jest.fn();
         render(
             <CertificateElement
                 element={element}
                 page={page}
                 onPositionChange={onPositionChange}
-                onEdit={onEdit}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
             />,
         );
         const node = screen.getByRole('button', {name: 'Course name'});
@@ -200,21 +209,24 @@ describe('CertificateElement pointer interaction', () => {
         firePointerSequence(node, {downX: 50, downY: 10, upX: 90, upY: 40});
 
         expect(onPositionChange).toHaveBeenCalledWith(21, expect.any(Number), expect.any(Number));
-        expect(onEdit).not.toHaveBeenCalled();
+        expect(onSelect).toHaveBeenCalledTimes(1);
     });
 
-    it('does not commit a position or open the editor when the pointer gesture is cancelled', () => {
-        const onEdit = jest.fn();
+    it('restores the original position without committing when the pointer gesture is cancelled', () => {
+        const onSelect = jest.fn();
         const onPositionChange = jest.fn();
         render(
             <CertificateElement
                 element={element}
                 page={page}
                 onPositionChange={onPositionChange}
-                onEdit={onEdit}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
             />,
         );
         const node = screen.getByRole('button', {name: 'Course name'});
+        const {left, top} = node.style;
 
         firePointerSequence(node, {
             downX: 50,
@@ -226,8 +238,129 @@ describe('CertificateElement pointer interaction', () => {
             cancel: true,
         });
 
-        expect(onEdit).not.toHaveBeenCalled();
         expect(onPositionChange).not.toHaveBeenCalled();
+        expect(node.style.left).toBe(left);
+        expect(node.style.top).toBe(top);
+        expect(node).not.toHaveClass('is-dragging');
+    });
+
+    it('restores the original position without committing when pointer capture is lost mid-drag', () => {
+        const onPositionChange = jest.fn();
+        render(
+            <CertificateElement
+                element={element}
+                page={page}
+                onPositionChange={onPositionChange}
+                selected={false}
+                onSelect={jest.fn()}
+                onDeselect={jest.fn()}
+            />,
+        );
+        const node = screen.getByRole('button', {name: 'Course name'});
+        const {left, top} = node.style;
+        const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
+
+        act(() => {
+            node.dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+            node.dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 90, clientY: 40}));
+        });
+        expect(node.style.left).not.toBe(left);
+
+        act(() => {
+            node.dispatchEvent(new MouseEvent('lostpointercapture', pointer));
+            // A late pointerup for the lost gesture must not commit either.
+            node.dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 90, clientY: 40}));
+        });
+
+        expect(onPositionChange).not.toHaveBeenCalled();
+        expect(node.style.left).toBe(left);
+        expect(node.style.top).toBe(top);
+    });
+
+    it('selects the element when it is nudged with the arrow keys', () => {
+        const onSelect = jest.fn();
+        const onPositionChange = jest.fn();
+        render(
+            <CertificateElement
+                element={element}
+                page={page}
+                onPositionChange={onPositionChange}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
+            />,
+        );
+        const node = screen.getByRole('button', {name: 'Course name'});
+
+        act(() => {
+            node.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key: 'ArrowDown'}));
+        });
+
+        expect(onSelect).toHaveBeenCalledWith(21);
+        expect(onPositionChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('selects the element on a click without a preceding pointer press', () => {
+        const onSelect = jest.fn();
+        render(
+            <CertificateElement
+                element={element}
+                page={page}
+                onPositionChange={jest.fn()}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
+            />,
+        );
+        const node = screen.getByRole('button', {name: 'Course name'});
+
+        // Assistive technology can activate a button with a click alone.
+        act(() => {
+            node.click();
+        });
+
+        expect(onSelect).toHaveBeenCalledTimes(1);
+        expect(onSelect).toHaveBeenCalledWith(21);
+    });
+
+    it('draws the selection indicator in the supplied layer, not inside the element', () => {
+        const layer = document.createElement('div');
+        document.body.append(layer);
+        const {rerender} = render(
+            <CertificateElement
+                element={element}
+                page={page}
+                onPositionChange={jest.fn()}
+                selected={true}
+                selectionLayer={layer}
+                onSelect={jest.fn()}
+                onDeselect={jest.fn()}
+            />,
+        );
+        const node = screen.getByRole('button', {name: 'Course name'});
+        const indicator = layer.querySelector('.rearrange-selection-indicator') as HTMLElement;
+
+        expect(indicator).not.toBeNull();
+        expect(indicator).toHaveClass('refpoint-left');
+        expect(indicator.style.left).toBe(node.style.left);
+        expect(indicator.style.top).toBe(node.style.top);
+        expect(indicator.style.width).toBe('100px');
+        expect(indicator.style.height).toBe('20px');
+        expect(node.innerHTML).toBe(element.html);
+
+        rerender(
+            <CertificateElement
+                element={element}
+                page={page}
+                onPositionChange={jest.fn()}
+                selected={false}
+                selectionLayer={layer}
+                onSelect={jest.fn()}
+                onDeselect={jest.fn()}
+            />,
+        );
+        expect(layer.querySelector('.rearrange-selection-indicator')).toBeNull();
+        layer.remove();
     });
 
     it('renders the opaque server-rendered preview directly inside the interactive wrapper', () => {
@@ -244,7 +377,9 @@ describe('CertificateElement pointer interaction', () => {
                 element={element}
                 page={page}
                 onPositionChange={jest.fn()}
-                onEdit={jest.fn()}
+                selected={false}
+                onSelect={jest.fn()}
+                onDeselect={jest.fn()}
             />,
         );
         const node = screen.getByRole('button', {name: 'Course name'});
@@ -256,15 +391,17 @@ describe('CertificateElement pointer interaction', () => {
         expect(node.firstElementChild?.getAttribute('tabindex')).toBeNull();
     });
 
-    it('opens the editor when clicking the reference-point marker area (the wrapper itself)', () => {
-        const onEdit = jest.fn();
+    it('selects the element when clicking the reference-point marker area (the wrapper itself)', () => {
+        const onSelect = jest.fn();
         const onPositionChange = jest.fn();
         render(
             <CertificateElement
                 element={element}
                 page={page}
                 onPositionChange={onPositionChange}
-                onEdit={onEdit}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
             />,
         );
         const node = screen.getByRole('button', {name: 'Course name'});
@@ -273,38 +410,42 @@ describe('CertificateElement pointer interaction', () => {
         // itself, so a click there targets the wrapper directly rather than its content.
         firePointerSequence(node, {downX: 5, downY: 2, upX: 5, upY: 2});
 
-        expect(onEdit).toHaveBeenCalledTimes(1);
-        expect(onEdit).toHaveBeenCalledWith(21);
+        expect(onSelect).toHaveBeenCalledTimes(1);
+        expect(onSelect).toHaveBeenCalledWith(21);
         expect(onPositionChange).not.toHaveBeenCalled();
     });
 
-    it('does not fire onEdit more than once for a single click', () => {
-        const onEdit = jest.fn();
+    it('does not fire onSelect more than once for a single click', () => {
+        const onSelect = jest.fn();
         const onPositionChange = jest.fn();
         render(
             <CertificateElement
                 element={element}
                 page={page}
                 onPositionChange={onPositionChange}
-                onEdit={onEdit}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
             />,
         );
         const node = screen.getByRole('button', {name: 'Course name'});
 
         firePointerSequence(node, {downX: 50, downY: 10, upX: 50, upY: 10});
 
-        expect(onEdit).toHaveBeenCalledTimes(1);
+        expect(onSelect).toHaveBeenCalledTimes(1);
     });
 
-    it('opens the editor when Enter is pressed', () => {
-        const onEdit = jest.fn();
+    it('selects the element when Enter is pressed', () => {
+        const onSelect = jest.fn();
         const onPositionChange = jest.fn();
         render(
             <CertificateElement
                 element={element}
                 page={page}
                 onPositionChange={onPositionChange}
-                onEdit={onEdit}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
             />,
         );
         const node = screen.getByRole('button', {name: 'Course name'});
@@ -313,19 +454,21 @@ describe('CertificateElement pointer interaction', () => {
             node.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key: 'Enter'}));
         });
 
-        expect(onEdit).toHaveBeenCalledWith(21);
+        expect(onSelect).toHaveBeenCalledWith(21);
         expect(onPositionChange).not.toHaveBeenCalled();
     });
 
-    it('opens the editor when Space is pressed', () => {
-        const onEdit = jest.fn();
+    it('selects the element when Space is pressed', () => {
+        const onSelect = jest.fn();
         const onPositionChange = jest.fn();
         render(
             <CertificateElement
                 element={element}
                 page={page}
                 onPositionChange={onPositionChange}
-                onEdit={onEdit}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
             />,
         );
         const node = screen.getByRole('button', {name: 'Course name'});
@@ -334,7 +477,56 @@ describe('CertificateElement pointer interaction', () => {
             node.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key: ' '}));
         });
 
-        expect(onEdit).toHaveBeenCalledWith(21);
+        expect(onSelect).toHaveBeenCalledWith(21);
         expect(onPositionChange).not.toHaveBeenCalled();
+    });
+
+    it('marks the selected element and clears the selection with Escape', () => {
+        const onSelect = jest.fn();
+        const onDeselect = jest.fn();
+        const onPositionChange = jest.fn();
+        render(
+            <CertificateElement
+                element={element}
+                page={page}
+                onPositionChange={onPositionChange}
+                selected={true}
+                onSelect={onSelect}
+                onDeselect={onDeselect}
+            />,
+        );
+        const node = screen.getByRole('button', {name: 'Course name'});
+        const left = node.style.left;
+        const top = node.style.top;
+
+        expect(node).toHaveClass('is-selected');
+        expect(node).toHaveAttribute('aria-pressed', 'true');
+
+        act(() => {
+            node.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key: 'Escape'}));
+        });
+
+        expect(onDeselect).toHaveBeenCalledTimes(1);
+        expect(onSelect).not.toHaveBeenCalled();
+        expect(onPositionChange).not.toHaveBeenCalled();
+        expect(node.style.left).toBe(left);
+        expect(node.style.top).toBe(top);
+    });
+
+    it('is not marked as selected when another element is selected', () => {
+        render(
+            <CertificateElement
+                element={element}
+                page={page}
+                onPositionChange={jest.fn()}
+                selected={false}
+                onSelect={jest.fn()}
+                onDeselect={jest.fn()}
+            />,
+        );
+        const node = screen.getByRole('button', {name: 'Course name'});
+
+        expect(node).not.toHaveClass('is-selected');
+        expect(node).toHaveAttribute('aria-pressed', 'false');
     });
 });

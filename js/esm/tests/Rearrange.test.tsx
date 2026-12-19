@@ -20,7 +20,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import * as Ajax from '@moodle/lms/core/ajax';
 import Rearrange from '../src/Rearrange';
 import type {RearrangeProps, SaveElementResult} from '../src/types';
@@ -62,8 +62,46 @@ const baseProps: RearrangeProps = {
     rearrangeurl: '/mod/customcert/rearrange.php?pid=3',
 };
 
+/**
+ * Returns the canvas preview node for an element.
+ *
+ * @param id Element id.
+ * @returns Canvas node.
+ */
+function canvasNode(id: number): HTMLElement {
+    const node = document.getElementById(`element-${id}`);
+    if (!node) {
+        throw new Error(`Missing canvas element ${id}`);
+    }
+    return node;
+}
+
+/**
+ * Returns the elements panel button for an element.
+ *
+ * @param id Element id.
+ * @returns Panel button.
+ */
+function listItem(id: number): HTMLElement {
+    const node = document.querySelector<HTMLElement>(`.rearrange-elements-item[data-elementid="${id}"]`);
+    if (!node) {
+        throw new Error(`Missing list item ${id}`);
+    }
+    return node;
+}
+
+/**
+ * Returns the ids of the canvas nodes in DOM (stacking) order.
+ *
+ * @returns Element ids.
+ */
+function canvasOrder(): string[] {
+    return Array.from(document.querySelectorAll('#pdf .element')).map((node) => node.id);
+}
+
 const savedElement: SaveElementResult = {
     id: 12,
+    name: 'Learner name',
     posx: 55,
     posy: 70,
     width: 120,
@@ -82,6 +120,10 @@ describe('Rearrange', () => {
         mockString('certificatepage', 'mod_customcert', 'Certificate page');
         mockString('draggableelement', 'mod_customcert', 'draggable element');
         mockString('elementdefaultname', 'mod_customcert', 'Element');
+        mockString('elements', 'mod_customcert', 'Elements');
+        mockString('noelementsonpage', 'mod_customcert', 'There are no elements on this page.');
+        mockString('noelementselected', 'mod_customcert', 'No element selected.');
+        mockString('selectedelement', 'mod_customcert', 'Selected element: {$a}');
         mockAmdModule('core/templates', {
             replaceNodeContents: jest.fn(async(element: Element, html: string) => {
                 if (typeof element !== 'string') {
@@ -104,9 +146,10 @@ describe('Rearrange', () => {
         render(<Rearrange {...baseProps} />);
         await screen.findByRole('button', {name: 'Save and close'});
 
-        expect(document.getElementById('pdf')).toBeInTheDocument();
-        expect(screen.getByText('Certificate title')).toBeInTheDocument();
-        expect(screen.getByText('Student name')).toBeInTheDocument();
+        const pdf = document.getElementById('pdf') as HTMLElement;
+        expect(pdf).toBeInTheDocument();
+        expect(within(pdf).getByText('Certificate title')).toBeInTheDocument();
+        expect(within(pdf).getByText('Student name')).toBeInTheDocument();
 
         const first = document.getElementById('element-11');
         expect(first).toHaveAttribute('data-refpoint', '0');
@@ -120,14 +163,14 @@ describe('Rearrange', () => {
         render(<Rearrange {...baseProps} />);
         await screen.findByRole('button', {name: 'Save and close'});
 
-        expect(screen.getByRole('button', {name: 'Title text'})).toBeInTheDocument();
-        expect(screen.getByRole('button', {name: 'Student name'})).toBeInTheDocument();
+        expect(canvasNode(11)).toHaveAccessibleName('Title text');
+        expect(canvasNode(12)).toHaveAccessibleName('Student name');
     });
 
     it('nudges an element with arrow keys without hardcoding element types', async() => {
         render(<Rearrange {...baseProps} />);
         await screen.findByRole('button', {name: 'Save and close'});
-        const node = screen.getByRole('button', {name: 'Title text'});
+        const node = canvasNode(11);
         const beforeLeft = node.style.left;
 
         fireEvent.keyDown(node, {key: 'ArrowRight'});
@@ -268,9 +311,11 @@ describe('Rearrange', () => {
 
         render(<Rearrange {...baseProps} />);
 
-        const elementNode = screen.getByRole('button', {name: 'Student name'});
         await act(async() => {
-            fireEvent.click(elementNode);
+            fireEvent.click(canvasNode(12));
+        });
+        await act(async() => {
+            fireEvent.click(screen.getByRole('button', {name: 'Edit element'}));
         });
 
         const closeButton = await screen.findByRole('button', {name: 'Close'});
@@ -292,5 +337,303 @@ describe('Rearrange', () => {
         expect(updated).toHaveClass('align-right');
         expect(updated?.style.maxWidth).toBe('120mm');
         expect(screen.getByText('Updated student name')).toBeInTheDocument();
+    });
+
+    it('updates the panel, status and canvas names after the element is renamed', async() => {
+        jest.spyOn(Ajax, 'fetchOne').mockImplementation(async(request) => {
+            if (request.methodname === 'core_get_fragment') {
+                return {
+                    html: '<form id="editelementform"><button type="submit" id="id_savechanges">Save</button></form>',
+                    javascript: '',
+                };
+            }
+            if (request.methodname === 'mod_customcert_save_element') {
+                return savedElement;
+            }
+            throw new Error(`Unexpected fetch request to method: ${request.methodname}`);
+        });
+
+        render(<Rearrange {...baseProps} />);
+        await screen.findByRole('list');
+
+        fireEvent.click(listItem(12));
+        await act(async() => {
+            fireEvent.click(screen.getByRole('button', {name: 'Edit element'}));
+        });
+        await act(async() => {
+            fireEvent.click(await screen.findByRole('button', {name: 'Save'}));
+        });
+        await waitFor(() => {
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        });
+
+        expect(listItem(12)).toHaveTextContent('Learner name');
+        expect(canvasNode(12)).toHaveAccessibleName('Learner name');
+        expect(screen.getByText('Selected element: Learner name')).toBeInTheDocument();
+    });
+
+    describe('element selection and elements panel', () => {
+        const overlappingProps: RearrangeProps = {
+            ...baseProps,
+            elements: [
+                {
+                    id: 21,
+                    name: 'Background image',
+                    posx: 0,
+                    posy: 0,
+                    width: 210,
+                    refpoint: 0,
+                    alignment: 'L',
+                    html: '<span class="preview">Background</span>',
+                },
+                {
+                    id: 22,
+                    name: '',
+                    posx: 0,
+                    posy: 0,
+                    width: 1,
+                    refpoint: 1,
+                    alignment: 'L',
+                    html: '',
+                },
+                {
+                    id: 23,
+                    name: 'Covered text',
+                    posx: 0,
+                    posy: 0,
+                    width: null,
+                    refpoint: 2,
+                    alignment: 'R',
+                    html: '<span class="preview">Covered</span>',
+                },
+            ],
+        };
+
+        it('lists the page elements in existing sequence with fallback names', async() => {
+            render(<Rearrange {...overlappingProps} />);
+            const list = await screen.findByRole('list');
+
+            await waitFor(() => {
+                const names = Array.from(list.querySelectorAll('button')).map((button) => button.textContent);
+                expect(names).toEqual(['Background image', 'Element', 'Covered text']);
+            });
+            expect(screen.getByRole('heading', {name: 'Elements'})).toBeInTheDocument();
+            expect(screen.getByText('No element selected.')).toBeInTheDocument();
+        });
+
+        it('shows an empty state when the page has no elements', async() => {
+            render(<Rearrange {...baseProps} elements={[]} />);
+
+            expect(await screen.findByText('There are no elements on this page.')).toBeInTheDocument();
+            expect(screen.queryByRole('list')).not.toBeInTheDocument();
+            expect(screen.getByRole('button', {name: 'Edit element'})).toBeDisabled();
+        });
+
+        it('selects every element from the list, including background, tiny, unnamed and covered ones', async() => {
+            render(<Rearrange {...overlappingProps} />);
+            await screen.findByRole('list');
+
+            for (const id of [21, 22, 23]) {
+                fireEvent.click(listItem(id));
+
+                expect(listItem(id)).toHaveAttribute('aria-pressed', 'true');
+                expect(canvasNode(id)).toHaveClass('is-selected');
+                expect(canvasNode(id)).toHaveAttribute('aria-pressed', 'true');
+                expect(document.querySelectorAll('#pdf .element.is-selected')).toHaveLength(1);
+                expect(document.querySelectorAll('.rearrange-elements-item.is-selected')).toHaveLength(1);
+            }
+            expect(screen.getByText('Selected element: Covered text')).toBeInTheDocument();
+        });
+
+        it('keeps the list in sync when an element is selected on the canvas', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+
+            fireEvent.click(canvasNode(12));
+
+            expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
+            expect(listItem(11)).toHaveAttribute('aria-pressed', 'false');
+            expect(screen.getByText('Selected element: Student name')).toBeInTheDocument();
+
+            fireEvent.keyDown(canvasNode(11), {key: 'Enter'});
+
+            expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+            expect(canvasNode(12)).not.toHaveClass('is-selected');
+        });
+
+        it('deselects from the list, with Escape and by clicking empty page space', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const editButton = screen.getByRole('button', {name: 'Edit element'});
+
+            fireEvent.click(listItem(11));
+            expect(editButton).not.toBeDisabled();
+            fireEvent.click(listItem(11));
+            expect(canvasNode(11)).not.toHaveClass('is-selected');
+            expect(editButton).toBeDisabled();
+
+            fireEvent.click(canvasNode(11));
+            fireEvent.keyDown(canvasNode(11), {key: 'Escape'});
+            expect(canvasNode(11)).not.toHaveClass('is-selected');
+
+            fireEvent.click(listItem(12));
+            fireEvent.keyDown(listItem(12), {key: 'Escape'});
+            expect(listItem(12)).toHaveAttribute('aria-pressed', 'false');
+
+            fireEvent.click(canvasNode(12));
+            fireEvent.click(document.getElementById('pdf') as HTMLElement);
+            expect(canvasNode(12)).not.toHaveClass('is-selected');
+            expect(screen.getByText('No element selected.')).toBeInTheDocument();
+        });
+
+        it('does not move, reorder or save elements when selecting and deselecting', async() => {
+            const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+            const fetchOne = jest.spyOn(Ajax, 'fetchOne');
+            render(<Rearrange {...overlappingProps} />);
+            await screen.findByRole('list');
+            const order = canvasOrder();
+            const positions = order.map((id) => {
+                const node = document.getElementById(id) as HTMLElement;
+                return [node.style.left, node.style.top, node.style.zIndex];
+            });
+
+            fireEvent.click(listItem(23));
+            fireEvent.click(canvasNode(21));
+            fireEvent.click(listItem(21));
+
+            expect(canvasOrder()).toEqual(order);
+            expect(canvasOrder()).toEqual(['element-21', 'element-22', 'element-23']);
+            expect(order.map((id) => {
+                const node = document.getElementById(id) as HTMLElement;
+                return [node.style.left, node.style.top, node.style.zIndex];
+            })).toEqual(positions);
+            expect(savePositions).not.toHaveBeenCalled();
+            expect(fetchOne).not.toHaveBeenCalled();
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        });
+
+        it('scrolls a preview into view only when the viewport or canvas container hides it', async() => {
+            const scrollIntoView = jest.fn();
+            HTMLElement.prototype.scrollIntoView = scrollIntoView;
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            jest.spyOn(wrap, 'getBoundingClientRect').mockReturnValue({
+                top: 0,
+                bottom: 500,
+                left: 0,
+                right: 300,
+            } as DOMRect);
+            const rect = jest.spyOn(canvasNode(11), 'getBoundingClientRect');
+            const selectFromList = (edges: {top: number; bottom: number; left: number; right: number}) => {
+                rect.mockReturnValue(edges as DOMRect);
+                fireEvent.click(listItem(11));
+                // Deselect again, which must never scroll.
+                fireEvent.click(listItem(11));
+            };
+
+            // Fully visible in the viewport and the container.
+            selectFromList({top: 10, bottom: 30, left: 10, right: 60});
+            // Larger than the container but already overlapping it, like a background image.
+            selectFromList({top: 0, bottom: 1200, left: 0, right: 800});
+            expect(scrollIntoView).not.toHaveBeenCalled();
+
+            // Inside the viewport but scrolled out of the horizontally scrollable canvas.
+            selectFromList({top: 10, bottom: 30, left: 400, right: 450});
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(scrollIntoView).toHaveBeenCalledWith({block: 'nearest', inline: 'nearest'});
+
+            // Below the viewport.
+            selectFromList({top: window.innerHeight + 100, bottom: window.innerHeight + 120, left: 10, right: 60});
+            expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        });
+
+        it('selects an element when it is dragged or nudged, keeping the list and Edit action in sync', async() => {
+            HTMLElement.prototype.setPointerCapture = jest.fn();
+            HTMLElement.prototype.releasePointerCapture = jest.fn();
+            HTMLElement.prototype.hasPointerCapture = jest.fn(() => true);
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const editButton = screen.getByRole('button', {name: 'Edit element'});
+            const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
+
+            act(() => {
+                canvasNode(12).dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                canvasNode(12).dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 90, clientY: 40}));
+            });
+            expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
+            expect(editButton).not.toBeDisabled();
+            act(() => {
+                canvasNode(12).dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 90, clientY: 40}));
+            });
+            expect(canvasNode(12)).toHaveClass('is-selected');
+
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowLeft'});
+            expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+            expect(listItem(12)).toHaveAttribute('aria-pressed', 'false');
+            expect(screen.getByText('Selected element: Title text')).toBeInTheDocument();
+        });
+
+        it('draws the selection indicator above overlapping elements without reordering them', async() => {
+            render(<Rearrange {...overlappingProps} />);
+            await screen.findByRole('list');
+            const pdf = document.querySelector('#pdf') as HTMLElement;
+
+            fireEvent.click(listItem(21));
+
+            const layer = pdf.lastElementChild as HTMLElement;
+            expect(layer).toHaveClass('rearrange-selection-layer');
+            expect(layer).toHaveAttribute('aria-hidden', 'true');
+            const indicators = layer.querySelectorAll('.rearrange-selection-indicator');
+            expect(indicators).toHaveLength(1);
+            expect(indicators[0]).toHaveAttribute('data-elementid', '21');
+            expect((indicators[0] as HTMLElement).style.left).toBe(canvasNode(21).style.left);
+            expect(canvasOrder()).toEqual(['element-21', 'element-22', 'element-23']);
+
+            fireEvent.click(listItem(23));
+            expect(layer.querySelector('.rearrange-selection-indicator')).toHaveClass('refpoint-right');
+
+            fireEvent.click(listItem(23));
+            expect(layer.querySelector('.rearrange-selection-indicator')).toBeNull();
+        });
+
+        it('opens the existing edit modal only from the Edit element action', async() => {
+            const fetchOne = jest.spyOn(Ajax, 'fetchOne').mockResolvedValue({
+                html: '<form id="editelementform"><button type="submit" id="id_savechanges">Save</button></form>',
+                javascript: '',
+            });
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const editButton = screen.getByRole('button', {name: 'Edit element'});
+            expect(editButton).toBeDisabled();
+            expect(editButton).toHaveAccessibleDescription('No element selected.');
+
+            fireEvent.click(canvasNode(12));
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(editButton).toHaveAccessibleDescription('Selected element: Student name');
+
+            editButton.focus();
+            await act(async() => {
+                fireEvent.click(editButton);
+            });
+
+            expect(await screen.findByRole('dialog')).toBeInTheDocument();
+            expect(fetchOne).toHaveBeenCalledWith(expect.objectContaining({
+                methodname: 'core_get_fragment',
+                args: expect.objectContaining({
+                    args: expect.arrayContaining([expect.objectContaining({name: 'elementid', value: '12'})]),
+                }),
+            }));
+
+            await act(async() => {
+                fireEvent.click(await screen.findByRole('button', {name: 'Close'}));
+            });
+
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(editButton).toHaveFocus();
+            expect(canvasNode(12)).toHaveClass('is-selected');
+        });
     });
 });
