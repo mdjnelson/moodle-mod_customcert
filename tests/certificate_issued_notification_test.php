@@ -99,7 +99,7 @@ final class certificate_issued_notification_test extends advanced_testcase {
     }
 
     /**
-     * A second issue for the same user (e.g. concurrent creation) does not re-notify.
+     * Repeated issuance for the same user and certificate sends only one notification.
      */
     public function test_no_duplicate_notification(): void {
         [, $customcert, $user] = $this->setup_certificate(['notifystudents' => 1]);
