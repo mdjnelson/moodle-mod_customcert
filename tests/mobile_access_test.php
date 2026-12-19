@@ -18,6 +18,7 @@ namespace mod_customcert;
 
 use advanced_testcase;
 use context_module;
+use mod_customcert\service\issue_repository;
 use required_capability_exception;
 use require_login_exception;
 
@@ -211,9 +212,11 @@ final class mobile_access_test extends advanced_testcase {
         $other = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($other->id, $course->id, 'student');
         $generator = $this->getDataGenerator()->get_plugin_generator('mod_customcert');
-        $generator->create_issue(['cmid' => $cm->id, 'userid' => $student->id]);
+        $issueid = $generator->create_issue(['cmid' => $cm->id, 'userid' => $student->id]);
         $duplicateid = $generator->create_issue(['cmid' => $cm->id, 'userid' => $student->id]);
         $otherissueid = $generator->create_issue(['cmid' => $cm->id, 'userid' => $other->id]);
+        $this->assertNotEquals($issueid, $duplicateid);
+        $this->assertCount(2, (new issue_repository())->list_by_user_certificate((int)$certificate->id, (int)$student->id));
 
         $this->setUser($student);
         $this->assertTrue(mobile_access::require_access($cm, $certificate, (int)$student->id, true));

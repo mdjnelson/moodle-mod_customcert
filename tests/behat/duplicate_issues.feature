@@ -26,6 +26,7 @@ Feature: Certificates with duplicate issues show consistent issue details
       | customcert1 | student1 | FIRSTCODE1 | 1579089600  | 0       |
       | customcert1 | student1 | SECONDCODE | 1624190400  | 1       |
       | customcert1 | student2 | OTHERCODE1 | 1579089600  | 0       |
+    And "student1" should have "2" issues of "Custom certificate 1"
 
   Scenario: The activity page shows the date of the issue whose certificate the student downloads
     When I am on the "Custom certificate 1" "customcert activity" page logged in as "student1"
