@@ -17,6 +17,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Fixed slow scheduled certificate issuance on large courses and prevented duplicate certificate records from causing repeated emails (#1193).
 - Fixed certificates for users with duplicate issue records showing another issue's verification code or dates, and the stored copy, email attachment, export or verification page using a different issue (#1241).
 - Fixed users with duplicate issue records showing inconsistent certificate dates on the activity page, report and mobile app. The report, export and mobile app now list each issue separately, and the number of issued certificates is shown above the list (#1252).
+- Fixed duplicate certificate issues being created for the same user when certificates were issued concurrently, for example by simultaneous page views, mobile app requests or the scheduled task (#1259).
 
 ## [5.3.6] - 2026-12-14
 

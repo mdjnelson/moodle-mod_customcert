@@ -69,11 +69,12 @@ final class issue_repository {
     }
 
     /**
-     * Create a new issue using the existing certificate helper for side effects.
+     * Ensure a user has an issue, creating one with its side effects only if none exists.
      *
+     * @see certificate_issue_service::issue_certificate()
      * @param int $customcertid
      * @param int $userid
-     * @return int Issue id
+     * @return int Id of the new issue, or of the user's existing preferred issue
      */
     public function create(int $customcertid, int $userid): int {
         $service = certificate_issue_service::create();

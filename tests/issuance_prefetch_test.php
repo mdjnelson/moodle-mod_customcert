@@ -735,8 +735,8 @@ final class issuance_prefetch_test extends advanced_testcase {
         }
 
         // Each run reads the issues table once to list emailed users and once to prefetch. Each miss is
-        // rechecked before creating the issue, which also checks its code is unique.
-        $this->assertEquals(2 + 2 * $misses, $this->count_issue_reads());
+        // rechecked under the issuance lock, its code is checked to be unique, and the state of the issue is read.
+        $this->assertEquals(2 + 3 * $misses, $this->count_issue_reads());
         $this->assertEquals($hits + $misses, $DB->count_records('customcert_issues', ['customcertid' => $customcert->id]));
 
         // Every user now has an issue, so the repeated run needs no per-user reads.
