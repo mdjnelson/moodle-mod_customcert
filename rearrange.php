@@ -107,7 +107,6 @@ foreach ($elementrecords as $element) {
 }
 
 $editurl = (new moodle_url('/mod/customcert/edit.php', ['tid' => $template->get_id()]))->out(false);
-$rearrangeurl = (new moodle_url('/mod/customcert/rearrange.php', ['pid' => $pid]))->out(false);
 
 $reactprops = [
     'templateid' => $template->get_id(),
@@ -121,7 +120,6 @@ $reactprops = [
     ],
     'elements' => $elementsdata,
     'editurl' => $editurl,
-    'rearrangeurl' => $rearrangeurl,
 ];
 
 // Mount the React rearranger; Moodle's react_autoinit picks this up from data attributes.

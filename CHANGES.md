@@ -18,6 +18,10 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
   page fitted to the available width by default. Zooming only changes the display; dragging, arrow keys and
   saved positions are unchanged. The position fields now sit under the Elements list, above the page preview
   on narrow screens, and stay in place with disabled fields until an element is selected (#1264).
+- The reposition elements page now shows Unsaved changes, Saving and Saved states. Save and continue saves
+  without reloading the page, so the selection, zoom and scroll position are kept. Failed saves keep the
+  changes so they can be retried, and Cancel or leaving the page asks before discarding unsaved
+  positions (#1265).
 
 ### Changed
 

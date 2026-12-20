@@ -242,6 +242,11 @@ export default function EditElementModal({
         setSaving(true);
         try {
             const values = serializeForm(form);
+            // An axis the form does not submit (the showposxy setting is off, or a single-axis form) is left
+            // alone by the save, so the value returned for it is the persisted one and must not replace an
+            // unsaved move.
+            const xSubmitted = values.some(({name}) => name === 'posx');
+            const ySubmitted = values.some(({name}) => name === 'posy');
             // Server returns the name and generic layout properties (width/pos/refpoint/alignment/html)
             // so React state stays in sync without a page reload.
             const saved = await saveElement(templateid, element.id, values);
@@ -254,8 +259,8 @@ export default function EditElementModal({
                 html: saved.html,
                 width: saved.width,
                 refpoint: saved.refpoint,
-                posx: saved.posx,
-                posy: saved.posy,
+                ...xSubmitted && {posx: saved.posx},
+                ...ySubmitted && {posy: saved.posy},
                 alignment: saved.alignment,
             });
         } catch (error) {

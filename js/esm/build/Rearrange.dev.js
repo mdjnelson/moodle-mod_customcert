@@ -35,7 +35,7 @@ import {
   mmToPx,
   stepZoom
 } from "./position";
-import { notifyException, savePositions } from "./repository";
+import { confirmDiscard, notifyException, savePositions } from "./repository";
 function cssPixels(value) {
   const pixels = Number(value.replace("px", ""));
   return Number.isNaN(pixels) ? 0 : pixels;
@@ -46,16 +46,41 @@ function horizontalPadding(element) {
   return cssPixels(style.paddingLeft) + cssPixels(style.paddingRight);
 }
 __name(horizontalPadding, "horizontalPadding");
+function hasUnsavedPositions(elements, saved) {
+  return elements.some((element) => {
+    const persisted = saved[element.id];
+    return persisted !== void 0 && (persisted.posx !== element.posx || persisted.posy !== element.posy);
+  });
+}
+__name(hasUnsavedPositions, "hasUnsavedPositions");
 function Rearrange(props) {
   const {
     templateid,
     contextid,
     page,
     elements: initialElements,
-    editurl,
-    rearrangeurl
+    editurl
   } = props;
   const [elements, setElements] = useState(initialElements);
+  const [savedPositions, setSavedPositions] = useState(() => Object.fromEntries(
+    initialElements.map((element) => [element.id, { posx: element.posx, posy: element.posy }])
+  ));
+  const [saveResult, setSaveResult] = useState(null);
+  const [typedPending, setTypedPending] = useState(false);
+  const typedPendingReference = useRef(false);
+  const handleTypedPending = useCallback((pending) => {
+    typedPendingReference.current = pending;
+    setTypedPending(pending);
+  }, []);
+  const unsaved = hasUnsavedPositions(elements, savedPositions) || typedPending;
+  if (!unsaved && saveResult === "failed") {
+    setSaveResult(null);
+  }
+  const elementsReference = useRef(elements);
+  const leavingReference = useRef(false);
+  useEffect(() => {
+    elementsReference.current = elements;
+  }, [elements]);
   const [editingId, setEditingId] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -69,6 +94,15 @@ function Rearrange(props) {
   const [noElementsLabel, setNoElementsLabel] = useState("There are no elements on this page.");
   const [noSelectionLabel, setNoSelectionLabel] = useState("No element selected.");
   const [selectedTemplate, setSelectedTemplate] = useState("Selected element: {$a}");
+  const [saveLabels, setSaveLabels] = useState({
+    unsaved: "Unsaved changes",
+    saving: "Saving...",
+    saved: "Saved",
+    failed: "Your changes could not be saved. They have been kept, so you can try again.",
+    discardTitle: "Discard unsaved changes?",
+    discardQuestion: "The new element positions have not been saved and will be lost. Changes already saved from the Edit element form are not undone.",
+    discard: "Discard changes"
+  });
   const [zoomLabels, setZoomLabels] = useState({
     group: "Zoom",
     zoomIn: "Zoom in",
@@ -83,6 +117,7 @@ function Rearrange(props) {
   const [selectionLayer, setSelectionLayer] = useState(null);
   const [sizes, setSizes] = useState({});
   const [dragPreview, setDragPreview] = useState(null);
+  const activeDragsReference = useRef(/* @__PURE__ */ new Set());
   const [positionFeedback, setPositionFeedback] = useState(null);
   const [feedbackSelectionId, setFeedbackSelectionId] = useState(null);
   if (feedbackSelectionId !== selectedId) {
@@ -158,6 +193,50 @@ function Rearrange(props) {
       cancelled = true;
     };
   }, []);
+  useEffect(() => {
+    let cancelled = false;
+    getStrings([
+      { key: "positionsunsaved", component: "mod_customcert" },
+      { key: "positionssaving", component: "mod_customcert" },
+      { key: "positionssaved", component: "mod_customcert" },
+      { key: "positionssavefailed", component: "mod_customcert" },
+      { key: "discardpositionchanges", component: "mod_customcert" },
+      { key: "discardpositionchangesconfirm", component: "mod_customcert" },
+      { key: "discardchanges", component: "mod_customcert" }
+    ]).then(([unsavedLabel, savingLabel, saved, failed, discardTitle, discardQuestion, discard]) => {
+      if (!cancelled) {
+        setSaveLabels({
+          unsaved: unsavedLabel,
+          saving: savingLabel,
+          saved,
+          failed,
+          discardTitle,
+          discardQuestion,
+          discard
+        });
+      }
+      return void 0;
+    }).catch(() => {
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const protectLeaving = unsaved || saving;
+  useEffect(() => {
+    if (!protectLeaving) {
+      return void 0;
+    }
+    const warn = /* @__PURE__ */ __name((event) => {
+      if (!leavingReference.current) {
+        event.preventDefault();
+      }
+    }, "warn");
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [protectLeaving]);
   const unnamedIds = elements.filter((element) => element.name === "").map((element) => element.id).join(",");
   useEffect(() => {
     if (unnamedIds === "") {
@@ -223,6 +302,11 @@ function Rearrange(props) {
     setPositionFeedback(constrained ? { id, feedback: "constrained" } : null);
   }, []);
   const handleDragPreview = useCallback((id, position) => {
+    if (position === null) {
+      activeDragsReference.current.delete(id);
+    } else {
+      activeDragsReference.current.add(id);
+    }
     setDragPreview((current) => {
       if (position === null) {
         return null;
@@ -331,9 +415,13 @@ function Rearrange(props) {
   }, []);
   const handleSaved = useCallback((update) => {
     setElements((current) => current.map((element) => element.id === update.id ? { ...element, ...update } : element));
+    setSavedPositions((current) => {
+      const saved = current[update.id];
+      return saved === void 0 ? current : { ...current, [update.id]: { posx: update.posx ?? saved.posx, posy: update.posy ?? saved.posy } };
+    });
     setEditingId(null);
   }, []);
-  const handleSavePositions = useCallback(async (redirectUrl) => {
+  const handleSavePositions = useCallback(async (closeAfterSave) => {
     if (savingRef.current) {
       return;
     }
@@ -348,24 +436,51 @@ function Rearrange(props) {
     }));
     savingRef.current = true;
     setSaving(true);
+    setSaveResult(null);
     try {
       await savePositions(templateid, positions);
-      redirect(redirectUrl);
     } catch (error) {
       savingRef.current = false;
       setSaving(false);
+      setSaveResult("failed");
       await notifyException(error);
+      return;
     }
-  }, [commitPendingPosition, templateid]);
+    setSavedPositions(Object.fromEntries(positions.map(({ id, posx, posy }) => [id, { posx, posy }])));
+    setSaveResult("saved");
+    const movedWhileSaving = elementsReference.current.some((element) => {
+      const sent = positions.find(({ id }) => id === element.id);
+      return sent !== void 0 && (sent.posx !== element.posx || sent.posy !== element.posy);
+    });
+    if (closeAfterSave && !movedWhileSaving && !typedPendingReference.current && activeDragsReference.current.size === 0) {
+      leavingReference.current = true;
+      redirect(editurl);
+      return;
+    }
+    savingRef.current = false;
+    setSaving(false);
+  }, [commitPendingPosition, editurl, templateid]);
   const handleSaveAndClose = useCallback(() => {
-    void handleSavePositions(editurl);
-  }, [editurl, handleSavePositions]);
+    void handleSavePositions(true);
+  }, [handleSavePositions]);
   const handleSaveAndContinue = useCallback(() => {
-    void handleSavePositions(rearrangeurl);
-  }, [handleSavePositions, rearrangeurl]);
-  const handleCancel = useCallback(() => {
+    void handleSavePositions(false);
+  }, [handleSavePositions]);
+  const handleCancel = useCallback(async () => {
+    if (unsaved && !await confirmDiscard(saveLabels.discardTitle, saveLabels.discardQuestion, saveLabels.discard)) {
+      return;
+    }
+    leavingReference.current = true;
     redirect(editurl);
-  }, [editurl]);
+  }, [editurl, saveLabels, unsaved]);
+  let saveStatus = "";
+  if (saving) {
+    saveStatus = saveLabels.saving;
+  } else if (unsaved) {
+    saveStatus = saveResult === "failed" ? saveLabels.failed : saveLabels.unsaved;
+  } else if (saveResult === "saved") {
+    saveStatus = saveLabels.saved;
+  }
   const leftGuide = mmToPx(page.leftmargin || 0);
   const rightGuide = mmToPx(page.width) - mmToPx(page.rightmargin || 0);
   return /* @__PURE__ */ jsxDEV(Fragment, { children: [
@@ -374,16 +489,16 @@ function Rearrange(props) {
         "button",
         {
           type: "button",
-          className: "btn btn-primary savepositionsbtn",
+          className: `btn btn-primary savepositionsbtn${saving ? " disabled" : ""}`,
           onClick: handleSaveAndClose,
-          disabled: saving,
+          "aria-disabled": saving,
           children: saveAndCloseLabel
         },
         void 0,
         false,
         {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 512,
+          lineNumber: 673,
           columnNumber: 17
         },
         this
@@ -392,16 +507,16 @@ function Rearrange(props) {
         "button",
         {
           type: "button",
-          className: "btn btn-secondary applypositionsbtn",
+          className: `btn btn-secondary applypositionsbtn${saving ? " disabled" : ""}`,
           onClick: handleSaveAndContinue,
-          disabled: saving,
+          "aria-disabled": saving,
           children: saveAndContinueLabel
         },
         void 0,
         false,
         {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 520,
+          lineNumber: 681,
           columnNumber: 17
         },
         this
@@ -420,7 +535,34 @@ function Rearrange(props) {
         false,
         {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 528,
+          lineNumber: 689,
+          columnNumber: 17
+        },
+        this
+      ),
+      /* @__PURE__ */ jsxDEV(
+        "span",
+        {
+          className: `rearrange-save-status small${saveResult === "failed" && !saving ? " text-danger" : ""}`,
+          "aria-live": "polite",
+          children: [
+            /* @__PURE__ */ jsxDEV("span", { className: "rearrange-save-status-reserve", "aria-hidden": "true", children: saveLabels.failed }, void 0, false, {
+              fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
+              lineNumber: 703,
+              columnNumber: 21
+            }, this),
+            /* @__PURE__ */ jsxDEV("span", { className: "rearrange-save-status-text", children: saveStatus }, void 0, false, {
+              fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
+              lineNumber: 704,
+              columnNumber: 21
+            }, this)
+          ]
+        },
+        void 0,
+        true,
+        {
+          fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
+          lineNumber: 698,
           columnNumber: 17
         },
         this
@@ -430,7 +572,9 @@ function Rearrange(props) {
         {
           type: "button",
           className: "btn btn-link cancelbtn",
-          onClick: handleCancel,
+          onClick: () => {
+            void handleCancel();
+          },
           disabled: saving,
           children: cancelLabel
         },
@@ -438,31 +582,31 @@ function Rearrange(props) {
         false,
         {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 537,
+          lineNumber: 706,
           columnNumber: 17
         },
         this
       )
     ] }, void 0, true, {
       fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-      lineNumber: 511,
+      lineNumber: 671,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV("div", { className: "rearrange-workspace", children: [
       /* @__PURE__ */ jsxDEV("section", { className: "rearrange-elements-panel", "aria-labelledby": panelHeadingId, children: [
         /* @__PURE__ */ jsxDEV("h4", { id: panelHeadingId, className: "h6 rearrange-elements-heading", children: elementsLabel }, void 0, false, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 548,
+          lineNumber: 719,
           columnNumber: 21
         }, this),
         /* @__PURE__ */ jsxDEV("p", { id: selectionStatusId, className: "rearrange-selection-status small", "aria-live": "polite", children: selectedElement ? selectedTemplate.replace("{$a}", () => elementLabel(selectedElement)) : noSelectionLabel }, void 0, false, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 549,
+          lineNumber: 720,
           columnNumber: 21
         }, this),
         elements.length === 0 ? /* @__PURE__ */ jsxDEV("p", { className: "rearrange-elements-empty", children: noElementsLabel }, void 0, false, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 555,
+          lineNumber: 726,
           columnNumber: 27
         }, this) : /* @__PURE__ */ jsxDEV("ul", { className: "rearrange-elements-list list-unstyled", children: elements.map((element) => /* @__PURE__ */ jsxDEV("li", { children: /* @__PURE__ */ jsxDEV(
           "button",
@@ -485,22 +629,22 @@ function Rearrange(props) {
           false,
           {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 560,
+            lineNumber: 731,
             columnNumber: 41
           },
           this
         ) }, element.id, false, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 559,
+          lineNumber: 730,
           columnNumber: 37
         }, this)) }, void 0, false, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 557,
+          lineNumber: 728,
           columnNumber: 29
         }, this)
       ] }, void 0, true, {
         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-        lineNumber: 547,
+        lineNumber: 718,
         columnNumber: 17
       }, this),
       /* @__PURE__ */ jsxDEV(
@@ -517,17 +661,17 @@ function Rearrange(props) {
             page
           ),
           feedback: inspected && positionFeedback?.id === inspected.element.id ? positionFeedback.feedback : null,
-          disabled: saving,
           onChange: (posx, posy) => {
             handlePositionInput(posx, posy);
           },
-          onInvalid: handleInvalidPosition
+          onInvalid: handleInvalidPosition,
+          onPendingChange: handleTypedPending
         },
         inspected?.element.id ?? "none",
         false,
         {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 587,
+          lineNumber: 758,
           columnNumber: 17
         },
         this
@@ -549,7 +693,7 @@ function Rearrange(props) {
               },
               children: /* @__PURE__ */ jsxDEV("span", { "aria-hidden": "true", children: "\u2212" }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                lineNumber: 623,
+                lineNumber: 794,
                 columnNumber: 29
               }, this)
             },
@@ -557,14 +701,14 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 611,
+              lineNumber: 782,
               columnNumber: 25
             },
             this
           ),
           /* @__PURE__ */ jsxDEV("span", { className: "rearrange-zoom-level", "aria-live": "polite", "aria-atomic": "true", children: zoomPercent(zoom) }, void 0, false, {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 625,
+            lineNumber: 796,
             columnNumber: 25
           }, this),
           /* @__PURE__ */ jsxDEV(
@@ -582,7 +726,7 @@ function Rearrange(props) {
               },
               children: /* @__PURE__ */ jsxDEV("span", { "aria-hidden": "true", children: "+" }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                lineNumber: 638,
+                lineNumber: 809,
                 columnNumber: 29
               }, this)
             },
@@ -590,7 +734,7 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 626,
+              lineNumber: 797,
               columnNumber: 25
             },
             this
@@ -609,7 +753,7 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 640,
+              lineNumber: 811,
               columnNumber: 25
             },
             this
@@ -629,14 +773,14 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 649,
+              lineNumber: 820,
               columnNumber: 25
             },
             this
           )
         ] }, void 0, true, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 610,
+          lineNumber: 781,
           columnNumber: 21
         }, this),
         /* @__PURE__ */ jsxDEV("div", { ref: canvasWrapReference, className: "rearrange-canvas-wrap", children: /* @__PURE__ */ jsxDEV("div", { className: "rearrange-zoom-sizer", style: sizerStyle, children: /* @__PURE__ */ jsxDEV(
@@ -662,7 +806,7 @@ function Rearrange(props) {
                 false,
                 {
                   fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                  lineNumber: 673,
+                  lineNumber: 844,
                   columnNumber: 37
                 },
                 this
@@ -678,7 +822,7 @@ function Rearrange(props) {
                 false,
                 {
                   fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                  lineNumber: 680,
+                  lineNumber: 851,
                   columnNumber: 37
                 },
                 this
@@ -701,14 +845,14 @@ function Rearrange(props) {
                 false,
                 {
                   fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                  lineNumber: 687,
+                  lineNumber: 858,
                   columnNumber: 37
                 },
                 this
               )),
               /* @__PURE__ */ jsxDEV("div", { ref: setSelectionLayer, className: "rearrange-selection-layer", "aria-hidden": "true" }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                lineNumber: 701,
+                lineNumber: 872,
                 columnNumber: 33
               }, this)
             ]
@@ -717,27 +861,27 @@ function Rearrange(props) {
           true,
           {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 662,
+            lineNumber: 833,
             columnNumber: 29
           },
           this
         ) }, void 0, false, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 661,
+          lineNumber: 832,
           columnNumber: 25
         }, this) }, void 0, false, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 660,
+          lineNumber: 831,
           columnNumber: 21
         }, this)
       ] }, void 0, true, {
         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-        lineNumber: 608,
+        lineNumber: 779,
         columnNumber: 17
       }, this)
     ] }, void 0, true, {
       fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-      lineNumber: 546,
+      lineNumber: 717,
       columnNumber: 13
     }, this),
     editingElement && /* @__PURE__ */ jsxDEV(
@@ -755,14 +899,14 @@ function Rearrange(props) {
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-        lineNumber: 708,
+        lineNumber: 879,
         columnNumber: 17
       },
       this
     )
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-    lineNumber: 510,
+    lineNumber: 670,
     columnNumber: 9
   }, this);
 }

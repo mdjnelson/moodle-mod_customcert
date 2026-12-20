@@ -66,6 +66,8 @@ export type PositionInspectorProps = {
     onChange: (posx: number, posy: number) => void;
     /** Called when a typed value is rejected. */
     onInvalid: () => void;
+    /** Called when typed values that differ from the current position are, or stop being, pending. */
+    onPendingChange?: (pending: boolean) => void;
 };
 
 type Axis = 'x' | 'y';
@@ -90,6 +92,7 @@ export default function PositionInspector({
     disabled = false,
     onChange,
     onInvalid,
+    onPendingChange,
 }: PositionInspectorProps) {
     const [drafts, setDrafts] = useState<Record<Axis, string | null>>({x: null, y: null});
     const inputReferences = useRef<Record<Axis, HTMLInputElement | null>>({x: null, y: null});
@@ -168,6 +171,20 @@ export default function PositionInspector({
             cancelled = true;
         };
     }, []);
+
+    const pending = (['x', 'y'] as const).some(axis => {
+        const draft = drafts[axis];
+
+        return draft !== null && draft.trim() !== String(axis === 'x' ? position?.posx : position?.posy);
+    });
+
+    useEffect(() => {
+        onPendingChange?.(pending);
+
+        return () => {
+            onPendingChange?.(false);
+        };
+    }, [onPendingChange, pending]);
 
     const isInvalid = (axis: Axis) => drafts[axis] !== null && !WHOLE_NUMBER.test((drafts[axis] ?? '').trim());
 

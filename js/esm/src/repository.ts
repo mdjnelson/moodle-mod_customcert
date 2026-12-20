@@ -37,6 +37,7 @@ export type FragmentResult = {
 
 type NotificationModule = {
     exception: (error: unknown) => void;
+    saveCancelPromise: (title: string, question: string, saveLabel: string) => Promise<unknown>;
 };
 
 type TemplatesModule = {
@@ -68,6 +69,25 @@ type FragmentModule = {
 export async function notifyException(error: unknown): Promise<void> {
     const notification = await requireAsync<NotificationModule>('core/notification');
     notification.exception(error);
+}
+
+/**
+ * Ask the user to confirm discarding unsaved changes, using Moodle's save/cancel dialogue.
+ *
+ * @param title Dialogue title.
+ * @param question Dialogue body.
+ * @param discardLabel Label of the button that confirms discarding.
+ * @returns True when the user confirmed, false when they cancelled or closed the dialogue.
+ */
+export async function confirmDiscard(title: string, question: string, discardLabel: string): Promise<boolean> {
+    const notification = await requireAsync<NotificationModule>('core/notification');
+    try {
+        await notification.saveCancelPromise(title, question, discardLabel);
+
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -200,6 +220,11 @@ export async function savePositions(
     if (!response.ok) {
         const message = await response.text();
         throw new Error(`${response.status} ${response.statusText}: ${message}`);
+    }
+
+    // An expired session redirects to the login page, which fetch follows and reports as a success.
+    if (response.redirected) {
+        throw new Error(`The request was redirected to ${response.url}, so the positions were not saved.`);
     }
 }
 

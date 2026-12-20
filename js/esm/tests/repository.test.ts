@@ -21,7 +21,7 @@
  */
 
 import * as Ajax from '@moodle/lms/core/ajax';
-import {loadEditElementFragment, serializeForm} from '../src/repository';
+import {confirmDiscard, loadEditElementFragment, savePositions, serializeForm} from '../src/repository';
 
 describe('loadEditElementFragment', () => {
     it('processes the collected fragment javascript via core/fragment before returning it', async() => {
@@ -39,6 +39,73 @@ describe('loadEditElementFragment', () => {
         expect(processCollectedJavascript).toHaveBeenCalledWith('<script>collected script markup</script>');
         expect(result.javascript).toBe('processed js');
         expect(result.javascript).not.toBe('<script>collected script markup</script>');
+    });
+});
+
+describe('savePositions', () => {
+    const originalFetch = globalThis.fetch as typeof fetch | undefined;
+
+    afterEach(() => {
+        globalThis.fetch = originalFetch as typeof fetch;
+    });
+
+    /**
+     * Replaces fetch, which jsdom does not provide.
+     *
+     * @param response Response returned to the save.
+     * @returns The mocked fetch.
+     */
+    function mockFetch(response: Partial<Response>): jest.Mock {
+        const mock = jest.fn().mockResolvedValue(response);
+        globalThis.fetch = mock as unknown as typeof fetch;
+
+        return mock;
+    }
+
+    it('resolves when the endpoint accepts the positions', async() => {
+        const fetch = mockFetch({ok: true, redirected: false});
+
+        await expect(savePositions(7, [{id: 11, posx: 20, posy: 30}])).resolves.toBeUndefined();
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects an error response', async() => {
+        mockFetch({
+            ok: false,
+            redirected: false,
+            status: 403,
+            statusText: 'Forbidden',
+            text: async() => 'No access',
+        });
+
+        await expect(savePositions(7, [])).rejects.toThrow('403 Forbidden: No access');
+    });
+
+    it('rejects a redirected response, as an expired session ends at the login page with a 200', async() => {
+        mockFetch({
+            ok: true,
+            redirected: true,
+            status: 200,
+            url: 'https://example.com/login/index.php',
+        });
+
+        await expect(savePositions(7, [])).rejects.toThrow('redirected');
+    });
+});
+
+describe('confirmDiscard', () => {
+    it('resolves true when the user confirms discarding', async() => {
+        const saveCancelPromise = jest.fn().mockResolvedValue(undefined);
+        mockAmdModule('core/notification', {saveCancelPromise});
+
+        await expect(confirmDiscard('Title', 'Question', 'Discard')).resolves.toBe(true);
+        expect(saveCancelPromise).toHaveBeenCalledWith('Title', 'Question', 'Discard');
+    });
+
+    it('resolves false when the user cancels or closes the dialogue', async() => {
+        mockAmdModule('core/notification', {saveCancelPromise: jest.fn().mockRejectedValue(undefined)});
+
+        await expect(confirmDiscard('Title', 'Question', 'Discard')).resolves.toBe(false);
     });
 });
 
