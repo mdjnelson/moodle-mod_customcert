@@ -72,8 +72,6 @@ export type RearrangeProps = {
     elements: CertificateElement[];
     /** URL for the template edit page (save and close / cancel). */
     editurl: string;
-    /** URL for the rearrange page (save and continue). */
-    rearrangeurl: string;
 };
 
 /** Element position values saved via ajax.php. */

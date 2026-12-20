@@ -51,7 +51,7 @@ import {
     stepZoom,
     type ConstrainedPosition,
 } from './position';
-import {notifyException, savePositions} from './repository';
+import {confirmDiscard, notifyException, savePositions} from './repository';
 import type {
     CertificateElement as CertificateElementData,
     ElementPositionValue,
@@ -82,6 +82,23 @@ function horizontalPadding(element: HTMLElement): number {
     return cssPixels(style.paddingLeft) + cssPixels(style.paddingRight);
 }
 
+type SavedPositions = Record<number, {posx: number; posy: number}>;
+
+/**
+ * Whether any element is not at its persisted position.
+ *
+ * @param elements Current elements.
+ * @param saved Persisted positions by element id.
+ * @returns True when there are unsaved position changes.
+ */
+function hasUnsavedPositions(elements: CertificateElementData[], saved: SavedPositions): boolean {
+    return elements.some((element) => {
+        const persisted = saved[element.id] as SavedPositions[number] | undefined;
+
+        return persisted !== undefined && (persisted.posx !== element.posx || persisted.posy !== element.posy);
+    });
+}
+
 /**
  * Top-level rearranger mounted via Moodle's React auto-init mechanism.
  *
@@ -95,10 +112,34 @@ export default function Rearrange(props: RearrangeProps) {
         page,
         elements: initialElements,
         editurl,
-        rearrangeurl,
     } = props;
 
     const [elements, setElements] = useState<CertificateElementData[]>(initialElements);
+    // Positions known to be persisted. Unsaved changes are the difference between these and the elements.
+    const [savedPositions, setSavedPositions] = useState<SavedPositions>(() => Object.fromEntries(
+        initialElements.map(element => [element.id, {posx: element.posx, posy: element.posy}]),
+    ));
+    const [saveResult, setSaveResult] = useState<'saved' | 'failed' | null>(null);
+    // Typed coordinates that have not been applied yet are lost by leaving, like unsaved moves.
+    const [typedPending, setTypedPending] = useState(false);
+    const typedPendingReference = useRef(false);
+    const handleTypedPending = useCallback((pending: boolean) => {
+        typedPendingReference.current = pending;
+        setTypedPending(pending);
+    }, []);
+    const unsaved = hasUnsavedPositions(elements, savedPositions) || typedPending;
+    // An old failure no longer applies once the editor is back to its saved state.
+    if (!unsaved && saveResult === 'failed') {
+        setSaveResult(null);
+    }
+
+    // Latest elements for a save that completes after more moves were made, and a flag that stops the
+    // leave-page prompt once leaving has been decided.
+    const elementsReference = useRef(elements);
+    const leavingReference = useRef(false);
+    useEffect(() => {
+        elementsReference.current = elements;
+    }, [elements]);
     const [editingId, setEditingId] = useState<number | null>(null);
     const [selectedId, setSelectedId] = useState<number | null>(null);
     const [saving, setSaving] = useState(false);
@@ -113,6 +154,16 @@ export default function Rearrange(props: RearrangeProps) {
     const [noElementsLabel, setNoElementsLabel] = useState('There are no elements on this page.');
     const [noSelectionLabel, setNoSelectionLabel] = useState('No element selected.');
     const [selectedTemplate, setSelectedTemplate] = useState('Selected element: {$a}');
+    const [saveLabels, setSaveLabels] = useState({
+        unsaved: 'Unsaved changes',
+        saving: 'Saving...',
+        saved: 'Saved',
+        failed: 'Your changes could not be saved. They have been kept, so you can try again.',
+        discardTitle: 'Discard unsaved changes?',
+        discardQuestion: 'The new element positions have not been saved and will be lost. '
+            + 'Changes already saved from the Edit element form are not undone.',
+        discard: 'Discard changes',
+    });
     const [zoomLabels, setZoomLabels] = useState({
         group: 'Zoom',
         zoomIn: 'Zoom in',
@@ -129,6 +180,9 @@ export default function Rearrange(props: RearrangeProps) {
     // Rendered element sizes in pixels, reported by the canvas, for bounds checks on typed positions.
     const [sizes, setSizes] = useState<Record<number, {width: number; height: number}>>({});
     const [dragPreview, setDragPreview] = useState<(ConstrainedPosition & {id: number}) | null>(null);
+    // Elements being dragged, as separate pointers can drag different elements at once. A save finishing
+    // must not interrupt a drag by leaving the page.
+    const activeDragsReference = useRef(new Set<number>());
     const [positionFeedback, setPositionFeedback] = useState<{id: number; feedback: PositionFeedback} | null>(null);
     const [feedbackSelectionId, setFeedbackSelectionId] = useState<number | null>(null);
     // Rejected typed values are discarded with the inspector when the selection changes, so drop their error too.
@@ -213,6 +267,59 @@ export default function Rearrange(props: RearrangeProps) {
             cancelled = true;
         };
     }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        getStrings([
+            {key: 'positionsunsaved', component: 'mod_customcert'},
+            {key: 'positionssaving', component: 'mod_customcert'},
+            {key: 'positionssaved', component: 'mod_customcert'},
+            {key: 'positionssavefailed', component: 'mod_customcert'},
+            {key: 'discardpositionchanges', component: 'mod_customcert'},
+            {key: 'discardpositionchangesconfirm', component: 'mod_customcert'},
+            {key: 'discardchanges', component: 'mod_customcert'},
+        ]).then(([unsavedLabel, savingLabel, saved, failed, discardTitle, discardQuestion, discard]) => {
+            if (!cancelled) {
+                setSaveLabels({
+                    unsaved: unsavedLabel,
+                    saving: savingLabel,
+                    saved,
+                    failed,
+                    discardTitle,
+                    discardQuestion,
+                    discard,
+                });
+            }
+
+            return undefined;
+        }).catch(() => {
+            // Keep the English fallback labels.
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    // Warn before the browser leaves the page (links, reload, closing the tab) while positions are unsaved
+    // or being saved, since a request in flight may not hold the latest moves.
+    const protectLeaving = unsaved || saving;
+    useEffect(() => {
+        if (!protectLeaving) {
+            return undefined;
+        }
+
+        const warn = (event: BeforeUnloadEvent) => {
+            if (!leavingReference.current) {
+                event.preventDefault();
+            }
+        };
+        window.addEventListener('beforeunload', warn);
+
+        return () => {
+            window.removeEventListener('beforeunload', warn);
+        };
+    }, [protectLeaving]);
 
     // Ids of unnamed elements, as a stable key so fallback names are only fetched when they change.
     const unnamedIds = elements.filter(element => element.name === '').map(element => element.id).join(',');
@@ -306,6 +413,12 @@ export default function Rearrange(props: RearrangeProps) {
     }, []);
 
     const handleDragPreview = useCallback((id: number, position: ConstrainedPosition | null) => {
+        if (position === null) {
+            activeDragsReference.current.delete(id);
+        } else {
+            activeDragsReference.current.add(id);
+        }
+
         // Pointer moves are snapped to whole millimetres, so most of them do not change the preview.
         setDragPreview(current => {
             if (position === null) {
@@ -460,10 +573,20 @@ export default function Rearrange(props: RearrangeProps) {
         setElements((current) => current.map((element) => (
             element.id === update.id ? {...element, ...update} : element
         )));
+        // The form has already persisted this element, including the position it returned. That cannot be
+        // undone from here, so it becomes the saved position; other elements' unsaved moves are untouched.
+        setSavedPositions(current => {
+            const saved = current[update.id] as SavedPositions[number] | undefined;
+
+            return saved === undefined
+                ? current
+                : {...current, [update.id]: {posx: update.posx ?? saved.posx, posy: update.posy ?? saved.posy}};
+        });
+
         setEditingId(null);
     }, []);
 
-    const handleSavePositions = useCallback(async(redirectUrl: string) => {
+    const handleSavePositions = useCallback(async(closeAfterSave: boolean) => {
         if (savingRef.current) {
             return;
         }
@@ -480,27 +603,64 @@ export default function Rearrange(props: RearrangeProps) {
         }));
         savingRef.current = true;
         setSaving(true);
+        setSaveResult(null);
         try {
             await savePositions(templateid, positions);
-            redirect(redirectUrl);
         } catch (error) {
+            // The unsaved changes stay in the editor, so the save can be retried.
             savingRef.current = false;
             setSaving(false);
+            setSaveResult('failed');
             await notifyException(error);
+
+            return;
         }
-    }, [commitPendingPosition, templateid]);
+
+        // What was sent is now persisted. Anything moved while the request was in flight is not, so it
+        // stays unsaved rather than being lost or reported as saved.
+        setSavedPositions(Object.fromEntries(positions.map(({id, posx, posy}) => [id, {posx, posy}])));
+        setSaveResult('saved');
+        const movedWhileSaving = elementsReference.current.some((element) => {
+            const sent = positions.find(({id}) => id === element.id);
+
+            return sent !== undefined && (sent.posx !== element.posx || sent.posy !== element.posy);
+        });
+        if (closeAfterSave && !movedWhileSaving && !typedPendingReference.current && activeDragsReference.current.size === 0) {
+            leavingReference.current = true;
+            redirect(editurl);
+
+            return;
+        }
+
+        savingRef.current = false;
+        setSaving(false);
+    }, [commitPendingPosition, editurl, templateid]);
 
     const handleSaveAndClose = useCallback(() => {
-        void handleSavePositions(editurl);
-    }, [editurl, handleSavePositions]);
+        void handleSavePositions(true);
+    }, [handleSavePositions]);
 
     const handleSaveAndContinue = useCallback(() => {
-        void handleSavePositions(rearrangeurl);
-    }, [handleSavePositions, rearrangeurl]);
+        void handleSavePositions(false);
+    }, [handleSavePositions]);
 
-    const handleCancel = useCallback(() => {
+    const handleCancel = useCallback(async() => {
+        if (unsaved && !await confirmDiscard(saveLabels.discardTitle, saveLabels.discardQuestion, saveLabels.discard)) {
+            return;
+        }
+
+        leavingReference.current = true;
         redirect(editurl);
-    }, [editurl]);
+    }, [editurl, saveLabels, unsaved]);
+
+    let saveStatus = '';
+    if (saving) {
+        saveStatus = saveLabels.saving;
+    } else if (unsaved) {
+        saveStatus = saveResult === 'failed' ? saveLabels.failed : saveLabels.unsaved;
+    } else if (saveResult === 'saved') {
+        saveStatus = saveLabels.saved;
+    }
 
     // Left/right margin guides matching the usable area.
     const leftGuide = mmToPx(page.leftmargin || 0);
@@ -509,19 +669,20 @@ export default function Rearrange(props: RearrangeProps) {
     return (
         <>
             <div className="buttons rearrange-actions">
+                {/* Not disabled while saving, so keyboard focus stays on the button that was pressed. */}
                 <button
                     type="button"
-                    className="btn btn-primary savepositionsbtn"
+                    className={`btn btn-primary savepositionsbtn${saving ? ' disabled' : ''}`}
                     onClick={handleSaveAndClose}
-                    disabled={saving}
+                    aria-disabled={saving}
                 >
                     {saveAndCloseLabel}
                 </button>
                 <button
                     type="button"
-                    className="btn btn-secondary applypositionsbtn"
+                    className={`btn btn-secondary applypositionsbtn${saving ? ' disabled' : ''}`}
                     onClick={handleSaveAndContinue}
-                    disabled={saving}
+                    aria-disabled={saving}
                 >
                     {saveAndContinueLabel}
                 </button>
@@ -534,10 +695,20 @@ export default function Rearrange(props: RearrangeProps) {
                 >
                     {editLabel}
                 </button>
+                <span
+                    className={`rearrange-save-status small${saveResult === 'failed' && !saving ? ' text-danger' : ''}`}
+                    aria-live="polite"
+                >
+                    {/* Hidden copy of the longest status, so the toolbar keeps its height as the status changes. */}
+                    <span className='rearrange-save-status-reserve' aria-hidden='true'>{saveLabels.failed}</span>
+                    <span className='rearrange-save-status-text'>{saveStatus}</span>
+                </span>
                 <button
                     type="button"
                     className="btn btn-link cancelbtn"
-                    onClick={handleCancel}
+                    onClick={() => {
+                        void handleCancel();
+                    }}
                     disabled={saving}
                 >
                     {cancelLabel}
@@ -599,11 +770,11 @@ export default function Rearrange(props: RearrangeProps) {
                     feedback={inspected && positionFeedback?.id === inspected.element.id
                         ? positionFeedback.feedback
                         : null}
-                    disabled={saving}
                     onChange={(posx, posy) => {
                         handlePositionInput(posx, posy);
                     }}
                     onInvalid={handleInvalidPosition}
+                    onPendingChange={handleTypedPending}
                 />
                 <div className='rearrange-canvas-column'>
                     {/* Controls stay enabled when unavailable, so keyboard focus is not lost at the zoom limits. */}

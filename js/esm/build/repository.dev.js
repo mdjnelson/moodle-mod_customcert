@@ -18,6 +18,16 @@ async function notifyException(error) {
   notification.exception(error);
 }
 __name(notifyException, "notifyException");
+async function confirmDiscard(title, question, discardLabel) {
+  const notification = await requireAsync("core/notification");
+  try {
+    await notification.saveCancelPromise(title, question, discardLabel);
+    return true;
+  } catch {
+    return false;
+  }
+}
+__name(confirmDiscard, "confirmDiscard");
 async function replaceNodeContents(element, html, js = "") {
   const templates = await requireAsync("core/templates");
   await templates.replaceNodeContents(element, html, js);
@@ -89,6 +99,9 @@ async function savePositions(templateid, values) {
     const message = await response.text();
     throw new Error(`${response.status} ${response.statusText}: ${message}`);
   }
+  if (response.redirected) {
+    throw new Error(`The request was redirected to ${response.url}, so the positions were not saved.`);
+  }
 }
 __name(savePositions, "savePositions");
 function serializeForm(form) {
@@ -103,6 +116,7 @@ function serializeForm(form) {
 }
 __name(serializeForm, "serializeForm");
 export {
+  confirmDiscard,
   getElementHtml,
   loadEditElementFragment,
   notifyException,

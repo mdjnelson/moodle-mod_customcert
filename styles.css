@@ -47,6 +47,19 @@
     margin-left: auto;
 }
 
+/* The reserve is the longest status, hidden, so the toolbar does not change height as the status changes. */
+#page-mod-customcert-rearrange .rearrange-save-status {
+    display: inline-grid;
+}
+
+#page-mod-customcert-rearrange .rearrange-save-status > * {
+    grid-area: 1 / 1;
+}
+
+#page-mod-customcert-rearrange .rearrange-save-status-reserve {
+    visibility: hidden;
+}
+
 #page-mod-customcert-rearrange .rearrange-workspace {
     background-color: var(--bs-tertiary-bg, #f8f9fa);
     border: 1px solid var(--bs-border-color, #dee2e6);

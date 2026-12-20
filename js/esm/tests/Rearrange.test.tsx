@@ -59,7 +59,6 @@ const baseProps: RearrangeProps = {
         },
     ],
     editurl: '/mod/customcert/edit.php?tid=7',
-    rearrangeurl: '/mod/customcert/rearrange.php?pid=3',
 };
 
 /**
@@ -129,6 +128,13 @@ describe('Rearrange', () => {
         mockString('zoomout', 'mod_customcert', 'Zoom out');
         mockString('zoomfitwidth', 'mod_customcert', 'Fit to width');
         mockString('zoompercent', 'mod_customcert', '{$a}%');
+        mockString('positionsunsaved', 'mod_customcert', 'Unsaved changes');
+        mockString('positionssaving', 'mod_customcert', 'Saving...');
+        mockString('positionssaved', 'mod_customcert', 'Saved');
+        mockString('positionssavefailed', 'mod_customcert', 'Your changes could not be saved.');
+        mockString('discardpositionchanges', 'mod_customcert', 'Discard unsaved changes?');
+        mockString('discardpositionchangesconfirm', 'mod_customcert', 'The new element positions will be lost.');
+        mockString('discardchanges', 'mod_customcert', 'Discard changes');
         mockAmdModule('core/templates', {
             replaceNodeContents: jest.fn(async(element: Element, html: string) => {
                 if (typeof element !== 'string') {
@@ -141,6 +147,7 @@ describe('Rearrange', () => {
         });
         mockAmdModule('core/notification', {
             exception: jest.fn(),
+            saveCancelPromise: jest.fn().mockResolvedValue(undefined),
         });
         mockAmdModule('core/fragment', {
             processCollectedJavascript: jest.fn((js: string) => js),
@@ -212,22 +219,6 @@ describe('Rearrange', () => {
             expect.objectContaining({id: 11, posx: 20, posy: 30}),
             expect.objectContaining({id: 12, posx: 40, posy: 60}),
         ]));
-    });
-
-    it('saves positions then navigates to rearrangeurl on Save and continue', async() => {
-        const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
-        expectRedirect({url: baseProps.rearrangeurl});
-
-        render(<Rearrange {...baseProps} />);
-        await waitFor(() => {
-            expect(screen.getByRole('button', {name: 'Save and continue'})).toBeInTheDocument();
-        });
-
-        await act(async() => {
-            fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
-        });
-
-        expect(savePositions).toHaveBeenCalledTimes(1);
     });
 
     it('navigates to editurl without saving on Cancel', async() => {
@@ -375,6 +366,752 @@ describe('Rearrange', () => {
         expect(listItem(12)).toHaveTextContent('Learner name');
         expect(canvasNode(12)).toHaveAccessibleName('Learner name');
         expect(screen.getByText('Selected element: Learner name')).toBeInTheDocument();
+    });
+
+    describe('saving and unsaved changes', () => {
+        const cleanup: Array<() => void> = [];
+
+        afterEach(() => {
+            cleanup.splice(0).forEach(restore => {
+                restore();
+            });
+        });
+
+        /**
+         * The save status text shown with the save buttons.
+         *
+         * @returns Status text.
+         */
+        function saveStatus(): string {
+            return document.querySelector('.rearrange-save-status-text')?.textContent ?? '';
+        }
+
+        /**
+         * The X coordinate input of the position inspector.
+         *
+         * @returns Input element.
+         */
+        function xInput(): HTMLInputElement {
+            return document.querySelector<HTMLInputElement>('input[data-axis="x"]') as HTMLInputElement;
+        }
+
+        /**
+         * Replaces fetch, which jsdom does not provide, for the duration of a test.
+         *
+         * @param response Response returned to the position save.
+         */
+        function mockFetch(response: Partial<Response>) {
+            const original = globalThis.fetch as typeof fetch | undefined;
+            globalThis.fetch = jest.fn().mockResolvedValue(response) as unknown as typeof fetch;
+            cleanup.push(() => {
+                globalThis.fetch = original as typeof fetch;
+            });
+        }
+
+        /**
+         * Nudges an element one step to the right with the keyboard.
+         *
+         * @param id Element id.
+         */
+        function nudge(id: number) {
+            fireEvent.keyDown(canvasNode(id), {key: 'ArrowRight'});
+        }
+
+        /**
+         * Opens the edit form for an element and saves it, as the modal does.
+         *
+         * @param id Element id.
+         */
+        async function saveThroughModal(id: number) {
+            fireEvent.click(canvasNode(id));
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Edit element'}));
+            });
+            await act(async() => {
+                fireEvent.click(await screen.findByRole('button', {name: 'Save'}));
+            });
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+        }
+
+        /**
+         * Returns the leave-page prompt state for a beforeunload event.
+         *
+         * @returns True when the browser would be asked to confirm leaving.
+         */
+        function leavePagePrompted(): boolean {
+            const event = new Event('beforeunload', {cancelable: true});
+            window.dispatchEvent(event);
+
+            return event.defaultPrevented;
+        }
+
+        /**
+         * Mocks the element form fragment and its save, returning the supplied element from the save.
+         *
+         * @param saved Element returned by mod_customcert_save_element.
+         * @param positionFields Which position fields the form has: both, as when the showposxy setting is on,
+         *     none, or a single axis as a third-party form might.
+         */
+        function mockModalSave(saved: SaveElementResult, positionFields: boolean | 'x' | 'y' = true) {
+            jest.spyOn(Ajax, 'fetchOne').mockImplementation(async(request) => {
+                if (request.methodname === 'core_get_fragment') {
+                    return {
+                        html: '<form id="editelementform">'
+                            + (positionFields === true || positionFields === 'x' ? '<input name="posx" value="0" />' : '')
+                            + (positionFields === true || positionFields === 'y' ? '<input name="posy" value="0" />' : '')
+                            + '<button type="submit" id="id_savechanges">Save</button></form>',
+                        javascript: '',
+                    };
+                }
+                if (request.methodname === 'mod_customcert_save_element') {
+                    return saved;
+                }
+                throw new Error(`Unexpected fetch request to method: ${request.methodname}`);
+            });
+        }
+
+        /**
+         * Replaces the confirmation dialogue with one the user accepts or declines.
+         *
+         * @param accept Whether discarding is confirmed.
+         * @returns The mocked dialogue function.
+         */
+        function mockDiscardChoice(accept: boolean): jest.Mock {
+            const saveCancelPromise = accept ? jest.fn().mockResolvedValue(undefined) : jest.fn().mockRejectedValue(undefined);
+            mockAmdModule('core/notification', {exception: jest.fn(), saveCancelPromise});
+
+            return saveCancelPromise;
+        }
+
+        it('tracks unsaved changes against the persisted positions', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            expect(saveStatus()).toBe('');
+
+            nudge(11);
+            expect(saveStatus()).toBe('Unsaved changes');
+
+            // Moving back to the persisted position is no longer a change.
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowLeft'});
+            expect(saveStatus()).toBe('');
+
+            nudge(11);
+            nudge(12);
+            expect(saveStatus()).toBe('Unsaved changes');
+        });
+
+        it('saves in place on Save and continue, keeping selection and zoom', async() => {
+            let resolveSave: (() => void) | undefined;
+            const savePositions = jest.spyOn(repository, 'savePositions').mockImplementation(
+                () => new Promise<void>((resolve) => {
+                    resolveSave = resolve;
+                }),
+            );
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(screen.getByRole('button', {name: '100%'}));
+            fireEvent.click(listItem(12));
+            nudge(12);
+            expect(saveStatus()).toBe('Unsaved changes');
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            expect(saveStatus()).toBe('Saving...');
+            expect(savePositions).toHaveBeenCalledWith(7, expect.arrayContaining([
+                expect.objectContaining({id: 11, posx: 20, posy: 30}),
+                expect.objectContaining({id: 12, posx: 41, posy: 60}),
+            ]));
+
+            await act(async() => {
+                resolveSave?.();
+            });
+
+            // expectRedirect is not set, so any navigation would have failed the test.
+            expect(saveStatus()).toBe('Saved');
+            expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
+            expect(canvasNode(12)).toHaveClass('is-selected');
+            expect(document.querySelector('.rearrange-zoom-level')).toHaveTextContent('100%');
+            expect(screen.getByRole('button', {name: 'Save and continue'})).not.toHaveAttribute('aria-disabled', 'true');
+            expect(leavePagePrompted()).toBe(false);
+
+            // The saved position is the new baseline.
+            nudge(12);
+            expect(saveStatus()).toBe('Unsaved changes');
+        });
+
+        it('keeps focus on the pressed save button while saving', async() => {
+            jest.spyOn(repository, 'savePositions').mockImplementation(() => new Promise<void>(() => undefined));
+
+            render(<Rearrange {...baseProps} />);
+            const button = await screen.findByRole('button', {name: 'Save and continue'});
+            button.focus();
+
+            await act(async() => {
+                fireEvent.click(button);
+            });
+
+            expect(button).toHaveAttribute('aria-disabled', 'true');
+            expect(button).not.toBeDisabled();
+            expect(button).toHaveFocus();
+        });
+
+        it('keeps unsaved changes and allows a retry when a save fails', async() => {
+            const savePositions = jest.spyOn(repository, 'savePositions')
+                .mockRejectedValueOnce(new Error('500 Internal Server Error'))
+                .mockResolvedValueOnce(undefined);
+            const notify = jest.spyOn(repository, 'notifyException');
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            nudge(11);
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+
+            expect(notify).toHaveBeenCalledWith(expect.objectContaining({message: '500 Internal Server Error'}));
+            expect(saveStatus()).toBe('Your changes could not be saved.');
+            expect(canvasNode(11).style.left).not.toBe('');
+            expect(screen.getByRole('button', {name: 'Save and continue'})).not.toHaveAttribute('aria-disabled', 'true');
+            expect(leavePagePrompted()).toBe(true);
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+
+            expect(savePositions).toHaveBeenCalledTimes(2);
+            expect(savePositions).toHaveBeenLastCalledWith(7, expect.arrayContaining([
+                expect.objectContaining({id: 11, posx: 21, posy: 30}),
+            ]));
+            expect(saveStatus()).toBe('Saved');
+            expect(leavePagePrompted()).toBe(false);
+        });
+
+        it('stays on the page when Save and close fails, and closes when retried', async() => {
+            const savePositions = jest.spyOn(repository, 'savePositions')
+                .mockRejectedValueOnce(new Error('Network error'))
+                .mockResolvedValueOnce(undefined);
+            expectRedirect({url: baseProps.editurl});
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            nudge(11);
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
+            });
+            expect(saveStatus()).toBe('Your changes could not be saved.');
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
+            });
+            expect(savePositions).toHaveBeenCalledTimes(2);
+        });
+
+        it('does not lose moves made while a save is in flight', async() => {
+            const resolvers: Array<() => void> = [];
+            const savePositions = jest.spyOn(repository, 'savePositions').mockImplementation(
+                () => new Promise<void>((resolve) => {
+                    resolvers.push(resolve);
+                }),
+            );
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            nudge(11);
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            nudge(12);
+            // A second request cannot start while the first is in flight.
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            expect(savePositions).toHaveBeenCalledTimes(1);
+
+            await act(async() => {
+                resolvers[0]();
+            });
+
+            // The first save persisted element 11 only; the later move is still unsaved.
+            expect(saveStatus()).toBe('Unsaved changes');
+            expect(leavePagePrompted()).toBe(true);
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            expect(savePositions).toHaveBeenLastCalledWith(7, expect.arrayContaining([
+                expect.objectContaining({id: 11, posx: 21, posy: 30}),
+                expect.objectContaining({id: 12, posx: 41, posy: 60}),
+            ]));
+            await act(async() => {
+                resolvers[1]();
+            });
+            expect(saveStatus()).toBe('Saved');
+        });
+
+        it('does not leave the page on Save and close when a move was made during the save', async() => {
+            let resolveSave: (() => void) | undefined;
+            jest.spyOn(repository, 'savePositions').mockImplementation(
+                () => new Promise<void>((resolve) => {
+                    resolveSave = resolve;
+                }),
+            );
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
+            });
+            nudge(11);
+
+            // expectRedirect is not set, so navigating would fail the test.
+            await act(async() => {
+                resolveSave?.();
+            });
+
+            expect(saveStatus()).toBe('Unsaved changes');
+            expect(screen.getByRole('button', {name: 'Cancel'})).not.toBeDisabled();
+        });
+
+        it('confirms before Cancel discards unsaved position changes', async() => {
+            const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+            const dialogue = mockDiscardChoice(false);
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            nudge(11);
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+            });
+
+            expect(dialogue).toHaveBeenCalledWith(
+                'Discard unsaved changes?',
+                'The new element positions will be lost.',
+                'Discard changes',
+            );
+            expect(saveStatus()).toBe('Unsaved changes');
+
+            // Accepting leaves without saving.
+            mockDiscardChoice(true);
+            expectRedirect({url: baseProps.editurl});
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+            });
+
+            expect(savePositions).not.toHaveBeenCalled();
+            // Leaving was decided, so the browser does not ask a second time.
+            expect(leavePagePrompted()).toBe(false);
+        });
+
+        it('does not ask before Cancel when nothing is unsaved', async() => {
+            const dialogue = mockDiscardChoice(false);
+            expectRedirect({url: baseProps.editurl});
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            nudge(11);
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowLeft'});
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+            });
+
+            expect(dialogue).not.toHaveBeenCalled();
+        });
+
+        it('asks the browser to confirm leaving only while positions are unsaved', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            expect(leavePagePrompted()).toBe(false);
+
+            nudge(11);
+            expect(leavePagePrompted()).toBe(true);
+
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowLeft'});
+            expect(leavePagePrompted()).toBe(false);
+        });
+
+        it('protects typed coordinates that have not been applied yet', async() => {
+            const dialogue = mockDiscardChoice(false);
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            const input = xInput();
+
+            // Typing the current value is not a change.
+            fireEvent.change(input, {target: {value: '20'}});
+            expect(saveStatus()).toBe('');
+            expect(leavePagePrompted()).toBe(false);
+
+            fireEvent.change(input, {target: {value: '70'}});
+            expect(saveStatus()).toBe('Unsaved changes');
+            expect(leavePagePrompted()).toBe(true);
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+            });
+            expect(dialogue).toHaveBeenCalledTimes(1);
+
+            // Discarding the typed value leaves nothing to protect.
+            fireEvent.keyDown(input, {key: 'Escape'});
+            expect(saveStatus()).toBe('');
+            expect(leavePagePrompted()).toBe(false);
+        });
+
+        it('does not close after Save and close when a coordinate was typed during the save', async() => {
+            let resolveSave: (() => void) | undefined;
+            jest.spyOn(repository, 'savePositions').mockImplementation(
+                () => new Promise<void>((resolve) => {
+                    resolveSave = resolve;
+                }),
+            );
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
+            });
+            fireEvent.change(xInput(), {target: {value: '70'}});
+
+            // expectRedirect is not set, so navigating would fail the test.
+            await act(async() => {
+                resolveSave?.();
+            });
+
+            expect(saveStatus()).toBe('Unsaved changes');
+            expect(leavePagePrompted()).toBe(true);
+        });
+
+        it('keeps the leave-page prompt while a save is in flight, even if the move is reverted', async() => {
+            let resolveSave: (() => void) | undefined;
+            jest.spyOn(repository, 'savePositions').mockImplementation(
+                () => new Promise<void>((resolve) => {
+                    resolveSave = resolve;
+                }),
+            );
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            nudge(11);
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+
+            // Back at the old saved position while the request carrying the new one is in flight.
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowLeft'});
+            expect(leavePagePrompted()).toBe(true);
+
+            await act(async() => {
+                resolveSave?.();
+            });
+
+            // The server now holds the sent position, so the reverted one is an unsaved change.
+            expect(saveStatus()).toBe('Unsaved changes');
+            expect(leavePagePrompted()).toBe(true);
+        });
+
+        it('does not report Saved when the save request was redirected, such as to the login page', async() => {
+            mockFetch({
+                ok: true,
+                redirected: true,
+                status: 200,
+                url: 'https://example.com/login/index.php',
+            });
+            jest.spyOn(repository, 'notifyException').mockResolvedValue(undefined);
+            // Earlier tests leave savePositions mocked, and this one needs the real request handling.
+            const actual = jest.requireActual<typeof repository>('../src/repository');
+            jest.spyOn(repository, 'savePositions').mockImplementation(actual.savePositions);
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            nudge(11);
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+
+            expect(saveStatus()).toBe('Your changes could not be saved.');
+            expect(leavePagePrompted()).toBe(true);
+        });
+
+        describe('a drag in progress when a save completes', () => {
+            const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
+            let measure: jest.SpyInstance;
+
+            beforeEach(() => {
+                HTMLElement.prototype.setPointerCapture = jest.fn();
+                HTMLElement.prototype.releasePointerCapture = jest.fn();
+                HTMLElement.prototype.hasPointerCapture = jest.fn(() => true);
+                measure = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+                    left: 0,
+                    top: 0,
+                    right: 100,
+                    bottom: 20,
+                    width: 100,
+                    height: 20,
+                    x: 0,
+                    y: 0,
+                    toJSON: () => ({}),
+                });
+            });
+
+            afterEach(() => {
+                measure.mockRestore();
+            });
+
+            /**
+             * Starts Save and close with a deferred response, then drags element 11 without releasing it.
+             *
+             * @returns Function that completes the save.
+             */
+            async function dragDuringSave(): Promise<() => Promise<void>> {
+                let resolveSave: (() => void) | undefined;
+                jest.spyOn(repository, 'savePositions').mockImplementation(
+                    () => new Promise<void>((resolve) => {
+                        resolveSave = resolve;
+                    }),
+                );
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
+                });
+                act(() => {
+                    canvasNode(11).dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                    // About 10 mm right and 5 mm down.
+                    canvasNode(11).dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 88, clientY: 29}));
+                });
+
+                return async() => {
+                    await act(async() => {
+                        resolveSave?.();
+                    });
+                };
+            }
+
+            it('does not leave on Save and close, and keeps the drag so it can be released', async() => {
+                const completeSave = await dragDuringSave();
+
+                // expectRedirect is not set, so navigating before the release would fail the test.
+                await completeSave();
+                expect(saveStatus()).toBe('Saved');
+                expect(screen.getByRole('button', {name: 'Save and close'})).not.toHaveAttribute('aria-disabled', 'true');
+                expect(canvasNode(11)).toHaveClass('is-dragging');
+
+                act(() => {
+                    canvasNode(11).dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 88, clientY: 29}));
+                });
+
+                // The released move was not part of the save, so it is an unsaved change.
+                expect(canvasNode(11)).not.toHaveClass('is-dragging');
+                expect(saveStatus()).toBe('Unsaved changes');
+                expect(leavePagePrompted()).toBe(true);
+            });
+
+            it('keeps the page open while another element is still dragged after one drag is released', async() => {
+                const completeSave = await dragDuringSave();
+                const second = {...pointer, pointerId: 2};
+                act(() => {
+                    canvasNode(12).dispatchEvent(new MouseEvent('pointerdown', {...second, clientX: 50, clientY: 10}));
+                    canvasNode(12).dispatchEvent(new MouseEvent('pointermove', {...second, clientX: 88, clientY: 29}));
+                    // The first gesture ends while the second is still going.
+                    canvasNode(11).dispatchEvent(new MouseEvent('pointercancel', pointer));
+                });
+
+                // expectRedirect is not set, so navigating would fail the test.
+                await completeSave();
+
+                expect(saveStatus()).toBe('Saved');
+                expect(canvasNode(12)).toHaveClass('is-dragging');
+            });
+
+            it('leaves nothing unsaved when the drag is cancelled after the save', async() => {
+                const completeSave = await dragDuringSave();
+
+                await completeSave();
+                act(() => {
+                    canvasNode(11).dispatchEvent(new MouseEvent('pointercancel', pointer));
+                });
+
+                expect(canvasNode(11)).not.toHaveClass('is-dragging');
+                expect(saveStatus()).toBe('Saved');
+                expect(leavePagePrompted()).toBe(false);
+            });
+
+            it('still closes when the drag was cancelled before the save completed', async() => {
+                const completeSave = await dragDuringSave();
+                expectRedirect({url: baseProps.editurl});
+
+                act(() => {
+                    canvasNode(11).dispatchEvent(new MouseEvent('pointercancel', pointer));
+                });
+                await completeSave();
+            });
+        });
+
+        it('reserves room for the longest status, hidden from assistive technology, so the toolbar keeps its height', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+
+            const reserve = document.querySelector('.rearrange-save-status-reserve');
+            expect(reserve).toHaveAttribute('aria-hidden', 'true');
+            expect(reserve).toHaveTextContent('Your changes could not be saved.');
+            expect(saveStatus()).toBe('');
+
+            nudge(11);
+            expect(saveStatus()).toBe('Unsaved changes');
+            expect(document.querySelector('.rearrange-save-status-reserve')).toBe(reserve);
+        });
+
+        it('clears an old failure once the editor is back at the saved positions', async() => {
+            jest.spyOn(repository, 'savePositions').mockRejectedValue(new Error('500 Internal Server Error'));
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            nudge(11);
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            expect(saveStatus()).toBe('Your changes could not be saved.');
+
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowLeft'});
+            expect(saveStatus()).toBe('');
+
+            nudge(11);
+            expect(saveStatus()).toBe('Unsaved changes');
+        });
+
+        it('treats an element saved through the edit form as persisted, and keeps other unsaved moves', async() => {
+            mockModalSave(savedElement);
+            const dialogue = mockDiscardChoice(false);
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            nudge(11);
+            nudge(12);
+            await saveThroughModal(12);
+
+            // Element 12 is saved by the form; element 11's move is not.
+            expect(saveStatus()).toBe('Unsaved changes');
+            expect(leavePagePrompted()).toBe(true);
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+            });
+            expect(dialogue).toHaveBeenCalledTimes(1);
+
+            // Only the unsaved move is sent; the form's saved position is the baseline for element 12.
+            const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            expect(savePositions).toHaveBeenCalledWith(7, expect.arrayContaining([
+                expect.objectContaining({id: 11, posx: 21, posy: 30}),
+                expect.objectContaining({id: 12, posx: savedElement.posx, posy: savedElement.posy}),
+            ]));
+        });
+
+        it('is not unsaved after the edit form saves the only moved element, so Cancel does not ask', async() => {
+            mockModalSave(savedElement);
+            const dialogue = mockDiscardChoice(false);
+            expectRedirect({url: baseProps.editurl});
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            nudge(12);
+            expect(saveStatus()).toBe('Unsaved changes');
+            await saveThroughModal(12);
+
+            expect(saveStatus()).toBe('');
+            expect(leavePagePrompted()).toBe(false);
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+            });
+            expect(dialogue).not.toHaveBeenCalled();
+        });
+
+        it('keeps an unsaved move of the edited element when the form has no position fields', async() => {
+            // The save returns the persisted position, which must not replace the move made in the editor.
+            mockModalSave({...savedElement, posx: 40, posy: 60}, false);
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            nudge(12);
+            await saveThroughModal(12);
+
+            expect(listItem(12)).toHaveTextContent('Learner name');
+            expect(saveStatus()).toBe('Unsaved changes');
+            expect(leavePagePrompted()).toBe(true);
+
+            const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            expect(savePositions).toHaveBeenCalledWith(7, expect.arrayContaining([
+                expect.objectContaining({id: 12, posx: 41, posy: 60}),
+            ]));
+        });
+
+        it.each([
+            ['x', 'ArrowDown', {posx: 40, posy: 61}, {posx: 40, posy: 60}],
+            ['y', 'ArrowRight', {posx: 41, posy: 60}, {posx: 40, posy: 60}],
+        ] as const)(
+            'keeps an unsaved move on the axis the %s-only form does not submit',
+            async(axis, key, expected, persisted) => {
+                // The save returns the persisted value for the axis that was not submitted.
+                mockModalSave({...savedElement, ...persisted}, axis);
+
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.keyDown(canvasNode(12), {key});
+                await saveThroughModal(12);
+
+                expect(saveStatus()).toBe('Unsaved changes');
+                expect(leavePagePrompted()).toBe(true);
+
+                const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+                });
+                expect(savePositions).toHaveBeenCalledWith(7, expect.arrayContaining([
+                    expect.objectContaining({id: 12, ...expected}),
+                ]));
+            },
+        );
+
+        it('reconciles only the submitted axis as saved, so a later move of the other axis is still unsaved', async() => {
+            mockModalSave({...savedElement, posx: 55, posy: 60}, 'x');
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            await saveThroughModal(12);
+            // The form's X is now the persisted one: nothing is unsaved.
+            expect(saveStatus()).toBe('');
+
+            fireEvent.keyDown(canvasNode(12), {key: 'ArrowDown'});
+            expect(saveStatus()).toBe('Unsaved changes');
+        });
+
+        it('treats a move after an edit form save as unsaved against the form\'s saved position', async() => {
+            mockModalSave(savedElement);
+
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            await saveThroughModal(12);
+            expect(saveStatus()).toBe('');
+
+            nudge(12);
+
+            expect(saveStatus()).toBe('Unsaved changes');
+        });
     });
 
     describe('element selection and elements panel', () => {
@@ -830,11 +1567,14 @@ describe('Rearrange', () => {
         describe('unconfirmed typed values when a button is used', () => {
             // Values are typed without Enter or blur, as in browsers where clicking a button does not move focus.
             it.each([
-                ['Save and close', baseProps.editurl],
-                ['Save and continue', baseProps.rearrangeurl],
-            ])('%s saves the typed position', async(button, url) => {
+                ['Save and close', true],
+                ['Save and continue', false],
+            ])('%s saves the typed position', async(button, closes) => {
                 const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
-                expectRedirect({url});
+                if (closes) {
+                    expectRedirect({url: baseProps.editurl});
+                }
+
                 render(<Rearrange {...baseProps} />);
                 await screen.findByRole('list');
                 fireEvent.click(listItem(12));
