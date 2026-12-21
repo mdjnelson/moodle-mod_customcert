@@ -52,6 +52,7 @@ let resetAllFormDirtyStates: jest.Mock;
 describe('EditElementModal', () => {
     beforeEach(() => {
         mockString('editelement', 'mod_customcert', 'Edit element');
+        mockString('addelement', 'mod_customcert', 'Add element');
         mockString('close', 'core', 'Close');
         mockAmdModule('core/templates', {
             replaceNodeContents: jest.fn(async(target: Element, html: string) => {
@@ -261,6 +262,206 @@ describe('EditElementModal', () => {
 
         await waitFor(() => {
             expect(resetAllFormDirtyStates).toHaveBeenCalledTimes(1);
+        });
+    });
+    describe('adding an element', () => {
+        const newElement = {pageid: 3, type: 'text'};
+
+        it('loads the add form and reports the created element', async() => {
+            const created: SaveElementResult = {...savedElement, id: 21};
+            const addElement = jest.spyOn(repository, 'addElement').mockResolvedValue(created);
+            const saveElement = jest.spyOn(repository, 'saveElement');
+            const loadAdd = jest.spyOn(repository, 'loadAddElementFragment').mockResolvedValue({
+                html: '<form id="editelementform"><input name="name" value="New" />'
+                    + '<button type="submit" id="id_savechanges">Save</button></form>',
+                javascript: '',
+            });
+            const onAdded = jest.fn();
+            render(
+                <EditElementModal
+                    templateid={7}
+                    contextid={42}
+                    newElement={newElement}
+                    onClose={jest.fn()}
+                    onAdded={onAdded}
+                />,
+            );
+
+            const save = await screen.findByRole('button', {name: 'Save'});
+            await act(async() => {
+                fireEvent.click(save);
+            });
+
+            expect(loadAdd).toHaveBeenCalledWith(42, 7, 3, 'text');
+            expect(addElement).toHaveBeenCalledWith(7, 3, 'text', [{name: 'name', value: 'New'}]);
+            expect(saveElement).not.toHaveBeenCalled();
+            expect(resetAllFormDirtyStates).toHaveBeenCalledTimes(1);
+            expect(onAdded).toHaveBeenCalledWith(created);
+        });
+
+        it('prevents native submission of the form, also while a creation is pending', async() => {
+            let finish: (element: SaveElementResult) => void = () => undefined;
+            const addElement = jest.spyOn(repository, 'addElement').mockImplementation(
+                () => new Promise<SaveElementResult>((resolve) => {
+                    finish = resolve;
+                }),
+            );
+            jest.spyOn(repository, 'loadAddElementFragment').mockResolvedValue({
+                html: '<form id="editelementform"><button type="submit" id="id_savechanges">Save</button></form>',
+                javascript: '',
+            });
+            const submitted = jest.fn((event: Event) => event.preventDefault());
+            document.addEventListener('submit', submitted);
+            render(
+                <EditElementModal
+                    templateid={7}
+                    contextid={42}
+                    newElement={newElement}
+                    onClose={jest.fn()}
+                    onAdded={jest.fn()}
+                />,
+            );
+            const save = await screen.findByRole('button', {name: 'Save'});
+
+            // fireEvent returns false when the default action, a native form submission, was prevented.
+            let notPrevented: boolean[] = [];
+            await act(async() => {
+                notPrevented = [fireEvent.click(save), fireEvent.click(save), fireEvent.click(save)];
+            });
+
+            expect(notPrevented).toEqual([false, false, false]);
+            expect(addElement).toHaveBeenCalledTimes(1);
+            expect(submitted).not.toHaveBeenCalled();
+
+            await act(async() => {
+                finish({...savedElement, id: 21});
+            });
+            document.removeEventListener('submit', submitted);
+        });
+
+        it('does not offer Save and continue, which would bypass the creation request', async() => {
+            jest.spyOn(repository, 'loadAddElementFragment').mockResolvedValue({
+                html: '<form id="editelementform"><input name="name" value="New" />'
+                    + '<button type="submit" id="id_savechanges">Save</button>'
+                    + '<button type="submit" id="id_saveandcontinue">Save and continue</button></form>',
+                javascript: '',
+            });
+            render(
+                <EditElementModal
+                    templateid={7}
+                    contextid={42}
+                    newElement={newElement}
+                    onClose={jest.fn()}
+                    onAdded={jest.fn()}
+                />,
+            );
+
+            await screen.findByRole('button', {name: 'Save'});
+
+            expect(document.getElementById('id_saveandcontinue')).toBeNull();
+        });
+
+        it('moves focus to the first visible control, skipping hidden inputs', async() => {
+            jest.spyOn(repository, 'loadAddElementFragment').mockResolvedValue({
+                html: '<form id="editelementform"><input type="hidden" name="sesskey" value="abc" />'
+                    + '<input type="text" name="name" id="id_name" />'
+                    + '<button type="submit" id="id_savechanges">Save</button></form>',
+                javascript: '',
+            });
+            render(
+                <EditElementModal
+                    templateid={7}
+                    contextid={42}
+                    newElement={newElement}
+                    onClose={jest.fn()}
+                    onAdded={jest.fn()}
+                />,
+            );
+
+            await screen.findByRole('button', {name: 'Save'});
+
+            await waitFor(() => {
+                expect(document.getElementById('id_name')).toHaveFocus();
+            });
+        });
+
+        it('moves focus to the dialogue when the form has nothing focusable', async() => {
+            jest.spyOn(repository, 'loadAddElementFragment').mockResolvedValue({
+                html: '<form id="editelementform"><input type="hidden" name="sesskey" value="abc" /></form>',
+                javascript: '',
+            });
+            render(
+                <EditElementModal
+                    templateid={7}
+                    contextid={42}
+                    newElement={newElement}
+                    onClose={jest.fn()}
+                    onAdded={jest.fn()}
+                />,
+            );
+
+            await waitFor(() => {
+                expect(screen.getByRole('dialog')).toHaveFocus();
+            });
+        });
+
+        it('completes the creation when clearing the form dirty state fails afterwards', async() => {
+            const created: SaveElementResult = {...savedElement, id: 21};
+            const addElement = jest.spyOn(repository, 'addElement').mockResolvedValue(created);
+            jest.spyOn(repository, 'resetFormDirtyStates').mockRejectedValue(new Error('changechecker unavailable'));
+            const notify = jest.spyOn(repository, 'notifyException').mockResolvedValue(undefined);
+            jest.spyOn(repository, 'loadAddElementFragment').mockResolvedValue({
+                html: '<form id="editelementform"><button type="submit" id="id_savechanges">Save</button></form>',
+                javascript: '',
+            });
+            const onAdded = jest.fn();
+            render(
+                <EditElementModal
+                    templateid={7}
+                    contextid={42}
+                    newElement={newElement}
+                    onClose={jest.fn()}
+                    onAdded={onAdded}
+                />,
+            );
+            const save = await screen.findByRole('button', {name: 'Save'});
+
+            await act(async() => {
+                fireEvent.click(save);
+            });
+
+            expect(onAdded).toHaveBeenCalledWith(created);
+            expect(notify).not.toHaveBeenCalled();
+            expect(addElement).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps the form dirty and reusable when creation fails', async() => {
+            jest.spyOn(repository, 'addElement').mockRejectedValue(new Error('Invalid element values'));
+            jest.spyOn(repository, 'loadAddElementFragment').mockResolvedValue({
+                html: '<form id="editelementform"><button type="submit" id="id_savechanges">Save</button></form>',
+                javascript: '',
+            });
+            const notify = jest.spyOn(repository, 'notifyException').mockResolvedValue(undefined);
+            const onAdded = jest.fn();
+            render(
+                <EditElementModal
+                    templateid={7}
+                    contextid={42}
+                    newElement={newElement}
+                    onClose={jest.fn()}
+                    onAdded={onAdded}
+                />,
+            );
+
+            const save = await screen.findByRole('button', {name: 'Save'});
+            await act(async() => {
+                fireEvent.click(save);
+            });
+
+            expect(notify).toHaveBeenCalledTimes(1);
+            expect(onAdded).not.toHaveBeenCalled();
+            expect(resetAllFormDirtyStates).not.toHaveBeenCalled();
+            expect(screen.getByRole('button', {name: 'Close'})).toBeEnabled();
         });
     });
 });

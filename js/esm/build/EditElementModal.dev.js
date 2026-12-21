@@ -20,6 +20,8 @@ import {
 } from "react";
 import { getString } from "@moodle/lms/core/stringUtils";
 import {
+  addElement,
+  loadAddElementFragment,
   loadEditElementFragment,
   notifyException,
   replaceNodeContents,
@@ -27,15 +29,14 @@ import {
   saveElement,
   serializeForm
 } from "./repository";
-function EditElementModal({
-  templateid,
-  contextid,
-  element,
-  currentPosx,
-  currentPosy,
-  onClose,
-  onSaved
-}) {
+function EditElementModal(props) {
+  const { templateid, contextid, onClose, element } = props;
+  const currentPosx = props.element ? props.currentPosx : void 0;
+  const currentPosy = props.element ? props.currentPosy : void 0;
+  const newPageId = props.newElement?.pageid;
+  const newType = props.newElement?.type;
+  const onSaved = props.newElement === void 0 ? props.onSaved : void 0;
+  const onAdded = props.newElement === void 0 ? void 0 : props.onAdded;
   const titleId = useId();
   const contentId = useId();
   const dialogRef = useRef(null);
@@ -51,7 +52,7 @@ function EditElementModal({
   }, [saving]);
   useEffect(() => {
     let cancelled = false;
-    getString("editelement", "mod_customcert").then((value) => {
+    getString(newType === void 0 ? "editelement" : "addelement", "mod_customcert").then((value) => {
       if (!cancelled) {
         setTitle(value);
       }
@@ -68,7 +69,7 @@ function EditElementModal({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [newType]);
   useEffect(() => {
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const handleKeyDown = /* @__PURE__ */ __name((event) => {
@@ -90,24 +91,27 @@ function EditElementModal({
     const load = /* @__PURE__ */ __name(async () => {
       setLoading(true);
       try {
-        const fragment = await loadEditElementFragment(contextid, templateid, element.id);
+        const fragment = newType === void 0 || newPageId === void 0 ? await loadEditElementFragment(contextid, templateid, element?.id ?? 0) : await loadAddElementFragment(contextid, templateid, newPageId, newType);
         if (cancelled || !contentRef.current) {
           return;
         }
         await replaceNodeContents(contentRef.current, fragment.html, fragment.javascript);
         const posxInput = contentRef.current.querySelector("#id_posx");
         const posyInput = contentRef.current.querySelector("#id_posy");
-        if (posxInput) {
+        if (posxInput && currentPosx !== void 0) {
           posxInput.value = String(currentPosx);
         }
-        if (posyInput) {
+        if (posyInput && currentPosy !== void 0) {
           posyInput.value = String(currentPosy);
+        }
+        if (newType !== void 0) {
+          contentRef.current.querySelector("#id_saveandcontinue")?.remove();
         }
         setLoading(false);
         window.setTimeout(() => {
-          const focusable = contentRef.current?.querySelector(
-            'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-          );
+          const focusable = [...contentRef.current?.querySelectorAll(
+            'button, [href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])'
+          ) ?? []].find((node) => !node.hasAttribute("disabled") && node.closest("[hidden]") === null);
           (focusable ?? dialogRef.current)?.focus();
         }, 0);
       } catch (error) {
@@ -121,7 +125,7 @@ function EditElementModal({
     return () => {
       cancelled = true;
     };
-  }, [contextid, templateid, element.id, currentPosx, currentPosy, onClose]);
+  }, [contextid, templateid, element?.id, newPageId, newType, currentPosx, currentPosy, onClose]);
   const handleBackdropClick = useCallback((event) => {
     if (event.target === event.currentTarget && !savingRef.current) {
       onClose();
@@ -164,22 +168,35 @@ function EditElementModal({
       return;
     }
     const saveButton = target.closest("#id_savechanges");
-    if (!saveButton || saving) {
+    if (!saveButton) {
       return;
     }
     event.preventDefault();
+    if (saving || savingRef.current) {
+      return;
+    }
     const form = contentRef.current?.querySelector("#editelementform");
     if (!form) {
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       const values = serializeForm(form);
+      if (newType !== void 0 && newPageId !== void 0) {
+        const added = await addElement(templateid, newPageId, newType, values);
+        try {
+          await resetFormDirtyStates();
+        } catch {
+        }
+        onAdded?.(added);
+        return;
+      }
       const xSubmitted = values.some(({ name }) => name === "posx");
       const ySubmitted = values.some(({ name }) => name === "posy");
-      const saved = await saveElement(templateid, element.id, values);
+      const saved = await saveElement(templateid, element?.id ?? 0, values);
       await resetFormDirtyStates();
-      onSaved({
+      onSaved?.({
         id: saved.id,
         name: saved.name,
         html: saved.html,
@@ -191,9 +208,10 @@ function EditElementModal({
       });
     } catch (error) {
       await notifyException(error);
+      savingRef.current = false;
       setSaving(false);
     }
-  }, [element.id, onSaved, saving, templateid]);
+  }, [element?.id, newPageId, newType, onAdded, onSaved, saving, templateid]);
   return /* @__PURE__ */ jsxDEV(
     "div",
     {
@@ -216,7 +234,7 @@ function EditElementModal({
             /* @__PURE__ */ jsxDEV("div", { className: "modal-header", children: [
               /* @__PURE__ */ jsxDEV("h2", { id: titleId, className: "modal-title h5 mb-0", children: title }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-                lineNumber: 291,
+                lineNumber: 340,
                 columnNumber: 25
               }, this),
               /* @__PURE__ */ jsxDEV(
@@ -232,24 +250,24 @@ function EditElementModal({
                 false,
                 {
                   fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-                  lineNumber: 292,
+                  lineNumber: 341,
                   columnNumber: 25
                 },
                 this
               )
             ] }, void 0, true, {
               fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-              lineNumber: 290,
+              lineNumber: 339,
               columnNumber: 21
             }, this),
             /* @__PURE__ */ jsxDEV("div", { className: "modal-body", children: [
               loading && /* @__PURE__ */ jsxDEV("div", { className: "text-center p-3", role: "status", children: /* @__PURE__ */ jsxDEV("div", { className: "spinner-border", "aria-hidden": "true" }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-                lineNumber: 303,
+                lineNumber: 352,
                 columnNumber: 33
               }, this) }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-                lineNumber: 302,
+                lineNumber: 351,
                 columnNumber: 29
               }, this),
               /* @__PURE__ */ jsxDEV(
@@ -264,14 +282,14 @@ function EditElementModal({
                 false,
                 {
                   fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-                  lineNumber: 306,
+                  lineNumber: 355,
                   columnNumber: 25
                 },
                 this
               )
             ] }, void 0, true, {
               fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-              lineNumber: 300,
+              lineNumber: 349,
               columnNumber: 21
             }, this)
           ]
@@ -280,13 +298,13 @@ function EditElementModal({
         true,
         {
           fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-          lineNumber: 281,
+          lineNumber: 330,
           columnNumber: 17
         },
         this
       ) }, void 0, false, {
         fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-        lineNumber: 280,
+        lineNumber: 329,
         columnNumber: 13
       }, this)
     },
@@ -294,7 +312,7 @@ function EditElementModal({
     false,
     {
       fileName: "public/mod/customcert/js/esm/src/EditElementModal.tsx",
-      lineNumber: 273,
+      lineNumber: 322,
       columnNumber: 9
     },
     this

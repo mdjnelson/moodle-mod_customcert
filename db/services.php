@@ -42,6 +42,14 @@ $functions = [
         'type'        => 'write',
         'ajax'        => true,
     ],
+    'mod_customcert_add_element' => [
+        'classname'   => 'mod_customcert\external',
+        'methodname'  => 'add_element',
+        'classpath'   => '',
+        'description' => 'Adds an element to a certificate page',
+        'type'        => 'write',
+        'ajax'        => true,
+    ],
     'mod_customcert_get_element_html' => [
         'classname'   => 'mod_customcert\external',
         'methodname'  => 'get_element_html',

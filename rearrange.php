@@ -27,6 +27,7 @@
  */
 
 use mod_customcert\element\stylable_element_interface;
+use mod_customcert\element_helper;
 use mod_customcert\page_helper;
 use mod_customcert\service\element_factory;
 use mod_customcert\service\element_repository;
@@ -106,6 +107,11 @@ foreach ($elementrecords as $element) {
     ];
 }
 
+$elementtypes = [];
+foreach (element_helper::get_available_element_types() as $type => $label) {
+    $elementtypes[] = ['type' => $type, 'label' => $label];
+}
+
 $editurl = (new moodle_url('/mod/customcert/edit.php', ['tid' => $template->get_id()]))->out(false);
 
 $reactprops = [
@@ -119,6 +125,7 @@ $reactprops = [
         'rightmargin' => (float)($page->rightmargin ?? 0),
     ],
     'elements' => $elementsdata,
+    'elementtypes' => $elementtypes,
     'editurl' => $editurl,
 ];
 
