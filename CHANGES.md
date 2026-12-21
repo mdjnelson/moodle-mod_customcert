@@ -22,6 +22,9 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
   without reloading the page, so the selection, zoom and scroll position are kept. Failed saves keep the
   changes so they can be retried, and Cancel or leaving the page asks before discarding unsaved
   positions (#1265).
+- Added Undo and Redo to the reposition elements page, with Ctrl or Cmd+Z and Ctrl or Cmd+Shift+Z (or
+  Ctrl+Y). Each completed drag, arrow key nudge or typed position is one step. Saving clears the history, and
+  positions saved from the Edit element form cannot be undone (#1266).
 
 ### Changed
 

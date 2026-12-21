@@ -61,3 +61,6 @@ export const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
 /** Smallest zoom Fit to width may choose, so very wide pages still fit narrow screens. */
 export const ZOOM_FIT_MIN = 0.01;
+
+/** Most unsaved position changes kept for undo; the oldest are dropped beyond this. */
+export const HISTORY_LIMIT = 100;

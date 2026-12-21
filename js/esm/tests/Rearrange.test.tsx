@@ -1112,6 +1112,784 @@ describe('Rearrange', () => {
 
             expect(saveStatus()).toBe('Unsaved changes');
         });
+
+        describe('undo and redo', () => {
+            const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
+
+            beforeEach(() => {
+                mockString('undo', 'mod_customcert', 'Undo');
+                mockString('redo', 'mod_customcert', 'Redo');
+                ['position', 'positionxmm', 'positionymm', 'positionreftopleft', 'positionreftopcenter', 'positionreftopright',
+                    'positionconstrained', 'positioninvalid', 'positionoutofbounds', 'positionnoselection',
+                ].forEach(key => mockString(key, 'mod_customcert', key));
+            });
+
+            /**
+             * The Undo button.
+             *
+             * @returns Button element.
+             */
+            function undoButton(): HTMLElement {
+                return screen.getByRole('button', {name: 'Undo'});
+            }
+
+            /**
+             * The Redo button.
+             *
+             * @returns Button element.
+             */
+            function redoButton(): HTMLElement {
+                return screen.getByRole('button', {name: 'Redo'});
+            }
+
+            /**
+             * Whether a control is unavailable. It stays enabled so keyboard focus is not lost.
+             *
+             * @param button Control.
+             * @returns True when unavailable.
+             */
+            function unavailable(button: HTMLElement): boolean {
+                return button.getAttribute('aria-disabled') === 'true';
+            }
+
+            /**
+             * Presses a shortcut key combination on the page.
+             *
+             * @param init Key event details.
+             * @param target Where focus is.
+             * @returns False when the editor handled the shortcut and prevented the browser default.
+             */
+            function pressKey(init: KeyboardEventInit, target: Element = document.body): boolean {
+                return fireEvent.keyDown(target, init);
+            }
+
+            /**
+             * The X position of an element as shown by the position fields, selecting the element if needed.
+             *
+             * @param id Element id.
+             * @returns X in mm.
+             */
+            function posx(id: number): number {
+                if (listItem(id).getAttribute('aria-pressed') !== 'true') {
+                    fireEvent.click(listItem(id));
+                }
+
+                return Number(xInput().value);
+            }
+
+            it('offers labelled Undo and Redo buttons that are unavailable until there is something to do', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                expect(unavailable(undoButton())).toBe(true);
+                expect(unavailable(redoButton())).toBe(true);
+                expect(undoButton()).toHaveAttribute('type', 'button');
+
+                nudge(11);
+                expect(unavailable(undoButton())).toBe(false);
+                expect(unavailable(redoButton())).toBe(true);
+
+                fireEvent.click(undoButton());
+                expect(unavailable(undoButton())).toBe(true);
+                expect(unavailable(redoButton())).toBe(false);
+
+                // An unavailable control does nothing but keeps focus.
+                undoButton().focus();
+                fireEvent.click(undoButton());
+                expect(undoButton()).toHaveFocus();
+                expect(posx(11)).toBe(20);
+            });
+
+            it('undoes and redoes each nudge separately', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                nudge(11);
+                nudge(12);
+                expect([posx(11), posx(12)]).toEqual([22, 41]);
+
+                fireEvent.click(undoButton());
+                expect([posx(11), posx(12)]).toEqual([22, 40]);
+                fireEvent.click(undoButton());
+                expect(posx(11)).toBe(21);
+                fireEvent.click(undoButton());
+                expect(posx(11)).toBe(20);
+                expect(saveStatus()).toBe('');
+                expect(unavailable(undoButton())).toBe(true);
+
+                fireEvent.click(redoButton());
+                fireEvent.click(redoButton());
+                expect(posx(11)).toBe(22);
+                expect(saveStatus()).toBe('Unsaved changes');
+            });
+
+            it('selects the element that was moved back so the change can be seen', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(12);
+                fireEvent.click(listItem(11));
+                expect(canvasNode(11)).toHaveClass('is-selected');
+
+                fireEvent.click(undoButton());
+
+                expect(canvasNode(12)).toHaveClass('is-selected');
+                expect(xInput().value).toBe('40');
+            });
+
+            it('ends the redo chain when a new move is made after an undo', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                fireEvent.click(undoButton());
+                expect(unavailable(redoButton())).toBe(false);
+
+                nudge(12);
+
+                expect(unavailable(redoButton())).toBe(true);
+            });
+
+            /**
+             * Makes every element preview measure 100px by 20px and pointer capture available.
+             *
+             * @returns The measurement spy, to restore.
+             */
+            function mockDragging(): jest.SpyInstance {
+                HTMLElement.prototype.setPointerCapture = jest.fn();
+                HTMLElement.prototype.releasePointerCapture = jest.fn();
+                HTMLElement.prototype.hasPointerCapture = jest.fn(() => true);
+
+                return jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+                    left: 0,
+                    top: 0,
+                    right: 100,
+                    bottom: 20,
+                    width: 100,
+                    height: 20,
+                    x: 0,
+                    y: 0,
+                    toJSON: () => ({}),
+                });
+            }
+
+            it('treats a completed drag as one entry however many pointer events it produced', async() => {
+                const measure = mockDragging();
+                try {
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+
+                    act(() => {
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                        [60, 70, 80, 88].forEach((clientX) => {
+                            canvasNode(11).dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX, clientY: 29}));
+                        });
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 88, clientY: 29}));
+                    });
+                    expect(posx(11)).toBe(30);
+
+                    fireEvent.click(undoButton());
+                    expect(posx(11)).toBe(20);
+                    expect(unavailable(undoButton())).toBe(true);
+                    expect(saveStatus()).toBe('');
+                } finally {
+                    measure.mockRestore();
+                }
+            });
+
+            it('does not record a cancelled drag, or a drag or click that does not move the element', async() => {
+                const measure = mockDragging();
+                try {
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+
+                    act(() => {
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 88, clientY: 29}));
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointercancel', pointer));
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 50, clientY: 10}));
+                        // Dragged away and back to the starting point.
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 88, clientY: 29}));
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 50, clientY: 10}));
+                    });
+
+                    expect(unavailable(undoButton())).toBe(true);
+                    expect(saveStatus()).toBe('');
+                } finally {
+                    measure.mockRestore();
+                }
+            });
+
+            it('does not record a nudge that the page margin blocks', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                // Element 11 starts 10mm from the left margin, so five of these 15 nudges are blocked.
+                for (let step = 0; step < 15; step += 1) {
+                    fireEvent.keyDown(canvasNode(11), {key: 'ArrowLeft'});
+                }
+
+                let undone = 0;
+                while (!unavailable(undoButton())) {
+                    fireEvent.click(undoButton());
+                    undone += 1;
+                }
+
+                expect(undone).toBe(10);
+                expect(posx(11)).toBe(20);
+            });
+
+            it('treats a committed coordinate as one entry', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
+                fireEvent.change(xInput(), {target: {value: '45'}});
+                fireEvent.keyDown(xInput(), {key: 'Enter'});
+                // Leaving the field after Enter does not commit the same value again.
+                fireEvent.blur(xInput());
+                expect(xInput().value).toBe('45');
+
+                fireEvent.click(undoButton());
+
+                expect(xInput().value).toBe('20');
+                expect(unavailable(undoButton())).toBe(true);
+            });
+
+            it('undoes and redoes with Ctrl or Cmd+Z, Ctrl or Cmd+Shift+Z and Ctrl+Y', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                nudge(11);
+
+                expect(pressKey({key: 'z', ctrlKey: true})).toBe(false);
+                expect(posx(11)).toBe(21);
+                expect(pressKey({key: 'Z', ctrlKey: true, shiftKey: true})).toBe(false);
+                expect(posx(11)).toBe(22);
+                expect(pressKey({key: 'z', metaKey: true})).toBe(false);
+                expect(posx(11)).toBe(21);
+                expect(pressKey({key: 'z', metaKey: true, shiftKey: true})).toBe(false);
+                expect(posx(11)).toBe(22);
+                pressKey({key: 'z', ctrlKey: true});
+                pressKey({key: 'y', ctrlKey: true});
+                expect(posx(11)).toBe(22);
+
+                // Works wherever focus is on the editor, such as on an element or a button.
+                pressKey({key: 'z', ctrlKey: true}, canvasNode(11));
+                expect(posx(11)).toBe(21);
+                pressKey({key: 'z', ctrlKey: true}, undoButton());
+                expect(posx(11)).toBe(20);
+            });
+
+            it('leaves other key combinations and unavailable shortcuts to the browser', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+
+                // Nothing to undo or redo, so the browser keeps the shortcut.
+                expect(pressKey({key: 'z', ctrlKey: true})).toBe(true);
+                expect(pressKey({key: 'y', ctrlKey: true})).toBe(true);
+
+                nudge(11);
+                expect(pressKey({key: 'z'})).toBe(true);
+                expect(pressKey({key: 'z', ctrlKey: true, altKey: true})).toBe(true);
+                expect(pressKey({key: 'y', metaKey: true})).toBe(true);
+                expect(posx(11)).toBe(21);
+            });
+
+            it('does not take over undo in text fields or dialogs', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                fireEvent.click(listItem(12));
+                fireEvent.change(xInput(), {target: {value: '99'}});
+
+                expect(pressKey({key: 'z', ctrlKey: true}, xInput())).toBe(true);
+                expect(xInput().value).toBe('99');
+
+                const dialogue = document.createElement('div');
+                dialogue.setAttribute('role', 'dialog');
+                const button = document.createElement('button');
+                dialogue.appendChild(button);
+                document.body.appendChild(dialogue);
+                try {
+                    expect(pressKey({key: 'z', ctrlKey: true}, button)).toBe(true);
+                } finally {
+                    dialogue.remove();
+                }
+                fireEvent.keyDown(xInput(), {key: 'Escape'});
+                expect(posx(11)).toBe(21);
+            });
+
+            it('ignores the shortcuts while an IME composition is under way', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+
+                expect(pressKey({key: 'z', ctrlKey: true, isComposing: true})).toBe(true);
+                expect(posx(11)).toBe(21);
+            });
+
+            it('leaves the shortcuts to the page when focus is on controls outside the editor', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                const outside = document.createElement('button');
+                document.body.appendChild(outside);
+                try {
+                    expect(pressKey({key: 'z', ctrlKey: true}, outside)).toBe(true);
+                    expect(posx(11)).toBe(21);
+                } finally {
+                    outside.remove();
+                }
+
+                // The page itself and the editor's own controls still work.
+                expect(pressKey({key: 'z', ctrlKey: true}, document.documentElement)).toBe(false);
+                expect(posx(11)).toBe(20);
+            });
+
+            it('keeps undo and redo inert while the Edit element form is open', async() => {
+                mockModalSave(savedElement);
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                nudge(11);
+                fireEvent.click(undoButton());
+                fireEvent.click(canvasNode(12));
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Edit element'}));
+                });
+                await screen.findByRole('dialog');
+                const requests = () => (Ajax.fetchOne as jest.Mock).mock.calls.length;
+                const before = requests();
+
+                expect(unavailable(undoButton())).toBe(true);
+                expect(unavailable(redoButton())).toBe(true);
+                fireEvent.click(undoButton());
+                fireEvent.click(redoButton());
+                pressKey({key: 'z', ctrlKey: true});
+                pressKey({key: 'y', ctrlKey: true});
+
+                expect(requests()).toBe(before);
+                expect(coordinates(11)).toEqual([21, 30]);
+            });
+
+            it('keeps the position history out of the Edit element form', async() => {
+                mockModalSave({...savedElement, id: 12, posx: 40, posy: 60}, false);
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                fireEvent.click(canvasNode(12));
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Edit element'}));
+                });
+                await screen.findByRole('dialog');
+
+                expect(pressKey({key: 'z', ctrlKey: true}, screen.getByRole('dialog'))).toBe(true);
+                expect(pressKey({key: 'z', ctrlKey: true})).toBe(true);
+                expect(posx(11)).toBe(21);
+            });
+
+            it('forgets the history of a save but keeps the saved positions as the baseline', async() => {
+                const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                nudge(11);
+                fireEvent.click(undoButton());
+                expect(unavailable(redoButton())).toBe(false);
+
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+                });
+
+                expect(saveStatus()).toBe('Saved');
+                expect(unavailable(undoButton())).toBe(true);
+                expect(unavailable(redoButton())).toBe(true);
+                expect(pressKey({key: 'z', ctrlKey: true})).toBe(true);
+                expect(posx(11)).toBe(21);
+
+                // A later move can be undone, back to the saved position rather than the original one.
+                nudge(11);
+                expect(saveStatus()).toBe('Unsaved changes');
+                fireEvent.click(undoButton());
+                expect(posx(11)).toBe(21);
+                expect(saveStatus()).toBe('Saved');
+                expect(leavePagePrompted()).toBe(false);
+
+                // Undoing never changes what was saved: only the saved positions are sent again.
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+                });
+                expect(savePositions).toHaveBeenLastCalledWith(7, expect.arrayContaining([
+                    expect.objectContaining({id: 11, posx: 21, posy: 30}),
+                ]));
+            });
+
+            it('leaves nothing unsaved and no prompt when everything is undone', async() => {
+                const dialogue = mockDiscardChoice(false);
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                nudge(12);
+                expect(leavePagePrompted()).toBe(true);
+
+                fireEvent.click(undoButton());
+                fireEvent.click(undoButton());
+
+                expect(saveStatus()).toBe('');
+                expect(leavePagePrompted()).toBe(false);
+                expectRedirect({url: baseProps.editurl});
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+                });
+                expect(dialogue).not.toHaveBeenCalled();
+            });
+
+            it('keeps the history when a save fails, so the changes can still be undone', async() => {
+                jest.spyOn(repository, 'savePositions').mockRejectedValue(new Error('500 Internal Server Error'));
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+                });
+                expect(saveStatus()).toBe('Your changes could not be saved.');
+                expect(unavailable(undoButton())).toBe(false);
+
+                fireEvent.click(undoButton());
+
+                expect(posx(11)).toBe(20);
+                expect(saveStatus()).toBe('');
+            });
+
+            it('freezes undo and redo while saving, and keeps moves made during the save undoable', async() => {
+                let resolveSave: (() => void) | undefined;
+                jest.spyOn(repository, 'savePositions').mockImplementation(
+                    () => new Promise<void>((resolve) => {
+                        resolveSave = resolve;
+                    }),
+                );
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+                });
+
+                expect(unavailable(undoButton())).toBe(true);
+                expect(pressKey({key: 'z', ctrlKey: true})).toBe(true);
+                expect(posx(11)).toBe(21);
+
+                nudge(12);
+                await act(async() => {
+                    resolveSave?.();
+                });
+
+                // Element 11's move was saved; element 12's was made during the save and is still unsaved.
+                expect(saveStatus()).toBe('Unsaved changes');
+                fireEvent.click(undoButton());
+                expect(posx(12)).toBe(40);
+                expect(posx(11)).toBe(21);
+                expect(unavailable(undoButton())).toBe(true);
+                expect(saveStatus()).toBe('Saved');
+            });
+
+            it('does not undo moves made by the typed coordinate that is applied when saving', async() => {
+                const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
+                // Typed but not confirmed: Save applies it first, and it is then part of the save.
+                fireEvent.change(xInput(), {target: {value: '50'}});
+
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+                });
+
+                expect(savePositions).toHaveBeenCalledWith(7, expect.arrayContaining([
+                    expect.objectContaining({id: 11, posx: 50}),
+                ]));
+                expect(unavailable(undoButton())).toBe(true);
+            });
+
+            it('does not let undo reverse a position saved from the Edit element form', async() => {
+                mockModalSave(savedElement);
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                nudge(12);
+                nudge(12);
+                await saveThroughModal(12);
+
+                // The form saved element 12; only element 11's move can be undone.
+                expect(unavailable(undoButton())).toBe(false);
+                fireEvent.click(undoButton());
+                expect(posx(11)).toBe(20);
+                expect(posx(12)).toBe(savedElement.posx);
+                expect(unavailable(undoButton())).toBe(true);
+                expect(unavailable(redoButton())).toBe(false);
+
+                // Redo still only concerns element 11.
+                fireEvent.click(redoButton());
+                expect(posx(11)).toBe(21);
+                expect(posx(12)).toBe(savedElement.posx);
+                expect(unavailable(redoButton())).toBe(true);
+            });
+
+            /**
+             * The coordinates of an element as shown by the position fields, selecting the element if needed.
+             *
+             * @param id Element id.
+             * @returns X and Y in mm.
+             */
+            function coordinates(id: number): number[] {
+                posx(id);
+
+                return [
+                    Number(xInput().value),
+                    Number(document.querySelector<HTMLInputElement>('input[data-axis="y"]')?.value),
+                ];
+            }
+
+            it.each([
+                {
+                    fields: false as boolean | 'x' | 'y',
+                    saved: [41, 61],
+                    undos: [[41, 60], [40, 60]],
+                    redos: [[41, 60], [41, 61]],
+                },
+                {fields: 'x' as const, saved: [55, 61], undos: [[55, 60]], redos: [[55, 61]]},
+                {fields: 'y' as const, saved: [41, 70], undos: [[40, 70]], redos: [[41, 70]]},
+                {fields: true, saved: [55, 70], undos: [], redos: []},
+            ])(
+                'keeps undo and redo for the coordinates an Edit element form with fields $fields did not save',
+                async({fields, saved, undos, redos}) => {
+                    mockModalSave({...savedElement, posx: 55, posy: 70}, fields);
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+                    fireEvent.keyDown(canvasNode(12), {key: 'ArrowRight'});
+                    fireEvent.keyDown(canvasNode(12), {key: 'ArrowDown'});
+                    await saveThroughModal(12);
+                    expect(coordinates(12)).toEqual(saved);
+
+                    // Undo only reverses what is still unsaved, and never changes a saved coordinate.
+                    undos.forEach((expected) => {
+                        fireEvent.click(undoButton());
+                        expect(coordinates(12)).toEqual(expected);
+                    });
+                    expect(unavailable(undoButton())).toBe(true);
+                    expect(unavailable(redoButton())).toBe(redos.length === 0);
+
+                    redos.forEach((expected) => {
+                        fireEvent.click(redoButton());
+                        expect(coordinates(12)).toEqual(expected);
+                    });
+                    expect(unavailable(redoButton())).toBe(true);
+                    expect(unavailable(undoButton())).toBe(undos.length === 0);
+                },
+            );
+
+            it('drops the redo of an element once the Edit element form saved it', async() => {
+                mockModalSave(savedElement);
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(12);
+                fireEvent.click(undoButton());
+                expect(unavailable(redoButton())).toBe(false);
+
+                await saveThroughModal(12);
+
+                expect(unavailable(redoButton())).toBe(true);
+                expect(posx(12)).toBe(savedElement.posx);
+            });
+
+            describe('with a typed coordinate that has not been confirmed', () => {
+                /**
+                 * Types a value into the X field of an element and leaves it focused and unconfirmed, as when a
+                 * browser does not move focus to a clicked button. Returns the blur handler so tests can show
+                 * that no blur happened.
+                 *
+                 * @param id Element id.
+                 * @param value Typed value.
+                 * @returns Spy called if the field loses focus.
+                 */
+                function typeWithoutConfirming(id: number, value: string) {
+                    if (listItem(id).getAttribute('aria-pressed') !== 'true') {
+                        fireEvent.click(listItem(id));
+                    }
+
+                    xInput().focus();
+                    const onBlur = jest.fn();
+                    xInput().addEventListener('blur', onBlur);
+                    fireEvent.change(xInput(), {target: {value}});
+
+                    return onBlur;
+                }
+
+                it('commits a valid value as a move that Undo then reverses, so it can be redone', async() => {
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+                    nudge(11);
+                    const onBlur = typeWithoutConfirming(11, '50');
+
+                    fireEvent.click(undoButton());
+
+                    expect(onBlur).not.toHaveBeenCalled();
+                    expect(posx(11)).toBe(21);
+                    expect(unavailable(undoButton())).toBe(false);
+                    expect(unavailable(redoButton())).toBe(false);
+
+                    // Nothing was lost: the typed value is the move to redo, and the earlier nudge is still there.
+                    fireEvent.click(redoButton());
+                    expect(posx(11)).toBe(50);
+                    fireEvent.click(undoButton());
+                    fireEvent.click(undoButton());
+                    expect(posx(11)).toBe(20);
+                });
+
+                it('commits a valid value when there was nothing else to undo', async() => {
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+                    expect(unavailable(undoButton())).toBe(true);
+                    typeWithoutConfirming(11, '50');
+
+                    // Boost does not let a click reach a control with the disabled class, so it must be actionable.
+                    expect(unavailable(undoButton())).toBe(false);
+                    expect(undoButton()).not.toHaveClass('disabled');
+                    fireEvent.click(undoButton());
+
+                    expect(posx(11)).toBe(20);
+                    expect(saveStatus()).toBe('');
+                    expect(unavailable(redoButton())).toBe(false);
+                    fireEvent.click(redoButton());
+                    expect(posx(11)).toBe(50);
+                });
+
+                it('offers Undo for a rejected value with nothing to undo, and reports it when used', async() => {
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+                    const onBlur = typeWithoutConfirming(11, '12.5');
+
+                    expect(unavailable(undoButton())).toBe(false);
+                    expect(undoButton()).not.toHaveClass('disabled');
+                    fireEvent.click(undoButton());
+
+                    expect(onBlur).not.toHaveBeenCalled();
+                    expect(xInput()).toHaveAttribute('aria-invalid', 'true');
+                    expect(xInput()).toHaveFocus();
+                    expect(screen.getByRole('status')).toHaveTextContent('Enter a whole number of millimetres.');
+                    expect(canvasNode(11).style.left).toBe(`${20 * 3.779527559055}px`);
+
+                    // Once the value is discarded there is nothing to undo again.
+                    fireEvent.keyDown(xInput(), {key: 'Escape'});
+                    expect(unavailable(undoButton())).toBe(true);
+                    expect(undoButton()).toHaveClass('disabled');
+                });
+
+                it('commits a valid value on Redo, which ends the redo chain like any new move', async() => {
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+                    nudge(11);
+                    fireEvent.click(undoButton());
+                    expect(unavailable(redoButton())).toBe(false);
+                    const onBlur = typeWithoutConfirming(11, '50');
+
+                    fireEvent.click(redoButton());
+
+                    expect(onBlur).not.toHaveBeenCalled();
+                    expect(posx(11)).toBe(50);
+                    expect(unavailable(redoButton())).toBe(true);
+                    expect(saveStatus()).toBe('Unsaved changes');
+                    fireEvent.click(undoButton());
+                    expect(posx(11)).toBe(20);
+                });
+
+                it('commits a valid value before a shortcut used while focus is outside the field', async() => {
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+                    nudge(11);
+                    typeWithoutConfirming(11, '50');
+
+                    expect(pressKey({key: 'z', ctrlKey: true})).toBe(false);
+                    expect(posx(11)).toBe(21);
+                    expect(pressKey({key: 'z', ctrlKey: true, shiftKey: true})).toBe(false);
+                    expect(posx(11)).toBe(50);
+                });
+
+                it.each([
+                    ['Undo', undoButton],
+                    ['Redo', redoButton],
+                ])('does not run %s while a typed value is rejected, and reports it as blur would', async(name, button) => {
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+                    nudge(11);
+                    nudge(11);
+                    fireEvent.click(undoButton());
+                    const left = canvasNode(11).style.left;
+                    const onBlur = typeWithoutConfirming(11, '12.5');
+
+                    fireEvent.click(button());
+
+                    expect(onBlur).not.toHaveBeenCalled();
+                    expect(canvasNode(11).style.left).toBe(left);
+                    expect(xInput().value).toBe('12.5');
+                    expect(xInput()).toHaveAttribute('aria-invalid', 'true');
+                    expect(xInput()).toHaveFocus();
+                    expect(screen.getByRole('status')).toHaveTextContent('Enter a whole number of millimetres.');
+                    // Both stacks are untouched, so nothing was undone or redone behind the message.
+                    expect(unavailable(undoButton())).toBe(false);
+                    expect(unavailable(redoButton())).toBe(false);
+
+                    // Discarding the rejected value makes both work again.
+                    fireEvent.keyDown(xInput(), {key: 'Escape'});
+                    fireEvent.click(button());
+                    expect(posx(11)).toBe(name === 'Undo' ? 20 : 22);
+                });
+
+                it('applies a valid value typed next to a rejected one before reporting it, like leaving that field', async() => {
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+                    nudge(11);
+                    fireEvent.click(undoButton());
+                    typeWithoutConfirming(11, '12.5');
+                    fireEvent.blur(xInput());
+                    const yInput = document.querySelector<HTMLInputElement>('input[data-axis="y"]') as HTMLInputElement;
+                    yInput.focus();
+                    fireEvent.change(yInput, {target: {value: '50'}});
+                    expect(unavailable(redoButton())).toBe(false);
+
+                    fireEvent.click(redoButton());
+
+                    // Focusing the rejected X field blurred Y, which committed it as a move and ended the redo chain.
+                    expect(canvasNode(11).style.top).toBe(`${50 * 3.779527559055}px`);
+                    expect(unavailable(redoButton())).toBe(true);
+                    expect(xInput()).toHaveAttribute('aria-invalid', 'true');
+                    expect(xInput()).toHaveFocus();
+                    expect(xInput().value).toBe('12.5');
+                    expect(canvasNode(11).style.left).toBe(`${20 * 3.779527559055}px`);
+                });
+
+                it('leaves Ctrl and Cmd+Z, Shift+Z and Y to the field, without applying the value or undoing', async() => {
+                    render(<Rearrange {...baseProps} />);
+                    await screen.findByRole('list');
+                    nudge(11);
+                    typeWithoutConfirming(11, '50');
+
+                    [
+                        {key: 'z', ctrlKey: true},
+                        {key: 'z', metaKey: true},
+                        {key: 'z', ctrlKey: true, shiftKey: true},
+                        {key: 'z', metaKey: true, shiftKey: true},
+                        {key: 'y', ctrlKey: true},
+                    ].forEach((init) => {
+                        expect(pressKey(init, xInput())).toBe(true);
+                    });
+
+                    expect(xInput().value).toBe('50');
+                    expect(canvasNode(11).style.left).toBe(`${21 * 3.779527559055}px`);
+                    expect(unavailable(undoButton())).toBe(false);
+                    expect(unavailable(redoButton())).toBe(true);
+                });
+            });
+        });
     });
 
     describe('element selection and elements panel', () => {

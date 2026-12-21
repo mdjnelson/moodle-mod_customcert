@@ -41,6 +41,15 @@ import {redirect} from '@moodle/lms/core/location';
 import CertificateElement from './CertificateElement';
 import {REF_POINT_TOPLEFT} from './constants';
 import EditElementModal from './EditElementModal';
+import {
+    EMPTY_HISTORY,
+    forgetSavedMoves,
+    recordMove,
+    redoMove,
+    settlePersistedCoordinates,
+    undoMove,
+    type PositionHistory,
+} from './history';
 import PositionInspector, {type PositionFeedback, type PositionInspectorHandle} from './PositionInspector';
 import {
     constrainPosition,
@@ -50,6 +59,7 @@ import {
     mmToPx,
     stepZoom,
     type ConstrainedPosition,
+    type PositionMm,
 } from './position';
 import {confirmDiscard, notifyException, savePositions} from './repository';
 import type {
@@ -83,6 +93,28 @@ function horizontalPadding(element: HTMLElement): number {
 }
 
 type SavedPositions = Record<number, {posx: number; posy: number}>;
+
+/**
+ * Whether the editor's undo and redo shortcuts apply to a keyboard event: it comes from the page itself
+ * or from the editor, but not from a field with its own undo, a dialog, or unrelated controls such as
+ * the site navigation.
+ *
+ * @param target Event target.
+ * @returns True when the shortcut may be used.
+ */
+function isEditorShortcutTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) {
+        return true;
+    }
+
+    if (target === document.body || target === document.documentElement) {
+        return true;
+    }
+
+    return target.closest('.rearrange-actions, .rearrange-workspace') !== null
+        && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), '
+            + '[role="dialog"], [aria-modal="true"]') === null;
+}
 
 /**
  * Whether any element is not at its persisted position.
@@ -120,6 +152,15 @@ export default function Rearrange(props: RearrangeProps) {
         initialElements.map(element => [element.id, {posx: element.posx, posy: element.posy}]),
     ));
     const [saveResult, setSaveResult] = useState<'saved' | 'failed' | null>(null);
+    // Undo and redo for unsaved moves. Only moves are recorded, never the saved positions, so the baseline is untouched.
+    const [history, setHistory] = useState<PositionHistory>(EMPTY_HISTORY);
+    // The latest history, so a typed coordinate committed just before an undo or redo is already part of it.
+    const historyReference = useRef(EMPTY_HISTORY);
+    const updateHistory = useCallback((update: (current: PositionHistory) => PositionHistory) => {
+        historyReference.current = update(historyReference.current);
+        setHistory(historyReference.current);
+    }, []);
+    const moveSequenceReference = useRef(0);
     // Typed coordinates that have not been applied yet are lost by leaving, like unsaved moves.
     const [typedPending, setTypedPending] = useState(false);
     const typedPendingReference = useRef(false);
@@ -164,6 +205,7 @@ export default function Rearrange(props: RearrangeProps) {
             + 'Changes already saved from the Edit element form are not undone.',
         discard: 'Discard changes',
     });
+    const [historyLabels, setHistoryLabels] = useState({undo: 'Undo', redo: 'Redo'});
     const [zoomLabels, setZoomLabels] = useState({
         group: 'Zoom',
         zoomIn: 'Zoom in',
@@ -278,8 +320,11 @@ export default function Rearrange(props: RearrangeProps) {
             {key: 'discardpositionchanges', component: 'mod_customcert'},
             {key: 'discardpositionchangesconfirm', component: 'mod_customcert'},
             {key: 'discardchanges', component: 'mod_customcert'},
-        ]).then(([unsavedLabel, savingLabel, saved, failed, discardTitle, discardQuestion, discard]) => {
+            {key: 'undo', component: 'mod_customcert'},
+            {key: 'redo', component: 'mod_customcert'},
+        ]).then(([unsavedLabel, savingLabel, saved, failed, discardTitle, discardQuestion, discard, undo, redo]) => {
             if (!cancelled) {
+                setHistoryLabels({undo, redo});
                 setSaveLabels({
                     unsaved: unsavedLabel,
                     saving: savingLabel,
@@ -405,12 +450,40 @@ export default function Rearrange(props: RearrangeProps) {
         ? null
         : elements.find((element) => element.id === editingId) ?? null;
 
-    const handlePositionChange = useCallback((id: number, posx: number, posy: number, constrained: boolean) => {
+    // Moves an element without recording history, and keeps the latest elements available straight away.
+    const setElementPosition = useCallback((id: number, posx: number, posy: number) => {
+        elementsReference.current = elementsReference.current.map((element) => (
+            element.id === id ? {...element, posx, posy} : element
+        ));
         setElements((current) => current.map((element) => (
             element.id === id ? {...element, posx, posy} : element
         )));
-        setPositionFeedback(constrained ? {id, feedback: 'constrained'} : null);
     }, []);
+
+    // Every completed drag, nudge and committed coordinate arrives here once, so each is one history entry.
+    const handlePositionChange = useCallback((id: number, posx: number, posy: number, constrained: boolean) => {
+        const previous = elementsReference.current.find(element => element.id === id);
+        if (previous) {
+            moveSequenceReference.current += 1;
+            const move = {
+                sequence: moveSequenceReference.current,
+                id,
+                from: {posx: previous.posx, posy: previous.posy},
+                to: {posx, posy},
+            };
+            updateHistory(current => recordMove(current, move));
+        }
+
+        setElementPosition(id, posx, posy);
+        setPositionFeedback(constrained ? {id, feedback: 'constrained'} : null);
+    }, [setElementPosition, updateHistory]);
+
+    // History is frozen while saving, so what a save covers stays clear, and while the Edit element form
+    // is open. A drag under way also holds it. A typed coordinate that is not confirmed yet can be undone,
+    // because Undo applies it first; a rejected one is reported instead.
+    const historyAvailable = !saving && editingId === null;
+    const canUndo = historyAvailable && (history.past.length > 0 || typedPending);
+    const canRedo = historyAvailable && history.future.length > 0;
 
     const handleDragPreview = useCallback((id: number, position: ConstrainedPosition | null) => {
         if (position === null) {
@@ -491,6 +564,75 @@ export default function Rearrange(props: RearrangeProps) {
 
         return pending === null ? elements : handlePositionInput(pending.posx, pending.posy);
     }, [elements, handlePositionInput]);
+
+    const applyHistoryMove = useCallback((id: number, position: PositionMm) => {
+        setElementPosition(id, position.posx, position.posy);
+        setPositionFeedback(null);
+        setSelectedId(id);
+    }, [setElementPosition]);
+
+    // A typed coordinate that was not confirmed yet is applied first, as blur or Enter would, because
+    // browsers do not always blur the field before a button click. It becomes the latest move, so an
+    // undo reverses it and a redo has nothing left to redo. A rejected value is reported and nothing runs.
+    const handleUndo = useCallback((): boolean => {
+        if (!historyAvailable || activeDragsReference.current.size > 0 || commitPendingPosition() === null) {
+            return false;
+        }
+
+        const result = undoMove(historyReference.current);
+        if (result === null) {
+            return false;
+        }
+
+        updateHistory(() => result.history);
+        applyHistoryMove(result.move.id, result.move.from);
+
+        return true;
+    }, [applyHistoryMove, commitPendingPosition, historyAvailable, updateHistory]);
+
+    const handleRedo = useCallback((): boolean => {
+        if (!historyAvailable || activeDragsReference.current.size > 0 || commitPendingPosition() === null) {
+            return false;
+        }
+
+        const result = redoMove(historyReference.current);
+        if (result === null) {
+            return false;
+        }
+
+        updateHistory(() => result.history);
+        applyHistoryMove(result.move.id, result.move.to);
+
+        return true;
+    }, [applyHistoryMove, commitPendingPosition, historyAvailable, updateHistory]);
+
+    // Ctrl or Cmd+Z undoes; Ctrl or Cmd+Shift+Z and Ctrl+Y redo. Fields and dialogs keep their own undo,
+    // and the Edit element form is not part of this history.
+    useEffect(() => {
+        const handleShortcut = (event: KeyboardEvent) => {
+            if (event.defaultPrevented || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)
+                || !isEditorShortcutTarget(event.target)) {
+                return;
+            }
+
+            const key = event.key.toLowerCase();
+            let handled = false;
+            if (key === 'z') {
+                handled = event.shiftKey ? handleRedo() : handleUndo();
+            } else if (key === 'y' && event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                handled = handleRedo();
+            }
+
+            if (handled) {
+                event.preventDefault();
+            }
+        };
+        document.addEventListener('keydown', handleShortcut);
+
+        return () => {
+            document.removeEventListener('keydown', handleShortcut);
+        };
+    }, [handleRedo, handleUndo]);
 
     const handleInvalidPosition = useCallback(() => {
         if (selectedId !== null) {
@@ -582,9 +724,11 @@ export default function Rearrange(props: RearrangeProps) {
                 ? current
                 : {...current, [update.id]: {posx: update.posx ?? saved.posx, posy: update.posy ?? saved.posy}};
         });
+        // Undo and redo must not change what the form saved. Coordinates it did not submit stay undoable.
+        updateHistory(current => settlePersistedCoordinates(current, update.id, {posx: update.posx, posy: update.posy}));
 
         setEditingId(null);
-    }, []);
+    }, [updateHistory]);
 
     const handleSavePositions = useCallback(async(closeAfterSave: boolean) => {
         if (savingRef.current) {
@@ -601,6 +745,8 @@ export default function Rearrange(props: RearrangeProps) {
             posx: element.posx,
             posy: element.posy,
         }));
+        // Every move up to here, including a typed value just applied, is part of this save.
+        const savedThrough = moveSequenceReference.current;
         savingRef.current = true;
         setSaving(true);
         setSaveResult(null);
@@ -619,6 +765,7 @@ export default function Rearrange(props: RearrangeProps) {
         // What was sent is now persisted. Anything moved while the request was in flight is not, so it
         // stays unsaved rather than being lost or reported as saved.
         setSavedPositions(Object.fromEntries(positions.map(({id, posx, posy}) => [id, {posx, posy}])));
+        updateHistory(existing => forgetSavedMoves(existing, savedThrough));
         setSaveResult('saved');
         const movedWhileSaving = elementsReference.current.some((element) => {
             const sent = positions.find(({id}) => id === element.id);
@@ -634,7 +781,7 @@ export default function Rearrange(props: RearrangeProps) {
 
         savingRef.current = false;
         setSaving(false);
-    }, [commitPendingPosition, editurl, templateid]);
+    }, [commitPendingPosition, editurl, templateid, updateHistory]);
 
     const handleSaveAndClose = useCallback(() => {
         void handleSavePositions(true);
@@ -694,6 +841,29 @@ export default function Rearrange(props: RearrangeProps) {
                     aria-describedby={selectionStatusId}
                 >
                     {editLabel}
+                </button>
+                {/* Stay enabled when unavailable, like the zoom controls, so keyboard focus is not lost. */}
+                <button
+                    type='button'
+                    className={`btn btn-outline-secondary rearrange-undo${canUndo ? '' : ' disabled'}`}
+                    aria-disabled={!canUndo}
+                    aria-keyshortcuts='Control+Z Meta+Z'
+                    onClick={() => {
+                        handleUndo();
+                    }}
+                >
+                    {historyLabels.undo}
+                </button>
+                <button
+                    type='button'
+                    className={`btn btn-outline-secondary rearrange-redo${canRedo ? '' : ' disabled'}`}
+                    aria-disabled={!canRedo}
+                    aria-keyshortcuts='Control+Shift+Z Meta+Shift+Z Control+Y'
+                    onClick={() => {
+                        handleRedo();
+                    }}
+                >
+                    {historyLabels.redo}
                 </button>
                 <span
                     className={`rearrange-save-status small${saveResult === 'failed' && !saving ? ' text-danger' : ''}`}
