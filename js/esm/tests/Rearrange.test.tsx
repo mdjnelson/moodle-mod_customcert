@@ -58,6 +58,10 @@ const baseProps: RearrangeProps = {
             html: '<span class="preview">Student name</span>',
         },
     ],
+    elementtypes: [
+        {type: 'studentname', label: 'Student name'},
+        {type: 'text', label: 'Text'},
+    ],
     editurl: '/mod/customcert/edit.php?tid=7',
 };
 
@@ -115,6 +119,8 @@ describe('Rearrange', () => {
         mockString('saveandcontinue', 'mod_customcert', 'Save and continue');
         mockString('cancel', 'core', 'Cancel');
         mockString('editelement', 'mod_customcert', 'Edit element');
+        mockString('addelement', 'mod_customcert', 'Add element');
+        mockString('elementtype', 'mod_customcert', 'Element type');
         mockString('close', 'core', 'Close');
         mockString('certificatepage', 'mod_customcert', 'Certificate page');
         mockString('draggableelement', 'mod_customcert', 'draggable element');
@@ -2933,6 +2939,440 @@ describe('Rearrange', () => {
                 {id: 11, posx: 21, posy: 30},
                 {id: 12, posx: 40, posy: 60},
             ]);
+        });
+    });
+    describe('adding an element', () => {
+        const createdElement: SaveElementResult = {
+            id: 21,
+            name: 'New heading',
+            posx: 15,
+            posy: 25,
+            width: null,
+            refpoint: 0,
+            alignment: 'L',
+            html: '<span class="preview">New heading preview</span>',
+        };
+
+        beforeEach(() => {
+            mockString('undo', 'mod_customcert', 'Undo');
+            mockString('redo', 'mod_customcert', 'Redo');
+        });
+
+        /**
+         * Mocks the add element form fragment and the creation request.
+         *
+         * @param create Handles the creation request, defaulting to creating the element.
+         * @returns The mocked request function.
+         */
+        function mockAdd(create: () => Promise<SaveElementResult> = async() => createdElement): jest.SpyInstance {
+            return jest.spyOn(Ajax, 'fetchOne').mockImplementation(async(request) => {
+                if (request.methodname === 'core_get_fragment') {
+                    return {
+                        html: '<form id="editelementform"><input name="name" value="New heading" />'
+                            + '<button type="submit" id="id_savechanges">Save</button>'
+                            + '<button type="button" id="id_cancel">Cancel form</button></form>',
+                        javascript: '',
+                    };
+                }
+                if (request.methodname === 'mod_customcert_add_element') {
+                    return create();
+                }
+                throw new Error(`Unexpected fetch request to method: ${request.methodname}`);
+            });
+        }
+
+        /**
+         * Requests of one web service method.
+         *
+         * @param fetchOne The mocked request function.
+         * @param methodname Web service method.
+         * @returns The calls.
+         */
+        function callsOf(fetchOne: jest.SpyInstance, methodname: string) {
+            return fetchOne.mock.calls.filter(([request]) => request.methodname === methodname);
+        }
+
+        /**
+         * Opens the add element form for the chosen type.
+         *
+         * @param type Element type to choose, or null to keep the default.
+         */
+        async function openAddForm(type: string | null = null) {
+            if (type !== null) {
+                fireEvent.change(screen.getByLabelText('Element type'), {target: {value: type}});
+            }
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+            });
+            await screen.findByRole('button', {name: 'Save'});
+        }
+
+        /**
+         * Submits the open form.
+         */
+        async function submitForm() {
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save'}));
+            });
+        }
+
+        /**
+         * The save status text shown with the save buttons.
+         *
+         * @returns Status text.
+         */
+        function saveStatus(): string {
+            return document.querySelector('.rearrange-save-status-text')?.textContent ?? '';
+        }
+
+        it('offers the available element types and Add element, also on an empty page', async() => {
+            render(<Rearrange {...baseProps} elements={[]} />);
+            await screen.findByText('There are no elements on this page.');
+
+            const select = screen.getByLabelText('Element type');
+            expect(within(select).getAllByRole('option').map(option => option.textContent)).toEqual(['Student name', 'Text']);
+            expect(screen.getByRole('button', {name: 'Add element'})).toBeEnabled();
+        });
+
+        it('cannot add an element when no element types are available', async() => {
+            render(<Rearrange {...baseProps} elementtypes={[]} />);
+            await screen.findByRole('list');
+
+            expect(screen.getByRole('button', {name: 'Add element'})).toBeDisabled();
+        });
+
+        it('loads the form for the chosen type on the current page', async() => {
+            const fetchOne = mockAdd();
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+
+            await openAddForm('text');
+
+            expect(screen.getByRole('dialog', {name: 'Add element'})).toBeInTheDocument();
+            expect(fetchOne).toHaveBeenCalledWith(expect.objectContaining({
+                methodname: 'core_get_fragment',
+                args: expect.objectContaining({
+                    callback: 'addelement',
+                    contextid: 42,
+                    args: [
+                        {name: 'templateid', value: '7'},
+                        {name: 'pageid', value: '3'},
+                        {name: 'element', value: 'text'},
+                    ],
+                }),
+            }));
+        });
+
+        it('creates nothing when the form is dismissed', async() => {
+            const fetchOne = mockAdd();
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const addButton = screen.getByRole('button', {name: 'Add element'});
+            addButton.focus();
+
+            await openAddForm();
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Cancel form'}));
+            });
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(addButton).toHaveFocus();
+
+            await openAddForm();
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+            });
+            await openAddForm();
+            await act(async() => {
+                fireEvent.keyDown(document, {key: 'Escape'});
+            });
+
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(callsOf(fetchOne, 'mod_customcert_add_element')).toHaveLength(0);
+            expect(document.querySelectorAll('#pdf .element')).toHaveLength(2);
+            expect(saveStatus()).toBe('');
+        });
+
+        it('adds the created element to the list and preview and selects it', async() => {
+            const fetchOne = mockAdd();
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+
+            await openAddForm('text');
+            await submitForm();
+
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+            expect(callsOf(fetchOne, 'mod_customcert_add_element')).toEqual([[expect.objectContaining({
+                args: {
+                    templateid: 7,
+                    pageid: 3,
+                    element: 'text',
+                    values: [{name: 'name', value: 'New heading'}],
+                },
+            })]]);
+            expect(canvasOrder()).toEqual(['element-11', 'element-12', 'element-21']);
+            expect(within(canvasNode(21)).getByText('New heading preview')).toBeInTheDocument();
+            expect(listItem(21)).toHaveTextContent('New heading');
+            expect(listItem(21)).toHaveAttribute('aria-pressed', 'true');
+            expect(canvasNode(21)).toHaveClass('is-selected');
+            expect(screen.getByText('Selected element: New heading')).toBeInTheDocument();
+            expect(saveStatus()).toBe('');
+        });
+
+        it('adds to an empty page', async() => {
+            mockAdd();
+            render(<Rearrange {...baseProps} elements={[]} />);
+            await screen.findByText('There are no elements on this page.');
+
+            await openAddForm();
+            await submitForm();
+
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+            expect(screen.queryByText('There are no elements on this page.')).not.toBeInTheDocument();
+            expect(canvasOrder()).toEqual(['element-21']);
+            expect(listItem(21)).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        it('keeps unsaved moves unsaved, zoom and scroll, and does not treat the new element as unsaved', async() => {
+            mockAdd();
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+            fireEvent.click(screen.getByRole('button', {name: 'Zoom in'}));
+            const zoomLevel = document.querySelector('.rearrange-zoom-level')?.textContent;
+            const left = canvasNode(11).style.left;
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            wrap.scrollLeft = 30;
+            wrap.scrollTop = 40;
+
+            await openAddForm();
+            await submitForm();
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+
+            // The move of element 11 is still unsaved and keeps its position.
+            expect(saveStatus()).toBe('Unsaved changes');
+            expect(canvasNode(11).style.left).toBe(left);
+            expect(document.querySelector('.rearrange-zoom-level')?.textContent).toBe(zoomLevel);
+            expect(wrap.scrollLeft).toBe(30);
+            expect(wrap.scrollTop).toBe(40);
+
+            // Only the move is sent for saving as a change; the new element is sent at its persisted position.
+            const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            expect(savePositions).toHaveBeenCalledWith(7, [
+                {id: 11, posx: 21, posy: 30},
+                {id: 12, posx: 40, posy: 60},
+                {id: 21, posx: 15, posy: 25},
+            ]);
+            expect(saveStatus()).toBe('Saved');
+        });
+
+        it('is not unsaved after adding when nothing else was moved, so Cancel does not ask', async() => {
+            mockAdd();
+            const saveCancelPromise = jest.fn().mockResolvedValue(undefined);
+            mockAmdModule('core/notification', {exception: jest.fn(), saveCancelPromise});
+            expectRedirect({url: baseProps.editurl});
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+
+            await openAddForm();
+            await submitForm();
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+
+            const event = new Event('beforeunload', {cancelable: true});
+            window.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(false);
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+            });
+            expect(saveCancelPromise).not.toHaveBeenCalled();
+        });
+
+        it('tracks a later move of the new element as an unsaved change from its persisted position', async() => {
+            mockAdd();
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            await openAddForm();
+            await submitForm();
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+
+            fireEvent.keyDown(canvasNode(21), {key: 'ArrowRight'});
+            expect(saveStatus()).toBe('Unsaved changes');
+
+            fireEvent.keyDown(canvasNode(21), {key: 'ArrowLeft'});
+            expect(saveStatus()).toBe('');
+        });
+
+        it('does not let undo or redo reverse the creation, only earlier moves', async() => {
+            mockAdd();
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+            const undo = screen.getByRole('button', {name: 'Undo'});
+
+            await openAddForm();
+            // History is frozen while the form is open.
+            expect(undo).toHaveAttribute('aria-disabled', 'true');
+            await submitForm();
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+
+            expect(undo).toHaveAttribute('aria-disabled', 'false');
+            fireEvent.click(undo);
+            expect(canvasNode(11)).toBeInTheDocument();
+            expect(canvasNode(21)).toBeInTheDocument();
+            expect(listItem(21)).toBeInTheDocument();
+            expect(saveStatus()).toBe('');
+            expect(undo).toHaveAttribute('aria-disabled', 'true');
+            expect(screen.getByRole('button', {name: 'Redo'})).toHaveAttribute('aria-disabled', 'false');
+            fireEvent.click(screen.getByRole('button', {name: 'Redo'}));
+            expect(canvasNode(21)).toBeInTheDocument();
+            expect(saveStatus()).toBe('Unsaved changes');
+        });
+
+        it('keeps the form and editor state when creation fails, and a retry creates one element', async() => {
+            const notify = jest.spyOn(repository, 'notifyException');
+            let attempts = 0;
+            const fetchOne = mockAdd(async() => {
+                attempts += 1;
+                if (attempts === 1) {
+                    throw new Error('Invalid element values');
+                }
+
+                return createdElement;
+            });
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+            await openAddForm();
+            const name = document.querySelector<HTMLInputElement>('input[name="name"]') as HTMLInputElement;
+            fireEvent.change(name, {target: {value: 'Typed heading'}});
+
+            await submitForm();
+
+            await waitFor(() => {
+                expect(notify).toHaveBeenCalledWith(expect.objectContaining({message: 'Invalid element values'}));
+            });
+            expect(screen.getByRole('dialog')).toBeInTheDocument();
+            expect(name.value).toBe('Typed heading');
+            expect(screen.getByRole('button', {name: 'Save'})).toBeEnabled();
+            expect(document.querySelectorAll('#pdf .element')).toHaveLength(2);
+            expect(saveStatus()).toBe('Unsaved changes');
+
+            await submitForm();
+
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+            expect(callsOf(fetchOne, 'mod_customcert_add_element')).toHaveLength(2);
+            expect(document.querySelectorAll('#pdf .element')).toHaveLength(3);
+            expect(document.querySelectorAll('#pdf #element-21')).toHaveLength(1);
+        });
+
+        it('keeps selection, unsaved moves, zoom, scroll and undo history when creation fails or is cancelled', async() => {
+            const notify = jest.spyOn(repository, 'notifyException');
+            mockAdd(async() => {
+                throw new Error('Invalid element values');
+            });
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+            fireEvent.click(listItem(12));
+            fireEvent.click(screen.getByRole('button', {name: 'Zoom in'}));
+            const zoomLevel = document.querySelector('.rearrange-zoom-level')?.textContent;
+            const left = canvasNode(11).style.left;
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            wrap.scrollLeft = 30;
+            wrap.scrollTop = 40;
+            const expectEditorUnchanged = () => {
+                expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
+                expect(canvasNode(12)).toHaveClass('is-selected');
+                expect(canvasNode(11).style.left).toBe(left);
+                expect(saveStatus()).toBe('Unsaved changes');
+                expect(document.querySelector('.rearrange-zoom-level')?.textContent).toBe(zoomLevel);
+                expect(wrap.scrollLeft).toBe(30);
+                expect(wrap.scrollTop).toBe(40);
+                expect(document.querySelectorAll('#pdf .element')).toHaveLength(2);
+            };
+
+            await openAddForm();
+            await submitForm();
+            await waitFor(() => {
+                expect(notify).toHaveBeenCalled();
+            });
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Cancel form'}));
+            });
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expectEditorUnchanged();
+
+            // The earlier move is still the one undo reverses, and redo restores it.
+            fireEvent.click(screen.getByRole('button', {name: 'Undo'}));
+            expect(saveStatus()).toBe('');
+            fireEvent.click(screen.getByRole('button', {name: 'Redo'}));
+            expect(canvasNode(11).style.left).toBe(left);
+            expect(saveStatus()).toBe('Unsaved changes');
+        });
+
+        it('sends one creation request however many times the form is submitted while it is in flight', async() => {
+            let finish: (element: SaveElementResult) => void = () => undefined;
+            const fetchOne = mockAdd(() => new Promise<SaveElementResult>(resolve => {
+                finish = resolve;
+            }));
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            await openAddForm();
+
+            const save = screen.getByRole('button', {name: 'Save'});
+            await act(async() => {
+                fireEvent.click(save);
+                fireEvent.click(save);
+                fireEvent.click(save);
+            });
+            expect(callsOf(fetchOne, 'mod_customcert_add_element')).toHaveLength(1);
+
+            await act(async() => {
+                finish(createdElement);
+            });
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+            expect(document.querySelectorAll('#pdf #element-21')).toHaveLength(1);
+        });
+
+        it('cannot be started again while the form is open or positions are saving', async() => {
+            mockAdd();
+            let finish: () => void = () => undefined;
+            jest.spyOn(repository, 'savePositions').mockImplementation(() => new Promise<void>(resolve => {
+                finish = resolve;
+            }));
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            expect(screen.getByRole('button', {name: 'Add element'})).toBeDisabled();
+
+            await act(async() => {
+                finish();
+            });
+            await waitFor(() => {
+                expect(screen.getByRole('button', {name: 'Add element'})).toBeEnabled();
+            });
         });
     });
 });

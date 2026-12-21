@@ -35,6 +35,8 @@ import {
 } from 'react';
 import {getString} from '@moodle/lms/core/stringUtils';
 import {
+    addElement,
+    loadAddElementFragment,
     loadEditElementFragment,
     notifyException,
     replaceNodeContents,
@@ -44,22 +46,38 @@ import {
 } from './repository';
 import type {CertificateElement} from './types';
 
-export type EditElementModalProps = {
+type CommonModalProps = {
     /** Template id being edited. */
     templateid: number;
     /** Context id used for fragment loading. */
     contextid: number;
+    /** Called when the dialogue should close without applying changes. */
+    onClose: () => void;
+};
+
+/** Edit an existing element. */
+type EditModeProps = CommonModalProps & {
     /** Element currently being edited. */
     element: CertificateElement;
     /** Latest posx/posy in mm to seed into the form (after drag). */
     currentPosx: number;
     /** Latest posy in mm to seed into the form (after drag). */
     currentPosy: number;
-    /** Called when the dialogue should close without applying changes. */
-    onClose: () => void;
     /** Called after a successful save with updated element fields. */
     onSaved: (update: Partial<CertificateElement> & {id: number}) => void;
+    newElement?: undefined;
 };
+
+/** Create a new element of one type on a page. */
+type AddModeProps = CommonModalProps & {
+    /** Page and type of the element being created. */
+    newElement: {pageid: number; type: string};
+    /** Called after the element was created, with the persisted element. */
+    onAdded: (element: CertificateElement) => void;
+    element?: undefined;
+};
+
+export type EditElementModalProps = EditModeProps | AddModeProps;
 
 /**
  * Modal dialogue that hosts the PHP editelement form fragment.
@@ -67,15 +85,14 @@ export type EditElementModalProps = {
  * @param props Component props.
  * @returns Modal markup.
  */
-export default function EditElementModal({
-    templateid,
-    contextid,
-    element,
-    currentPosx,
-    currentPosy,
-    onClose,
-    onSaved,
-}: EditElementModalProps) {
+export default function EditElementModal(props: EditElementModalProps) {
+    const {templateid, contextid, onClose, element} = props;
+    const currentPosx = props.element ? props.currentPosx : undefined;
+    const currentPosy = props.element ? props.currentPosy : undefined;
+    const newPageId = props.newElement?.pageid;
+    const newType = props.newElement?.type;
+    const onSaved = props.newElement === undefined ? props.onSaved : undefined;
+    const onAdded = props.newElement === undefined ? undefined : props.onAdded;
     const titleId = useId();
     const contentId = useId();
     const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -95,7 +112,7 @@ export default function EditElementModal({
 
     useEffect(() => {
         let cancelled = false;
-        getString('editelement', 'mod_customcert').then((value) => {
+        getString(newType === undefined ? 'editelement' : 'addelement', 'mod_customcert').then((value) => {
             if (!cancelled) {
                 setTitle(value);
             }
@@ -114,7 +131,7 @@ export default function EditElementModal({
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [newType]);
 
     useEffect(() => {
         previousFocusRef.current = document.activeElement instanceof HTMLElement
@@ -143,7 +160,9 @@ export default function EditElementModal({
         const load = async() => {
             setLoading(true);
             try {
-                const fragment = await loadEditElementFragment(contextid, templateid, element.id);
+                const fragment = newType === undefined || newPageId === undefined
+                    ? await loadEditElementFragment(contextid, templateid, element?.id ?? 0)
+                    : await loadAddElementFragment(contextid, templateid, newPageId, newType);
                 if (cancelled || !contentRef.current) {
                     return;
                 }
@@ -151,19 +170,26 @@ export default function EditElementModal({
 
                 const posxInput = contentRef.current.querySelector<HTMLInputElement>('#id_posx');
                 const posyInput = contentRef.current.querySelector<HTMLInputElement>('#id_posy');
-                if (posxInput) {
+                if (posxInput && currentPosx !== undefined) {
                     posxInput.value = String(currentPosx);
                 }
-                if (posyInput) {
+                if (posyInput && currentPosy !== undefined) {
                     posyInput.value = String(currentPosy);
                 }
 
+                // Creation saves through the web service only. Save and continue would submit the form to the
+                // page natively, bypassing it, so it is not offered here.
+                if (newType !== undefined) {
+                    contentRef.current.querySelector('#id_saveandcontinue')?.remove();
+                }
+
                 setLoading(false);
-                // Move focus into the dialogue once content is ready.
+                // Move focus into the dialogue once content is ready. Hidden inputs, such as the form's
+                // sesskey, are not focusable, so only controls that can take focus are considered.
                 window.setTimeout(() => {
-                    const focusable = contentRef.current?.querySelector<HTMLElement>(
-                        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-                    );
+                    const focusable = [...contentRef.current?.querySelectorAll<HTMLElement>(
+                        'button, [href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])',
+                    ) ?? []].find(node => !node.hasAttribute('disabled') && node.closest('[hidden]') === null);
                     (focusable ?? dialogRef.current)?.focus();
                 }, 0);
             } catch (error) {
@@ -178,7 +204,7 @@ export default function EditElementModal({
         return () => {
             cancelled = true;
         };
-    }, [contextid, templateid, element.id, currentPosx, currentPosy, onClose]);
+    }, [contextid, templateid, element?.id, newPageId, newType, currentPosx, currentPosy, onClose]);
 
     const handleBackdropClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
         if (event.target === event.currentTarget && !savingRef.current) {
@@ -229,19 +255,41 @@ export default function EditElementModal({
         }
 
         const saveButton = target.closest('#id_savechanges');
-        if (!saveButton || saving) {
+        if (!saveButton) {
             return;
         }
 
+        // Always handled here, even while a save is pending, so the form is never submitted natively. The ref
+        // is current before React re-renders, so a repeated submit can never save twice.
         event.preventDefault();
+        if (saving || savingRef.current) {
+            return;
+        }
+
         const form = contentRef.current?.querySelector<HTMLFormElement>('#editelementform');
         if (!form) {
             return;
         }
 
+        savingRef.current = true;
         setSaving(true);
         try {
             const values = serializeForm(form);
+            if (newType !== undefined && newPageId !== undefined) {
+                // The element is persisted by the server, which returns what was stored so the editor starts from it.
+                const added = await addElement(templateid, newPageId, newType, values);
+                try {
+                    await resetFormDirtyStates();
+                } catch {
+                    // The element exists now, so a failure to clear the form's dirty state must not report the
+                    // creation as failed and invite a retry, which would create it again.
+                }
+
+                onAdded?.(added);
+
+                return;
+            }
+
             // An axis the form does not submit (the showposxy setting is off, or a single-axis form) is left
             // alone by the save, so the value returned for it is the persisted one and must not replace an
             // unsaved move.
@@ -249,11 +297,11 @@ export default function EditElementModal({
             const ySubmitted = values.some(({name}) => name === 'posy');
             // Server returns the name and generic layout properties (width/pos/refpoint/alignment/html)
             // so React state stays in sync without a page reload.
-            const saved = await saveElement(templateid, element.id, values);
+            const saved = await saveElement(templateid, element?.id ?? 0, values);
             // Only tell Moodle the form is no longer dirty once the save has actually
             // succeeded; a failed save must leave the dirty state intact.
             await resetFormDirtyStates();
-            onSaved({
+            onSaved?.({
                 id: saved.id,
                 name: saved.name,
                 html: saved.html,
@@ -265,9 +313,10 @@ export default function EditElementModal({
             });
         } catch (error) {
             await notifyException(error);
+            savingRef.current = false;
             setSaving(false);
         }
-    }, [element.id, onSaved, saving, templateid]);
+    }, [element?.id, newPageId, newType, onAdded, onSaved, saving, templateid]);
 
     return (
         <div

@@ -231,6 +231,7 @@ class edit_form extends moodleform {
         $mform->setDefault('pagerightmargin_' . $page->id, 0);
         $mform->addHelpButton('pagerightmargin_' . $page->id, 'rightmargin', 'customcert');
 
+        $elementshtml = '';
         if ($elements = $DB->get_records('customcert_elements', ['pageid' => $page->id], 'sequence ASC')) {
             $numelements = count($elements);
             $table = new html_table();
@@ -285,12 +286,19 @@ class edit_form extends moodleform {
                 $row->cells[] = $icons;
                 $table->data[] = $row;
             }
+            $elementshtml = html_writer::table($table);
+        }
+
+        // The reposition editor is also where elements are added, so any saved page links to it, even when empty.
+        if ($page->id) {
             $link = html_writer::link(
                 new moodle_url('/mod/customcert/rearrange.php', ['pid' => $page->id]),
                 get_string('rearrangeelements', 'customcert')
             );
-            $mform->addElement('static', 'elements_' . $page->id, get_string('elements', 'customcert'), html_writer::table($table)
-                . html_writer::tag('div', $link));
+            $elementshtml .= html_writer::tag('div', $link);
+        }
+        if ($elementshtml !== '') {
+            $mform->addElement('static', 'elements_' . $page->id, get_string('elements', 'customcert'), $elementshtml);
             $mform->addHelpButton('elements_' . $page->id, 'elements', 'customcert');
         }
 

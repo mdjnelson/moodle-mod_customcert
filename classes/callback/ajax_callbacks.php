@@ -26,6 +26,7 @@ namespace mod_customcert\callback;
 
 use core\output\inplace_editable;
 use mod_customcert\edit_element_form;
+use mod_customcert\element_helper;
 use mod_customcert\service\element_factory;
 use mod_customcert\service\element_repository;
 use mod_customcert\service\page_repository;
@@ -50,8 +51,10 @@ class ajax_callbacks {
         $factory = element_factory::build_with_defaults();
         $elementrepo = new element_repository($factory);
 
-        if (empty($args['elementid']) || empty($args['templateid'])) {
-            throw new \moodle_exception('nopermissions', 'error', '', 'editelement');
+        foreach (['elementid', 'templateid'] as $required) {
+            if (empty($args[$required])) {
+                throw new \invalid_parameter_exception("Missing required argument: {$required}");
+            }
         }
 
         // Verify the supplied templateid belongs to the supplied fragment context.
@@ -70,6 +73,41 @@ class ajax_callbacks {
 
         $pageurl = new \moodle_url('/mod/customcert/rearrange.php', ['pid' => $element->pageid]);
         $form = new edit_element_form($pageurl, ['element' => $element]);
+
+        return $form->render();
+    }
+
+    /**
+     * Serve the add element form as a fragment.
+     *
+     * @param array $args List of named arguments for the fragment loader.
+     * @return string
+     */
+    public static function output_fragment_addelement(array $args): string {
+        foreach (['templateid', 'pageid', 'element'] as $required) {
+            if (empty($args[$required])) {
+                throw new \invalid_parameter_exception("Missing required argument: {$required}");
+            }
+        }
+
+        // Verify the supplied templateid belongs to the supplied fragment context.
+        $templaterecord = (new template_repository())->get_by_id_or_fail((int)$args['templateid']);
+        $authorisedcontext = \context::instance_by_id((int)$args['context']->id);
+        if ((int)$templaterecord->contextid !== (int)$authorisedcontext->id) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'addelement');
+        }
+
+        template::from_record($templaterecord)->require_manage();
+
+        // The page must belong to the authorised template, and only addable element types are offered.
+        $page = (new page_repository())->get_for_template_or_fail((int)$args['templateid'], (int)$args['pageid']);
+        $type = clean_param($args['element'], PARAM_PLUGIN);
+        if (!array_key_exists($type, element_helper::get_available_element_types())) {
+            throw new \invalid_parameter_exception('Invalid element type');
+        }
+
+        $pageurl = new \moodle_url('/mod/customcert/rearrange.php', ['pid' => $page->id]);
+        $form = new edit_element_form($pageurl, ['element' => (object)['element' => $type]]);
 
         return $form->render();
     }

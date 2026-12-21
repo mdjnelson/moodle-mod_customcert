@@ -21,7 +21,14 @@
  */
 
 import * as Ajax from '@moodle/lms/core/ajax';
-import {confirmDiscard, loadEditElementFragment, savePositions, serializeForm} from '../src/repository';
+import {
+    addElement,
+    confirmDiscard,
+    loadAddElementFragment,
+    loadEditElementFragment,
+    savePositions,
+    serializeForm,
+} from '../src/repository';
 
 describe('loadEditElementFragment', () => {
     it('processes the collected fragment javascript via core/fragment before returning it', async() => {
@@ -39,6 +46,58 @@ describe('loadEditElementFragment', () => {
         expect(processCollectedJavascript).toHaveBeenCalledWith('<script>collected script markup</script>');
         expect(result.javascript).toBe('processed js');
         expect(result.javascript).not.toBe('<script>collected script markup</script>');
+    });
+});
+
+describe('loadAddElementFragment', () => {
+    it('requests the addelement fragment for the template, page and type, and processes its javascript', async() => {
+        const fetchOne = jest.spyOn(Ajax, 'fetchOne').mockResolvedValue({
+            html: '<div>New element form</div>',
+            javascript: 'collected',
+        });
+        mockAmdModule('core/fragment', {
+            processCollectedJavascript: jest.fn().mockReturnValue('processed js'),
+        });
+
+        const result = await loadAddElementFragment(42, 7, 3, 'text');
+
+        expect(fetchOne).toHaveBeenCalledWith({
+            methodname: 'core_get_fragment',
+            args: {
+                component: 'mod_customcert',
+                callback: 'addelement',
+                contextid: 42,
+                args: [
+                    {name: 'templateid', value: '7'},
+                    {name: 'pageid', value: '3'},
+                    {name: 'element', value: 'text'},
+                ],
+            },
+        });
+        expect(result).toEqual({html: '<div>New element form</div>', javascript: 'processed js'});
+    });
+});
+
+describe('addElement', () => {
+    it('creates the element through mod_customcert_add_element and returns what was persisted', async() => {
+        const created = {
+            id: 21,
+            name: 'Heading',
+            posx: 0,
+            posy: 0,
+            width: null,
+            refpoint: 0,
+            alignment: 'L',
+            html: '<span>Heading</span>',
+        };
+        const fetchOne = jest.spyOn(Ajax, 'fetchOne').mockResolvedValue(created);
+
+        await expect(addElement(7, 3, 'text', [{name: 'name', value: 'Heading'}])).resolves.toEqual(created);
+
+        expect(fetchOne).toHaveBeenCalledWith({
+            methodname: 'mod_customcert_add_element',
+            args: {templateid: 7, pageid: 3, element: 'text', values: [{name: 'name', value: 'Heading'}]},
+        });
     });
 });
 

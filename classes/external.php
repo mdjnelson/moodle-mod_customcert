@@ -36,12 +36,14 @@ use core_external\external_function_parameters;
 use core_user\fields;
 use mod_customcert\element\stylable_element_interface;
 use mod_customcert\event\issue_deleted;
+use mod_customcert\event\template_updated;
 use mod_customcert\service\certificate_repository;
 use mod_customcert\service\element_factory;
 use mod_customcert\service\element_layout;
 use mod_customcert\service\element_repository;
 use mod_customcert\service\form_service;
 use mod_customcert\service\issue_repository;
+use mod_customcert\service\page_repository;
 use mod_customcert\service\pdf_generation_service;
 use mod_customcert\service\persistence_helper;
 use mod_customcert\service\template_repository;
@@ -90,8 +92,6 @@ class external extends external_api {
      * @return array{id: int, posx: int, posy: int, width: ?int, refpoint: int, alignment: string, html: string}
      */
     public static function save_element($templateid, $elementid, $values) {
-        global $USER;
-
         $params = [
             'templateid' => $templateid,
             'elementid' => $elementid,
@@ -139,31 +139,7 @@ class external extends external_api {
             $submission[$field] = $value['value'];
         }
 
-        $formid = preg_replace('/[^a-z0-9_]/i', '_', edit_element_form::class);
-        $submission['_qf__' . $formid] = 1;
-        // The web service request is already authenticated, so skip the form's own sesskey check.
-        $ignoresesskey = $USER->ignoresesskey ?? null;
-        $USER->ignoresesskey = true;
-        try {
-            $mform = new edit_element_form(
-                null,
-                ['element' => $element, 'factory' => $factory],
-                'post',
-                '',
-                null,
-                true,
-                $submission
-            );
-        } finally {
-            if ($ignoresesskey === null) {
-                unset($USER->ignoresesskey);
-            } else {
-                $USER->ignoresesskey = $ignoresesskey;
-            }
-        }
-        if (!$mform->is_validated() || !($data = $mform->get_data())) {
-            throw new invalid_parameter_exception('Invalid element values');
-        }
+        $data = self::validate_form_submission($element, $factory, $submission);
 
         // Only the validated form data is persisted; identity always comes from the authorised element.
         $data->id = (int)$element->id;
@@ -226,6 +202,47 @@ class external extends external_api {
     }
 
     /**
+     * Submits values through the element edit form and returns the validated form data.
+     *
+     * @param stdClass $element The stored element record, or a record holding only the element type when adding.
+     * @param element_factory $factory The element factory.
+     * @param array $submission The submitted form values.
+     * @return stdClass The validated form data.
+     * @throws invalid_parameter_exception When the submission does not validate.
+     */
+    private static function validate_form_submission(stdClass $element, element_factory $factory, array $submission): stdClass {
+        global $USER;
+
+        $formid = preg_replace('/[^a-z0-9_]/i', '_', edit_element_form::class);
+        $submission['_qf__' . $formid] = 1;
+        // The web service request is already authenticated, so skip the form's own sesskey check.
+        $ignoresesskey = $USER->ignoresesskey ?? null;
+        $USER->ignoresesskey = true;
+        try {
+            $mform = new edit_element_form(
+                null,
+                ['element' => $element, 'factory' => $factory],
+                'post',
+                '',
+                null,
+                true,
+                $submission
+            );
+        } finally {
+            if ($ignoresesskey === null) {
+                unset($USER->ignoresesskey);
+            } else {
+                $USER->ignoresesskey = $ignoresesskey;
+            }
+        }
+        if (!$mform->is_validated() || !($data = $mform->get_data())) {
+            throw new invalid_parameter_exception('Invalid element values');
+        }
+
+        return $data;
+    }
+
+    /**
      * Builds the base form submission from the stored element so omitted fields keep their values.
      *
      * @param stdClass $element The stored element record.
@@ -274,6 +291,145 @@ class external extends external_api {
             ],
             'Updated generic layout properties for the saved element'
         );
+    }
+
+    /**
+     * Returns the add_element() parameters.
+     *
+     * @return external_function_parameters
+     */
+    public static function add_element_parameters() {
+        return new external_function_parameters(
+            [
+                'templateid' => new external_value(PARAM_INT, 'The template id'),
+                'pageid' => new external_value(PARAM_INT, 'The page id the element is added to'),
+                'element' => new external_value(PARAM_PLUGIN, 'The element type'),
+                'values' => new external_multiple_structure(
+                    new external_single_structure(
+                        [
+                            'name' => new external_value(PARAM_ALPHANUMEXT, 'The form field'),
+                            'value' => new external_value(PARAM_RAW, 'The value of the field'),
+                        ]
+                    )
+                ),
+            ]
+        );
+    }
+
+    /**
+     * Adds an element to a page of a template.
+     *
+     * Mirrors the add path of edit_element.php: the values are submitted through the element edit form and the
+     * element is created at the end of the page, then the same generic properties as save_element() are returned
+     * so the rearranger can show it without a reload.
+     *
+     * @param int $templateid The template id.
+     * @param int $pageid The page id.
+     * @param string $type The element type.
+     * @param array $values The form values.
+     * @return array{id: int, name: string, posx: int, posy: int, width: ?int, refpoint: int, alignment: string, html: string}
+     */
+    public static function add_element($templateid, $pageid, $type, $values) {
+        global $DB;
+
+        $params = self::validate_parameters(self::add_element_parameters(), [
+            'templateid' => $templateid,
+            'pageid' => $pageid,
+            'element' => $type,
+            'values' => $values,
+        ]);
+
+        $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$params['templateid']));
+
+        if ($cm = $template->get_cm()) {
+            self::validate_context(context_module::instance($cm->id));
+        } else {
+            self::validate_context(context_system::instance());
+        }
+        $template->require_manage();
+
+        // The page must belong to the authorised template, and only addable element types are accepted.
+        $page = (new page_repository())->get_for_template_or_fail((int)$template->get_id(), (int)$params['pageid']);
+        if (!array_key_exists($params['element'], element_helper::get_available_element_types())) {
+            throw new invalid_parameter_exception('Invalid element type');
+        }
+
+        // The identity of the new element comes from the authorised page and type, never from the values.
+        $protectedfields = ['id', 'pageid', 'element', 'sequence', 'timecreated', 'timemodified'];
+        $submission = [];
+        foreach ($params['values'] as $value) {
+            if (in_array($value['name'], $protectedfields, true)) {
+                throw new invalid_parameter_exception('Field is not allowed to be set: ' . $value['name']);
+            }
+            $submission[$value['name']] = $value['value'];
+        }
+
+        $factory = element_factory::build_with_defaults();
+        $data = self::validate_form_submission((object)['element' => $params['element']], $factory, $submission);
+        $data->pageid = (int)$page->id;
+        $data->element = $params['element'];
+
+        // Everything that persists, including draft files moved into the certificate file areas, and the preview
+        // form one unit: if any step fails nothing is kept, so a retry cannot leave a duplicate behind. Events
+        // reach external observers on commit only.
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            $dataarray = (array)$data;
+            (new form_service())->normalise_submission($dataarray);
+            $data = (object)$dataarray;
+
+            $instance = $factory->create_from_record(clone $data);
+            if (!$instance) {
+                throw new invalid_parameter_exception('Invalid element type');
+            }
+
+            $record = (object)[
+                'pageid' => (int)$page->id,
+                'element' => $params['element'],
+                'name' => $data->name ?? '',
+                'posx' => $data->posx ?? null,
+                'posy' => $data->posy ?? null,
+                'refpoint' => $data->refpoint ?? null,
+                'alignment' => $data->alignment ?? element::ALIGN_LEFT,
+            ];
+            $record->data = persistence_helper::to_json_data($instance, $data);
+
+            $elementrepo = new element_repository($factory);
+            $newid = $elementrepo->create(
+                $factory->create($record->element, $record),
+                element_layout::from_record($record)
+            );
+            template_updated::create_from_template($template)->trigger();
+
+            // Report what was persisted, so the editor starts from the saved position.
+            $created = $elementrepo->get_for_template_or_fail((int)$template->get_id(), $newid);
+            $instance = $factory->create_from_record($created);
+
+            $result = [
+                'id' => (int)$created->id,
+                'name' => (string)$created->name,
+                'posx' => (int)($created->posx ?? 0),
+                'posy' => (int)($created->posy ?? 0),
+                'width' => $instance instanceof stylable_element_interface ? $instance->get_width() : null,
+                'refpoint' => (int)($created->refpoint ?? 0),
+                'alignment' => (string)$created->alignment,
+                'html' => $instance->render_html(),
+            ];
+        } catch (Throwable $e) {
+            $transaction->rollback($e);
+        }
+        $transaction->allow_commit();
+
+        return $result;
+    }
+
+    /**
+     * Returns the add_element result value.
+     *
+     * @return external_single_structure
+     */
+    public static function add_element_returns() {
+        return self::save_element_returns();
     }
 
     /**

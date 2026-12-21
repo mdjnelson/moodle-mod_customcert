@@ -447,6 +447,42 @@ final class lib_test extends advanced_testcase {
     }
 
     /**
+     * Test that mod_customcert_output_fragment_editelement rejects a missing required argument
+     * as an invalid parameter.
+     *
+     * @param string $argument Name of the argument to remove.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('missing_editelement_argument_provider')]
+    public function test_output_fragment_editelement_rejects_missing_argument(string $argument): void {
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        [, , $elementid, $templateid, $context] = $this->create_cert_with_element($course);
+        $args = [
+            'elementid'  => $elementid,
+            'templateid' => $templateid,
+            'context'    => $context,
+        ];
+        unset($args[$argument]);
+
+        $this->expectException(\invalid_parameter_exception::class);
+        $this->expectExceptionMessage($argument);
+        mod_customcert_output_fragment_editelement($args);
+    }
+
+    /**
+     * Required editelement fragment arguments.
+     *
+     * @return array
+     */
+    public static function missing_editelement_argument_provider(): array {
+        return [
+            'elementid' => ['elementid'],
+            'templateid' => ['templateid'],
+        ];
+    }
+
+    /**
      * Test that the description is exposed on the course page only when "showdescription" is enabled.
      */
     public function test_get_coursemodule_info_description(): void {

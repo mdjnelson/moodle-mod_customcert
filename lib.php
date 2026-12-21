@@ -218,6 +218,16 @@ function mod_customcert_output_fragment_editelement($args) {
 }
 
 /**
+ * Serve the add element form as a fragment.
+ *
+ * @param array $args List of named arguments for the fragment loader.
+ * @return string
+ */
+function mod_customcert_output_fragment_addelement($args) {
+    return ajax_callbacks::output_fragment_addelement($args);
+}
+
+/**
  * This function extends the settings navigation block for the site.
  *
  * It is safe to rely on PAGE here as we will only ever be within the module

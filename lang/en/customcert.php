@@ -117,6 +117,7 @@ $string['elements'] = 'Elements';
 $string['elements_help'] = 'This is the list of elements that will be displayed on the certificate.
 
 Please note: The elements are rendered in this order. The order can be changed by using the arrows next to each element.';
+$string['elementtype'] = 'Element type';
 $string['elementwidth'] = 'Width';
 $string['elementwidth_help'] = 'Specify the width of the element. If \'0\' is allowed it is automatically calculated.';
 $string['emailnonstudentbody'] = 'Attached is the certificate \'{$a->certificatename}\' for \'{$a->userfullname}\' for the course \'{$a->coursefullname}\'.';

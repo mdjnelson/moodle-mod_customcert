@@ -141,8 +141,10 @@ export default function Rearrange(props: RearrangeProps) {
     const {
         templateid,
         contextid,
+        pageid,
         page,
         elements: initialElements,
+        elementtypes,
         editurl,
     } = props;
 
@@ -182,6 +184,9 @@ export default function Rearrange(props: RearrangeProps) {
         elementsReference.current = elements;
     }, [elements]);
     const [editingId, setEditingId] = useState<number | null>(null);
+    // Type of the element being created in the add element dialogue, null while it is closed.
+    const [addingType, setAddingType] = useState<string | null>(null);
+    const [newType, setNewType] = useState(elementtypes[0]?.type ?? '');
     const [selectedId, setSelectedId] = useState<number | null>(null);
     const [saving, setSaving] = useState(false);
     // Ref guards against duplicate saves before React re-renders disabled buttons.
@@ -193,6 +198,7 @@ export default function Rearrange(props: RearrangeProps) {
     const [editLabel, setEditLabel] = useState('Edit element');
     const [elementsLabel, setElementsLabel] = useState('Elements');
     const [noElementsLabel, setNoElementsLabel] = useState('There are no elements on this page.');
+    const [newElementLabels, setNewElementLabels] = useState({add: 'Add element', type: 'Element type'});
     const [noSelectionLabel, setNoSelectionLabel] = useState('No element selected.');
     const [selectedTemplate, setSelectedTemplate] = useState('Selected element: {$a}');
     const [saveLabels, setSaveLabels] = useState({
@@ -237,6 +243,7 @@ export default function Rearrange(props: RearrangeProps) {
     const canvasWrapReference = useRef<HTMLDivElement | null>(null);
     const inspectorReference = useRef<PositionInspectorHandle | null>(null);
     const panelHeadingId = useId();
+    const elementTypeId = useId();
     const selectionStatusId = useId();
 
     useEffect(() => {
@@ -285,13 +292,16 @@ export default function Rearrange(props: RearrangeProps) {
             {key: 'zoomout', component: 'mod_customcert'},
             {key: 'zoomfitwidth', component: 'mod_customcert'},
             {key: 'zoompercent', component: 'mod_customcert', param: '{$a}'},
-        ]).then(([edit, list, empty, none, selection, group, zoomIn, zoomOut, fit, percent]) => {
+            {key: 'addelement', component: 'mod_customcert'},
+            {key: 'elementtype', component: 'mod_customcert'},
+        ]).then(([edit, list, empty, none, selection, group, zoomIn, zoomOut, fit, percent, add, type]) => {
             if (!cancelled) {
                 setEditLabel(edit);
                 setElementsLabel(list);
                 setNoElementsLabel(empty);
                 setNoSelectionLabel(none);
                 setSelectedTemplate(selection);
+                setNewElementLabels({add, type});
                 setZoomLabels({
                     group,
                     zoomIn,
@@ -478,10 +488,10 @@ export default function Rearrange(props: RearrangeProps) {
         setPositionFeedback(constrained ? {id, feedback: 'constrained'} : null);
     }, [setElementPosition, updateHistory]);
 
-    // History is frozen while saving, so what a save covers stays clear, and while the Edit element form
-    // is open. A drag under way also holds it. A typed coordinate that is not confirmed yet can be undone,
+    // History is frozen while saving, so what a save covers stays clear, and while the Edit element or Add
+    // element form is open. A drag under way also holds it. A typed coordinate that is not confirmed yet can be undone,
     // because Undo applies it first; a rejected one is reported instead.
-    const historyAvailable = !saving && editingId === null;
+    const historyAvailable = !saving && editingId === null && addingType === null;
     const canUndo = historyAvailable && (history.past.length > 0 || typedPending);
     const canRedo = historyAvailable && history.future.length > 0;
 
@@ -711,6 +721,29 @@ export default function Rearrange(props: RearrangeProps) {
         setEditingId(null);
     }, []);
 
+    const handleAddElement = useCallback(() => {
+        if (newType === '' || savingRef.current || commitPendingPosition() === null) {
+            return;
+        }
+
+        setAddingType(newType);
+    }, [commitPendingPosition, newType]);
+
+    const handleCloseAdd = useCallback(() => {
+        setAddingType(null);
+    }, []);
+
+    // The element is already persisted, so it is not an unsaved change and cannot be undone from here. Its
+    // persisted position becomes its saved position, and other elements' unsaved moves are untouched.
+    const handleAdded = useCallback((added: CertificateElementData) => {
+        elementsReference.current = [...elementsReference.current.filter(element => element.id !== added.id), added];
+        setElements(elementsReference.current);
+        setSavedPositions(current => ({...current, [added.id]: {posx: added.posx, posy: added.posy}}));
+        setPositionFeedback(null);
+        setSelectedId(added.id);
+        setAddingType(null);
+    }, []);
+
     const handleSaved = useCallback((update: Partial<CertificateElementData> & {id: number}) => {
         setElements((current) => current.map((element) => (
             element.id === update.id ? {...element, ...update} : element
@@ -892,6 +925,29 @@ export default function Rearrange(props: RearrangeProps) {
                             ? selectedTemplate.replace('{$a}', () => elementLabel(selectedElement))
                             : noSelectionLabel}
                     </p>
+                    <div className='rearrange-add-element mb-3'>
+                        <label htmlFor={elementTypeId} className='form-label small mb-1'>{newElementLabels.type}</label>
+                        <select
+                            id={elementTypeId}
+                            className='form-select form-select-sm mb-2'
+                            value={newType}
+                            onChange={event => {
+                                setNewType(event.target.value);
+                            }}
+                        >
+                            {elementtypes.map(({type, label}) => (
+                                <option key={type} value={type}>{label}</option>
+                            ))}
+                        </select>
+                        <button
+                            type='button'
+                            className='btn btn-outline-secondary btn-sm rearrange-add-element-btn'
+                            onClick={handleAddElement}
+                            disabled={saving || newType === ''}
+                        >
+                            {newElementLabels.add}
+                        </button>
+                    </div>
                     {elements.length === 0
                         ? <p className='rearrange-elements-empty'>{noElementsLabel}</p>
                         : (
@@ -1054,6 +1110,15 @@ export default function Rearrange(props: RearrangeProps) {
                     currentPosy={editingElement.posy}
                     onClose={handleCloseEdit}
                     onSaved={handleSaved}
+                />
+            )}
+            {addingType !== null && (
+                <EditElementModal
+                    templateid={templateid}
+                    contextid={contextid}
+                    newElement={{pageid, type: addingType}}
+                    onClose={handleCloseAdd}
+                    onAdded={handleAdded}
                 />
             )}
         </>

@@ -58,6 +58,14 @@ export type CertificateElement = {
     html: string;
 };
 
+/** An element type that can be added to the page. */
+export type ElementTypeOption = {
+    /** Element type, the name of the customcertelement_* plugin. */
+    type: string;
+    /** Translated element type name. */
+    label: string;
+};
+
 /** Props passed from rearrange.php via data-react-props. */
 export type RearrangeProps = {
     /** Template id being edited. */
@@ -70,6 +78,8 @@ export type RearrangeProps = {
     page: CertificatePage;
     /** Elements on the page. */
     elements: CertificateElement[];
+    /** Element types that can be added to the page. */
+    elementtypes: ElementTypeOption[];
     /** URL for the template edit page (save and close / cancel). */
     editurl: string;
 };

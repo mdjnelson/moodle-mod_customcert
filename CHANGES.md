@@ -25,6 +25,10 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Added Undo and Redo to the reposition elements page, with Ctrl or Cmd+Z and Ctrl or Cmd+Shift+Z (or
   Ctrl+Y). Each completed drag, arrow key nudge or typed position is one step. Saving clears the history, and
   positions saved from the Edit element form cannot be undone (#1266).
+- Added an Add element action to the Elements panel of the reposition elements page. Choose an element type and
+  complete the usual element form to add it to the page, including an empty page, without leaving the editor.
+  The new element is saved straight away and selected, unsaved position changes, zoom and scroll are kept, and
+  Cancel or Undo does not remove it (#1274).
 
 ### Changed
 
