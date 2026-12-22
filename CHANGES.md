@@ -6,6 +6,10 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 
 ## [5.2.16] - Unreleased
 
+### Security
+
+- Enforce course-level access when serving certificate images.
+
 ### Changed
 
 - Removed the 'Certificate execution period' setting. Scheduled processing no longer excludes activities based on the course end date or the age of the last issue. Previously excluded historical activities may now be processed, which may increase task workload and trigger automatic issuance or emails where other eligibility conditions are met, so administrators should review automatic issuance, email and visibility settings before upgrading (#1231).
