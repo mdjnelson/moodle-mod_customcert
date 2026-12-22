@@ -2189,7 +2189,7 @@ final class email_certificate_task_test extends advanced_testcase {
         $sink->close();
 
         // Get the issues from the issues table now.
-        $issues = $DB->get_records('customcert_issues');
+        $issues = $DB->get_records('customcert_issues', null, 'id ASC');
         $this->assertCount(2, $issues);
 
         // Confirm that it wasn't marked as emailed and was not issued to the teacher.
