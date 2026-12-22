@@ -54,7 +54,8 @@ if ($action == 'edit') {
     // Make sure the element belongs to the template we are authorised to manage.
     $element = $template->get_element_or_fail($id);
     $pageurl = new moodle_url('/mod/customcert/edit_element.php', ['id' => $id, 'tid' => $tid, 'action' => $action]);
-} else { // Must be adding an element.
+} else {
+    // Must be adding an element.
     // We need to supply what element we want added to what page.
     $pageid = required_param('pageid', PARAM_INT);
     // Make sure the page belongs to the template we are authorised to manage.
