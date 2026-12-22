@@ -19,6 +19,10 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Fixed users with duplicate issue records showing inconsistent certificate dates on the activity page, report and mobile app. The report, export and mobile app now list each issue separately, and the number of issued certificates is shown above the list (#1252).
 - Fixed duplicate certificate issues being created for the same user when certificates were issued concurrently, for example by simultaneous page views, mobile app requests or the scheduled task (#1259).
 
+### Security
+
+- Enforce course-level access when serving certificate images.
+
 ## [5.3.6] - 2026-12-14
 
 ### Added
