@@ -126,7 +126,8 @@ class element extends \mod_customcert\element {
             $location = make_request_directory() . '/target';
             $file->copy_content_to($location);
             $pdf->Image($location, $this->get_posx(), $this->get_posy(), $imageinfo->width, $imageinfo->height);
-        } else if ($preview) { // Can't find an image, but we are in preview mode then display default pic.
+        } else if ($preview) {
+            // Can't find an image, but we are in preview mode then display default pic.
             $location = $CFG->dirroot . '/pix/u/f1.png';
             $pdf->Image($location, $this->get_posx(), $this->get_posy(), $imageinfo->width, $imageinfo->height);
         }
@@ -160,13 +161,16 @@ class element extends \mod_customcert\element {
         if ($imageinfo->width === 0 && $imageinfo->height === 0) {
             // Put this in so code checker doesn't complain.
             $style .= '';
-        } else if ($imageinfo->width === 0) { // Then the height must be set.
+        } else if ($imageinfo->width === 0) {
+            // Then the height must be set.
             $style .= 'width: ' . $imageinfo->height . 'mm; ';
             $style .= 'height: ' . $imageinfo->height . 'mm';
-        } else if ($imageinfo->height === 0) { // Then the width must be set.
+        } else if ($imageinfo->height === 0) {
+            // Then the width must be set.
             $style .= 'width: ' . $imageinfo->width . 'mm; ';
             $style .= 'height: ' . $imageinfo->width . 'mm';
-        } else { // Must both be set.
+        } else {
+            // Must both be set.
             $style .= 'width: ' . $imageinfo->width . 'mm; ';
             $style .= 'height: ' . $imageinfo->height . 'mm';
         }

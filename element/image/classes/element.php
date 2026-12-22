@@ -268,15 +268,18 @@ class element extends \mod_customcert\element {
             if ($imageinfo->width === 0 && $imageinfo->height === 0) {
                 $style .= 'width: ' . $fileimageinfo['width'] . 'px; ';
                 $style .= 'height: ' . $fileimageinfo['height'] . 'px';
-            } else if ($imageinfo->width === 0) { // Then the height must be set.
+            } else if ($imageinfo->width === 0) {
+                // Then the height must be set.
                 // We must get the width based on the height to keep the ratio.
                 $style .= 'width: ' . ($imageinfo->height * $whratio) . 'mm; ';
                 $style .= 'height: ' . $imageinfo->height . 'mm';
-            } else if ($imageinfo->height === 0) { // Then the width must be set.
+            } else if ($imageinfo->height === 0) {
+                // Then the width must be set.
                 $style .= 'width: ' . $imageinfo->width . 'mm; ';
                 // We must get the height based on the width to keep the ratio.
                 $style .= 'height: ' . ($imageinfo->width / $whratio) . 'mm';
-            } else { // Must both be set.
+            } else {
+                // Must both be set.
                 $style .= 'width: ' . $imageinfo->width . 'mm; ';
                 $style .= 'height: ' . $imageinfo->height . 'mm';
             }

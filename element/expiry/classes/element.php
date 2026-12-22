@@ -295,7 +295,8 @@ class element extends \mod_customcert\element {
                     $starttime = $timecompleted->timecompleted;
                 }
             }
-        } else { // Expiry date calculated from certificate award date.
+        } else {
+            // Expiry date calculated from certificate award date.
             // Get the page.
             $page = $DB->get_record('customcert_pages', ['id' => $this->get_pageid()], '*', MUST_EXIST);
             // Get the customcert this page belongs to.
