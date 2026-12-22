@@ -154,7 +154,7 @@ final class duplicate_issue_pdf_test extends advanced_testcase {
      * @return string
      */
     private function get_pdf_text(string $pdf): string {
-        preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $pdf, $matches);
+        preg_match_all('/stream\r?\n(.*?)\nendstream/s', $pdf, $matches);
 
         $text = '';
         foreach ($matches[1] as $stream) {
