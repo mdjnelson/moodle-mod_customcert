@@ -237,10 +237,20 @@ function customcert_pluginfile($course, $cm, $context, $filearea, $args, $forced
 
     // We are positioning the elements.
     if ($filearea === 'image') {
-        if ($context->contextlevel == CONTEXT_MODULE) {
-            require_login($course, false, $cm);
-        } else if ($context->contextlevel == CONTEXT_SYSTEM && !has_capability('mod/customcert:manage', $context)) {
-            return false;
+        switch ($context->contextlevel) {
+            case CONTEXT_MODULE:
+                require_login($course, false, $cm);
+                break;
+            case CONTEXT_COURSE:
+                require_login($course, false);
+                break;
+            case CONTEXT_SYSTEM:
+                if (!has_capability('mod/customcert:manage', $context)) {
+                    return false;
+                }
+                break;
+            default:
+                return false;
         }
 
         $relativepath = implode('/', $args);
