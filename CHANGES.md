@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 Note - All hash comments refer to the issue number. Eg. #169 refers to https://github.com/mdjnelson/moodle-mod_customcert/issues/169.
 
+## [5.0.13] - Unreleased
+
+### Security
+
+- Enforce course-level access when serving certificate images.
+
 ## [5.0.12] - 2026-11-14
 
 ### Security
