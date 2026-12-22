@@ -499,7 +499,8 @@ class template {
         $table = 'customcert_';
         if ($itemname == 'page') {
             $table .= 'pages';
-        } else { // Must be an element.
+        } else {
+            // Must be an element.
             $table .= 'elements';
         }
 
@@ -507,7 +508,8 @@ class template {
             // Make sure the item belongs to this template.
             if ($itemname == 'page') {
                 $belongstotemplate = ($moveitem->templateid == $this->id);
-            } else { // Must be an element.
+            } else {
+                // Must be an element.
                 $movepage = $DB->get_record('customcert_pages', ['id' => $moveitem->pageid], '*', MUST_EXIST);
                 $belongstotemplate = ($movepage->templateid == $this->id);
             }
@@ -518,7 +520,8 @@ class template {
             // Check which direction we are going.
             if ($direction == 'up') {
                 $sequence = $moveitem->sequence - 1;
-            } else { // Must be down.
+            } else {
+                // Must be down.
                 $sequence = $moveitem->sequence + 1;
             }
 
@@ -526,7 +529,8 @@ class template {
             // a page) or the same page (if it's an element).
             if ($itemname == 'page') {
                 $params = ['templateid' => $moveitem->templateid];
-            } else { // Must be an element.
+            } else {
+                // Must be an element.
                 $params = ['pageid' => $moveitem->pageid];
             }
             $swapitem = $DB->get_record($table, $params + ['sequence' => $sequence]);

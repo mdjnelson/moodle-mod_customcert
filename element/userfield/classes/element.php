@@ -147,7 +147,8 @@ class element extends \mod_customcert\element {
 
         $context = \mod_customcert\element_helper::get_context($this->get_id());
 
-        if (is_number($field)) { // Must be a custom user profile field.
+        if (is_number($field)) {
+            // Must be a custom user profile field.
             if ($field = $DB->get_record('user_info_field', ['id' => $field])) {
                 // Found the field name, let's update the value to display.
                 $value = $field->name;
@@ -163,7 +164,8 @@ class element extends \mod_customcert\element {
                     }
                 }
             }
-        } else if (in_array($field, self::USER_FIELDS, true) && !empty($user->$field)) { // Field in the user table.
+        } else if (in_array($field, self::USER_FIELDS, true) && !empty($user->$field)) {
+            // Field in the user table.
             $value = $user->$field;
         }
 

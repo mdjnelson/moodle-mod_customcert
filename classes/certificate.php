@@ -534,7 +534,8 @@ class certificate {
                         if (!isset($usersgroups[$currentgroup])) {
                             return ['', []];
                         }
-                    } else { // They belong to no group, so return an empty array.
+                    } else {
+                        // They belong to no group, so return an empty array.
                         return ['', []];
                     }
                 }

@@ -40,7 +40,8 @@ if ($tid) {
     $contextid = $template->get_contextid();
     // Set the page url.
     $pageurl = new moodle_url('/mod/customcert/edit.php', ['tid' => $tid]);
-} else { // Adding a new template.
+} else {
+    // Adding a new template.
     // Need to supply the contextid.
     $contextid = required_param('contextid', PARAM_INT);
     // Set the page url.
@@ -106,7 +107,8 @@ if ($tid) {
                 redirect($url);
                 break;
             case 'deletepage':
-                if (!empty($confirm)) { // Check they have confirmed the deletion.
+                if (!empty($confirm)) {
+                    // Check they have confirmed the deletion.
                     $template->delete_page($actionid);
                     $url = new \moodle_url('/mod/customcert/edit.php', ['tid' => $tid]);
                     redirect($url);
@@ -130,7 +132,8 @@ if ($tid) {
                 }
                 break;
             case 'deleteelement':
-                if (!empty($confirm)) { // Check they have confirmed the deletion.
+                if (!empty($confirm)) {
+                    // Check they have confirmed the deletion.
                     $template->delete_element($actionid);
                 } else {
                     // Set deletion flag to true.
