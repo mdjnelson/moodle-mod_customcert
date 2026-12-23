@@ -8,7 +8,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 
 ### Security
 
-- Enforce course-level access when serving certificate images.
+- Enforce course-level access when serving certificate images ([GHSA-4xh6-hm9w-4337](https://github.com/mdjnelson/moodle-mod_customcert/security/advisories/GHSA-4xh6-hm9w-4337)).
 
 ## [4.4.18] - 2026-11-14
 
