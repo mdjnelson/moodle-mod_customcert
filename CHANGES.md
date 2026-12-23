@@ -66,6 +66,25 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
   (#1119). Use `\mod_customcert\element_helper::get_date_formats()` instead. The expiry element's
   own `get_date_formats()` is unchanged.
 
+## [5.3.7] - 2026-12-23
+
+### Changed
+
+- Removed the 'Certificate execution period' setting. Scheduled processing no longer excludes certificate activities based on the course end date or the age of the last issue. Previously excluded historical activities may now be processed, which may increase task workload and trigger automatic issuance or emails where other eligibility conditions are met; administrators should review the automatic issuance, email and visibility settings of their certificate activities before upgrading (#1231).
+- Certificate issuing no longer generates a certificate PDF when no one needs to be emailed. With 'Keep a copy of generated certificates' enabled, the copy is now stored when the certificate PDF is first generated, for example when it is viewed, downloaded or emailed (#1242).
+
+### Fixed
+
+- Fixed the scheduled issuance task skipping or repeating certificate activities between runs. Activities are now processed in a consistent order, and a certificate or user that fails to process no longer stops the others from being issued or emailed (#1232).
+- Fixed slow scheduled certificate issuance on large courses and prevented duplicate certificate records from causing repeated emails (#1193).
+- Fixed certificates for users with duplicate issue records showing another issue's verification code or dates, and the stored copy, email attachment, export or verification page using a different issue (#1241).
+- Fixed users with duplicate issue records showing inconsistent certificate dates on the activity page, report and mobile app. The report, export and mobile app now list each issue separately, and the number of issued certificates is shown above the list (#1252).
+- Fixed duplicate certificate issues being created for the same user when certificates were issued concurrently, for example by simultaneous page views, mobile app requests or the scheduled task (#1259).
+
+### Security
+
+- Enforce course-level access when serving certificate images ([GHSA-4xh6-hm9w-4337](https://github.com/mdjnelson/moodle-mod_customcert/security/advisories/GHSA-4xh6-hm9w-4337)).
+
 ## [5.3.6] - 2026-12-14
 
 ### Added
