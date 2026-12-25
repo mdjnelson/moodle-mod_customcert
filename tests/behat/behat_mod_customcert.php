@@ -394,6 +394,45 @@ class behat_mod_customcert extends behat_base {
     }
 
     /**
+     * Checks a value in a row of the exported report, where the row is the only one with a cell matching the given text.
+     *
+     * phpcs:ignore
+     * @Then /^the "(?P<row>(?:[^"]|\\")*)" row "(?P<column>(?:[^"]|\\")*)" column of the exported report should be "(?P<value>(?:[^"]|\\")*)"$/
+     * @param string $row Text of a cell that identifies the row, e.g. a certificate code.
+     * @param string $column The column header.
+     * @param string $value The expected value of the cell, which may be empty.
+     */
+    public function the_row_column_of_the_exported_report_should_be($row, $column, $value) {
+        $stream = fopen('php://memory', 'w+');
+        fwrite($stream, preg_replace('/^\xEF\xBB\xBF/', '', $this->getSession()->getPage()->getContent()));
+        rewind($stream);
+        $rows = [];
+        while (($cells = fgetcsv($stream, null, ',', '"', '')) !== false) {
+            $rows[] = $cells;
+        }
+        fclose($stream);
+
+        $index = array_search($column, array_shift($rows) ?? [], true);
+        if ($index === false) {
+            throw new ExpectationException('The exported report has no "' . $column . '" column', $this->getSession());
+        }
+        $matches = array_filter($rows, fn($cells) => in_array($row, $cells, true));
+        if (count($matches) !== 1) {
+            throw new ExpectationException(
+                'The exported report has ' . count($matches) . ' rows matching "' . $row . '", expected 1',
+                $this->getSession()
+            );
+        }
+        $actual = reset($matches)[$index] ?? null;
+        if ($actual !== $value) {
+            throw new ExpectationException(
+                'The "' . $column . '" of the "' . $row . '" row is "' . $actual . '"',
+                $this->getSession()
+            );
+        }
+    }
+
+    /**
      * Checks which users the latest queued "download all issued certificates" request is for.
      *
      * phpcs:ignore
