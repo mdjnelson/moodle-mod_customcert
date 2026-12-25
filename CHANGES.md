@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 Note - All hash comments refer to the issue number. Eg. #169 refers to https://github.com/mdjnelson/moodle-mod_customcert/issues/169.
 
+## [5.3.8] - Unreleased
+
+### Fixed
+
+- Localised the Expiry element's "Valid for" text for fixed intervals of 1 to 5 years in certificate PDFs, matching the editor (#1296).
+
 ## [5.3.7] - 2026-12-23
 
 ### Changed
