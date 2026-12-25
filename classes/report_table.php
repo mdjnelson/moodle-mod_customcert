@@ -172,8 +172,11 @@ class report_table extends table_sql {
         if ($this->is_downloading() === '') {
             return expiry_element::get_expiry_html($this->customcertid, (int)$user->id, (int)$user->issueid);
         }
-        $format = '%Y-%m-%d %H:%M';
-        return userdate(expiry_element::get_expiry_date($this->customcertid, (int)$user->id, (int)$user->issueid), $format);
+        $expiry = expiry_element::get_expiry_date($this->customcertid, (int)$user->id, (int)$user->issueid);
+        if (empty($expiry)) {
+            return '';
+        }
+        return userdate($expiry, '%Y-%m-%d %H:%M');
     }
 
     /**
