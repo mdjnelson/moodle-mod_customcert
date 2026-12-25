@@ -563,7 +563,10 @@ final class element_test extends advanced_testcase {
         $this->assertTrue(element::has_expiry($customcertid));
         $expected = strtotime('2026-02-28 12:00:00 UTC');
         $this->assertSame($expected, element::get_expiry_date($customcertid, (int)$student->id));
-        $this->assertStringContainsString(userdate($expected), element::get_expiry_html($customcertid, (int)$student->id));
+        $this->assertStringContainsString(
+            userdate($expected, get_string('strftimedate', 'langconfig')),
+            element::get_expiry_html($customcertid, (int)$student->id)
+        );
 
         $el = new element($DB->get_record('customcert_elements', ['id' => $elementid]));
         $user = $DB->get_record('user', ['id' => $student->id]);
@@ -662,6 +665,190 @@ final class element_test extends advanced_testcase {
             strtotime('+3 years', $issuetime),
             element::get_expiry_date($customcertid, (int)$student->id)
         );
+    }
+
+    /**
+     * Issue a certificate awarded at a fixed time and return the user ID and expected expiry timestamp.
+     *
+     * @param int $customcertid
+     * @return array [user id, issue time]
+     */
+    private function issue_for_reporting(int $customcertid): array {
+        global $DB;
+
+        $courseid = (int)$DB->get_field('customcert', 'course', ['id' => $customcertid]);
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $courseid);
+        certificate_issue_service::create()->issue_certificate($customcertid, (int)$student->id);
+        $issuetime = strtotime('2024-03-10 12:00:00 UTC');
+        $DB->set_field('customcert_issues', 'timecreated', $issuetime, ['customcertid' => $customcertid]);
+
+        return [(int)$student->id, $issuetime];
+    }
+
+    /**
+     * Test reporting HTML uses each certificate's own date format, and falls back for validfor and bad formats.
+     */
+    public function test_get_expiry_html_uses_element_date_format(): void {
+        $this->resetAfterTest();
+        $this->setTimezone('UTC', 'UTC');
+
+        $cases = [
+            'ISO' => [5, '2025-03-10'],
+            'lang string' => ['strftimedatefullshort', null],
+            'validfor' => ['validfor', false],
+            'empty' => ['', false],
+            'unsupported' => ['notarealformat', false],
+            'unsupported number' => ['9', false],
+            'unrelated langconfig string' => ['thisdirection', false],
+            'legacy 3' => [3, '10 March 2025'],
+            'legacy 4' => [4, 'March 2025'],
+        ];
+        foreach ($cases as $name => [$format, $expectedformat]) {
+            [, $customcertid] = $this->create_customcert_setup(
+                ['dateitem' => '-8', 'dateformat' => $format, 'startfrom' => 'award']
+            );
+            [$userid, $issuetime] = $this->issue_for_reporting($customcertid);
+            $expiry = strtotime('+1 year', $issuetime);
+            $html = element::get_expiry_html($customcertid, $userid);
+
+            if ($expectedformat === false) {
+                $expected = userdate($expiry);
+            } else if ($expectedformat === null) {
+                $expected = userdate($expiry, get_string('strftimedatefullshort', 'langconfig'));
+            } else {
+                $expected = $expectedformat;
+            }
+            $this->assertStringContainsString($expected, $html, $name);
+        }
+    }
+
+    /**
+     * Test the date and its format come from the same element when a certificate has several expiry elements.
+     */
+    public function test_get_expiry_html_with_multiple_expiry_elements(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setTimezone('UTC', 'UTC');
+
+        [$firstid, $customcertid] = $this->create_customcert_setup(
+            ['dateitem' => '-8', 'dateformat' => 5, 'startfrom' => 'award']
+        );
+        $pageid = (int)$DB->get_field('customcert_elements', 'pageid', ['id' => $firstid]);
+        // Lower ID would not matter: this element has a later sequence than the first.
+        $DB->insert_record('customcert_elements', (object)[
+            'name' => 'Expiry 2',
+            'element' => 'expiry',
+            'pageid' => $pageid,
+            'data' => json_encode(['dateitem' => '-9', 'dateformat' => 1, 'startfrom' => 'award']),
+            'sequence' => 99,
+            'timecreated' => time(),
+        ]);
+        [$userid, $issuetime] = $this->issue_for_reporting($customcertid);
+
+        $this->assertSame(strtotime('+1 year', $issuetime), element::get_expiry_date($customcertid, $userid));
+        $this->assertStringContainsString('2025-03-10', element::get_expiry_html($customcertid, $userid));
+
+        // Moving the second element first switches both the date and the format.
+        $DB->set_field('customcert_elements', 'sequence', 0, ['id' => $firstid]);
+        $DB->set_field('customcert_elements', 'sequence', -1, ['name' => 'Expiry 2']);
+        $this->assertSame(strtotime('+2 years', $issuetime), element::get_expiry_date($customcertid, $userid));
+        $this->assertStringContainsString('March 10, 2026', element::get_expiry_html($customcertid, $userid));
+    }
+
+    /**
+     * Test the reporting element is the first by page sequence, then by element sequence and ID.
+     */
+    public function test_get_expiry_html_multiple_pages_and_ties(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setTimezone('UTC', 'UTC');
+
+        [$firstid, $customcertid] = $this->create_customcert_setup(
+            ['dateitem' => '-8', 'dateformat' => 5, 'startfrom' => 'award']
+        );
+        $firstpageid = (int)$DB->get_field('customcert_elements', 'pageid', ['id' => $firstid]);
+        $templateid = (int)$DB->get_field('customcert_pages', 'templateid', ['id' => $firstpageid]);
+        $secondpageid = template_service::create()->add_page(
+            template::from_record((new template_repository())->get_by_id_or_fail($templateid))
+        );
+        $DB->set_field('customcert_pages', 'sequence', 1, ['id' => $firstpageid]);
+        $DB->set_field('customcert_pages', 'sequence', 2, ['id' => $secondpageid]);
+        $secondid = $DB->insert_record('customcert_elements', (object)[
+            'name' => 'Expiry 2',
+            'element' => 'expiry',
+            'pageid' => $secondpageid,
+            'data' => json_encode(['dateitem' => '-9', 'dateformat' => 1, 'startfrom' => 'award']),
+            'sequence' => 0,
+            'timecreated' => time(),
+        ]);
+        [$userid, $issuetime] = $this->issue_for_reporting($customcertid);
+
+        // The earlier page wins even though its element has the higher sequence.
+        $DB->set_field('customcert_elements', 'sequence', 9, ['id' => $firstid]);
+        $this->assertSame(strtotime('+1 year', $issuetime), element::get_expiry_date($customcertid, $userid));
+        $this->assertStringContainsString('2025-03-10', element::get_expiry_html($customcertid, $userid));
+
+        // Swapping the pages swaps the element used.
+        $DB->set_field('customcert_pages', 'sequence', 2, ['id' => $firstpageid]);
+        $DB->set_field('customcert_pages', 'sequence', 1, ['id' => $secondpageid]);
+        $this->assertStringContainsString('March 10, 2026', element::get_expiry_html($customcertid, $userid));
+
+        // Identical page and element sequences fall back to the lowest element ID.
+        $DB->set_field('customcert_pages', 'sequence', 1, ['id' => $firstpageid]);
+        $DB->set_field('customcert_pages', 'sequence', 1, ['id' => $secondpageid]);
+        $DB->set_field('customcert_elements', 'sequence', 3, ['id' => $firstid]);
+        $DB->set_field('customcert_elements', 'sequence', 3, ['id' => $secondid]);
+        $this->assertLessThan($secondid, $firstid);
+        $DB->set_field('customcert_elements', 'pageid', $firstpageid, ['id' => $secondid]);
+        $this->assertStringContainsString('2025-03-10', element::get_expiry_html($customcertid, $userid));
+    }
+
+    /**
+     * Test page ID breaks a tie between pages with identical sequences, whatever the element IDs or sequences.
+     */
+    public function test_get_expiry_html_page_id_tie_break(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setTimezone('UTC', 'UTC');
+
+        [$firstid, $customcertid] = $this->create_customcert_setup(
+            ['dateitem' => '-8', 'dateformat' => 5, 'startfrom' => 'award']
+        );
+        $pagea = (int)$DB->get_field('customcert_elements', 'pageid', ['id' => $firstid]);
+        $templateid = (int)$DB->get_field('customcert_pages', 'templateid', ['id' => $pagea]);
+        $pageb = template_service::create()->add_page(
+            template::from_record((new template_repository())->get_by_id_or_fail($templateid))
+        );
+        $this->assertLessThan($pageb, $pagea);
+        $DB->set_field('customcert_pages', 'sequence', 1, ['id' => $pagea]);
+        $DB->set_field('customcert_pages', 'sequence', 1, ['id' => $pageb]);
+
+        // The later page gets the lower element ID and sequence, so only the page ID can pick page A.
+        $DB->insert_record('customcert_elements', (object)[
+            'name' => 'Expiry B',
+            'element' => 'expiry',
+            'pageid' => $pageb,
+            'data' => json_encode(['dateitem' => '-9', 'dateformat' => 1, 'startfrom' => 'award']),
+            'sequence' => 0,
+            'timecreated' => time(),
+        ]);
+        $DB->delete_records('customcert_elements', ['id' => $firstid]);
+        $DB->insert_record('customcert_elements', (object)[
+            'name' => 'Expiry A',
+            'element' => 'expiry',
+            'pageid' => $pagea,
+            'data' => json_encode(['dateitem' => '-8', 'dateformat' => 3, 'startfrom' => 'award']),
+            'sequence' => 9,
+            'timecreated' => time(),
+        ]);
+        [$userid, $issuetime] = $this->issue_for_reporting($customcertid);
+
+        $this->assertSame(strtotime('+1 year', $issuetime), element::get_expiry_date($customcertid, $userid));
+        $this->assertStringContainsString('10 March 2025', element::get_expiry_html($customcertid, $userid));
     }
 
     /**
@@ -1252,7 +1439,10 @@ final class element_test extends advanced_testcase {
             $timestamp = element::get_expiry_date($customcertid, (int)$student->id);
             $timestamps[] = $timestamp;
             $days[] = userdate($timestamp, '%Y-%m-%d', 99, false);
-            $this->assertStringContainsString(userdate($timestamp), element::get_expiry_html($customcertid, (int)$student->id));
+            $this->assertStringContainsString(
+                userdate($timestamp, get_string('strftimedate', 'langconfig')),
+                element::get_expiry_html($customcertid, (int)$student->id)
+            );
         }
 
         $this->assertCount(1, array_unique($timestamps));

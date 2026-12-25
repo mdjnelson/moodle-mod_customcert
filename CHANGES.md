@@ -32,6 +32,10 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 
 ### Changed
 
+- The verification page and the issued certificates report now show the expiry date in the date format
+  selected on the Expiry element. The `validfor` format and missing or unsupported formats keep Moodle's
+  default date format, and downloads are unchanged. With several Expiry elements, the first by page and
+  element order is used (#1291).
 - **Breaking change:** Removed `element_renderer`, `pdf_renderer` and `html_renderer`, along with the
   optional renderer arguments from `render()` and `render_html()` (#1094). Third-party elements using
   these APIs must be updated to render directly, using `element_helper` where appropriate. See

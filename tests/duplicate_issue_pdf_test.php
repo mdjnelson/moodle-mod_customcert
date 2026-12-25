@@ -810,7 +810,7 @@ final class duplicate_issue_pdf_test extends advanced_testcase {
             $expected = expiry_element::calculate_expiry_time((int)$issue->timecreated, ['dateitem' => '-8']);
             $this->assertSame($expected, expiry_element::get_expiry_date($customcertid, $userid, (int)$issue->id));
             $html = expiry_element::get_expiry_html($customcertid, $userid, (int)$issue->id);
-            $this->assertStringContainsString(userdate($expected), $html);
+            $this->assertStringContainsString(userdate($expected, '%Y-%m-%d'), $html);
             $this->assertStringContainsString($status, $html);
         }
 
@@ -1289,8 +1289,8 @@ final class duplicate_issue_pdf_test extends advanced_testcase {
             $otherexpiry = expiry_element::calculate_expiry_time((int)$other->timecreated, ['dateitem' => '-8']);
 
             $html = $table->col_timeexpires($row);
-            $this->assertStringContainsString(userdate($expiry), $html);
-            $this->assertStringNotContainsString(userdate($otherexpiry), $html);
+            $this->assertStringContainsString(userdate($expiry, '%Y-%m-%d'), $html);
+            $this->assertStringNotContainsString(userdate($otherexpiry, '%Y-%m-%d'), $html);
             $this->assertSame(userdate($expiry, '%Y-%m-%d %H:%M'), $export->col_timeexpires($row));
 
             // The download link identifies the row's issue, and the certificate downloaded for it is that issue's.
