@@ -252,15 +252,15 @@ class element extends base_element implements
                 if ($dateitem == self::EXPIRY_CUSTOM) {
                     $content = $this->get_validfor_string($payload);
                 } else if ($dateitem == self::EXPIRY_ONE) {
-                    $content = 'Valid for 1 year';
+                    $content = get_string('validfor1year', 'customcertelement_expiry');
                 } else if ($dateitem == self::EXPIRY_TWO) {
-                    $content = 'Valid for 2 years';
+                    $content = get_string('validfor2years', 'customcertelement_expiry');
                 } else if ($dateitem == self::EXPIRY_THREE) {
-                    $content = 'Valid for 3 years';
+                    $content = get_string('validfor3years', 'customcertelement_expiry');
                 } else if ($dateitem == self::EXPIRY_FOUR) {
-                    $content = 'Valid for 4 years';
+                    $content = get_string('validfor4years', 'customcertelement_expiry');
                 } else if ($dateitem == self::EXPIRY_FIVE) {
-                    $content = 'Valid for 5 years';
+                    $content = get_string('validfor5years', 'customcertelement_expiry');
                 }
             } else {
                 $content = element_helper::get_date_format_string($date, (string)$dateformat);
