@@ -156,7 +156,8 @@ final class element_repository {
     /**
      * Load the record of an element of the given type on a certificate's template.
      *
-     * If the template has several elements of the type, whichever the database returns first is loaded.
+     * If the template has several elements of the type, the first by page sequence and element sequence
+     * is loaded, with IDs as tie-breakers.
      *
      * @param int $customcertid
      * @param string $type The element type, e.g. 'expiry'.
@@ -169,7 +170,8 @@ final class element_repository {
                   FROM {customcert_elements} e
                   JOIN {customcert_pages} p ON e.pageid = p.id
                   JOIN {customcert} c ON p.templateid = c.templateid
-                 WHERE e.element = :element AND c.id = :customcertid';
+                 WHERE e.element = :element AND c.id = :customcertid
+              ORDER BY COALESCE(p.sequence, 0), p.id, COALESCE(e.sequence, 0), e.id';
 
         $records = $DB->get_records_sql($sql, ['element' => $type, 'customcertid' => $customcertid], 0, 1);
 

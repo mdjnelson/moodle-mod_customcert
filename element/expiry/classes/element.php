@@ -490,7 +490,8 @@ class element extends base_element implements
     }
 
     /**
-     * Return the expiry date for this certificate wrapped in a <span>.
+     * Return the expiry date for this certificate wrapped in a <span>, formatted using the date format of
+     * the element used to calculate the expiry.
      *
      * @param int $customcertid The certificate.
      * @param int $userid The user who has been awarded this certificate.
@@ -500,7 +501,8 @@ class element extends base_element implements
      */
     public static function get_expiry_html(int $customcertid, int $userid, ?int $issueid = null): string {
         global $OUTPUT;
-        $expiry = self::get_expiry_date($customcertid, $userid, $issueid);
+        $element = self::find_reporting_element($customcertid);
+        $expiry = $element ? self::get_expiry_date_for_element($element, $customcertid, $userid, $issueid) : 0;
 
         // This can happen if the 'startfrom' date is course completion and the
         // student hasn't completed the course but has been awarded a
@@ -510,7 +512,7 @@ class element extends base_element implements
         }
 
         $data = new stdClass();
-        $data->date = userdate($expiry);
+        $data->date = self::format_reporting_date($expiry, (string)($element->get_payload()['dateformat'] ?? ''));
         $expired = ($expiry - time()) / DAYSECS;
 
         if ($expired < 0) {
@@ -527,7 +529,7 @@ class element extends base_element implements
     /**
      * Return the expiry date for this certificate.  If there are multiple
      * expiry elements for the given certificate then the date is calculated
-     * using the settings for the first element returned by the database.
+     * using the settings for the first element by page sequence, element sequence and ID.
      * (Multiple elements are supported as date elements using dateitem = -8 to
      * -12 are migrated to this element with no restriction on the number of
      * elements).
@@ -539,16 +541,34 @@ class element extends base_element implements
      * expiry element or the issue is not the user's issue of this certificate.
      */
     public static function get_expiry_date(int $customcertid, int $userid, ?int $issueid = null): int {
-        // As it's permitted to have more than one expiry element on a
-        // certificate we use the first returned by the database to calculate the
-        // expiry date for reporting.
+        $element = self::find_reporting_element($customcertid);
+
+        return $element ? self::get_expiry_date_for_element($element, $customcertid, $userid, $issueid) : 0;
+    }
+
+    /**
+     * Find the expiry element used for reporting: the first by page and element sequence, then ID.
+     *
+     * @param int $customcertid The certificate.
+     * @return self|null Null if the certificate has no expiry element.
+     */
+    private static function find_reporting_element(int $customcertid): ?self {
         $repository = new element_repository(element_factory::build_with_defaults());
         $record = $repository->find_first_of_type_for_certificate($customcertid, 'expiry');
-        if (!$record) {
-            return 0;
-        }
 
-        $element = new self($record);
+        return $record ? new self($record) : null;
+    }
+
+    /**
+     * Calculate the expiry date of an issue using the given element.
+     *
+     * @param self $element The reporting element.
+     * @param int $customcertid The certificate.
+     * @param int $userid The user who has been awarded this certificate.
+     * @param int|null $issueid The user's issue, or null for the preferred issue.
+     * @return int Timestamp in Unix format, or 0 if unavailable.
+     */
+    private static function get_expiry_date_for_element(self $element, int $customcertid, int $userid, ?int $issueid): int {
         if ($issueid === null) {
             return $element->expiry($userid);
         }
@@ -559,5 +579,23 @@ class element extends base_element implements
         }
 
         return element_helper::with_rendering_issue($customcertid, $userid, $issue, fn(): int => $element->expiry($userid));
+    }
+
+    /**
+     * Format an expiry date for reporting using the element's date format.
+     *
+     * Only the formats the element offers, and legacy numeric formats 1-5, are used. The 'validfor' format, and
+     * missing or unsupported formats, use Moodle's default date format.
+     *
+     * @param int $expiry Expiry timestamp.
+     * @param string $dateformat The element's stored date format.
+     * @return string
+     */
+    private static function format_reporting_date(int $expiry, string $dateformat): string {
+        // Numeric formats 1-5 are all handled by get_date_format_string(), but get_date_formats() omits 3 and 4.
+        $supported = in_array($dateformat, ['1', '2', '3', '4', '5'], true)
+            || in_array($dateformat, element_helper::STRING_DATE_FORMATS, true);
+
+        return $supported ? element_helper::get_date_format_string($expiry, $dateformat) : userdate($expiry);
     }
 }

@@ -566,5 +566,16 @@ final class element_repository_test extends advanced_testcase {
         $this->assertNotNull($record);
         $this->assertSame($expiryid, (int)$record->id);
         $this->assertFalse($this->repo->exists_of_type_for_certificate(999999, 'expiry'));
+
+        // A later sequence loses to the earlier one even with a lower ID; equal sequences fall back to ID.
+        $DB->set_field('customcert_elements', 'sequence', 5, ['id' => $expiryid]);
+        $earlierid = $DB->insert_record('customcert_elements', (object)[
+            'pageid' => $pageid,
+            'name' => 'Expiry',
+            'element' => 'expiry',
+            'sequence' => 1,
+        ]);
+        $record = $this->repo->find_first_of_type_for_certificate((int)$customcert->id, 'expiry');
+        $this->assertSame($earlierid, (int)$record->id);
     }
 }

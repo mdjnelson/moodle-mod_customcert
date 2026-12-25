@@ -56,6 +56,25 @@ require_once($CFG->dirroot . '/grade/querylib.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class element_helper {
+    /** @var string[] Language string identifiers of the date formats offered to elements. */
+    public const array STRING_DATE_FORMATS = [
+        'strftimedate',
+        'strftimedatefullshort',
+        'strftimedatefullshortwleadingzero',
+        'strftimedateshort',
+        'strftimedatetime',
+        'strftimedatetimeshort',
+        'strftimedatetimeshortwleadingzero',
+        'strftimedaydate',
+        'strftimedaydatetime',
+        'strftimedayshort',
+        'strftimedaytime',
+        'strftimemonthyear',
+        'strftimerecent',
+        'strftimerecentfull',
+        'strftimetime',
+    ];
+
     /**
      * @var int the top-left of element
      */
@@ -829,25 +848,7 @@ class element_helper {
             5 => userdate($date, '%Y-%m-%d'),
         ];
 
-        $strdateformats = [
-            'strftimedate',
-            'strftimedatefullshort',
-            'strftimedatefullshortwleadingzero',
-            'strftimedateshort',
-            'strftimedatetime',
-            'strftimedatetimeshort',
-            'strftimedatetimeshortwleadingzero',
-            'strftimedaydate',
-            'strftimedaydatetime',
-            'strftimedayshort',
-            'strftimedaytime',
-            'strftimemonthyear',
-            'strftimerecent',
-            'strftimerecentfull',
-            'strftimetime',
-        ];
-
-        foreach ($strdateformats as $strdateformat) {
+        foreach (self::STRING_DATE_FORMATS as $strdateformat) {
             if ($strdateformat == 'strftimedatefullshortwleadingzero') {
                 $dateformats[$strdateformat] = userdate($date, get_string('strftimedatefullshort', 'langconfig'), 99, false);
             } else if ($strdateformat == 'strftimedatetimeshortwleadingzero') {
