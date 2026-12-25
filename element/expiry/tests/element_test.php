@@ -1305,6 +1305,42 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * Data provider for the fixed 1-5 year "Valid for" options.
+     *
+     * @return array
+     */
+    public static function fixed_validfor_provider(): array {
+        return [
+            'one year' => ['-8', 'validfor1year'],
+            'two years' => ['-9', 'validfor2years'],
+            'three years' => ['-10', 'validfor3years'],
+            'four years' => ['-11', 'validfor4years'],
+            'five years' => ['-12', 'validfor5years'],
+        ];
+    }
+
+    /**
+     * The fixed 1-5 year "Valid for" text in the PDF comes from the language strings.
+     *
+     * @param string $dateitem
+     * @param string $stringid
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('fixed_validfor_provider')]
+    public function test_fixed_validfor_pdf_uses_lang_strings(string $dateitem, string $stringid): void {
+        $this->resetAfterTest();
+
+        $payload = ['dateitem' => $dateitem, 'dateformat' => 'validfor', 'startfrom' => 'award',
+            'font' => 'times', 'fontsize' => 12, 'colour' => '#000000', 'width' => 0];
+        $el = new element($this->make_record(['data' => json_encode($payload)]));
+        $user = $this->getDataGenerator()->create_user();
+
+        $this->assertSame(
+            get_string($stringid, 'customcertelement_expiry'),
+            $this->capture_pdf_content($el, true, $user)
+        );
+    }
+
+    /**
      * Data provider for local times that do not exist or occur twice, in Europe/London.
      *
      * @return array
