@@ -35,7 +35,6 @@ use mod_customcert\service\element_renderer;
 use MoodleQuickForm;
 use pdf;
 use stdClass;
-use TCPDF_COLORS;
 
 /**
  * The customcert element border's core interaction API.
@@ -65,7 +64,7 @@ class element extends base_element implements
 
     #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
-        $colour = TCPDF_COLORS::convertHTMLColorToDec($this->get_colour(), $colour);
+        $colour = element_helper::get_tcpdf_colour($this->get_colour());
         $pdf->SetLineStyle(['width' => $this->get_width() ?? 0, 'color' => $colour]);
         $pdf->Line(0, 0, $pdf->getPageWidth(), 0);
         $pdf->Line($pdf->getPageWidth(), 0, $pdf->getPageWidth(), $pdf->getPageHeight());
