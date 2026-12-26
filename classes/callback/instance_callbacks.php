@@ -25,6 +25,7 @@
 namespace mod_customcert\callback;
 
 use mod_customcert\event\issue_deleted;
+use mod_customcert\service\email_customisation;
 use mod_customcert\service\form_service;
 use mod_customcert\service\issue_repository;
 use mod_customcert\service\template_repository;
@@ -50,6 +51,7 @@ class instance_callbacks {
         global $DB;
 
         $context = \context_module::instance($data->coursemodule);
+        self::remove_unauthorised_email_overrides($data, fn() => \context_course::instance($data->course));
         $template = template::create($data->name, $context->id);
 
         $data->templateid = $template->get_id();
@@ -74,11 +76,31 @@ class instance_callbacks {
     public static function update_instance(\stdClass $data, $mform): bool {
         global $DB;
 
+        self::remove_unauthorised_email_overrides($data, fn() => \context_module::instance($data->coursemodule));
         $data->protection = form_service::set_protection($data);
         $data->timemodified = time();
         $data->id = $data->instance;
 
         return $DB->update_record('customcert', $data);
+    }
+
+    /**
+     * Remove the email subject and message overrides from the data when the current user may not manage them.
+     *
+     * A call with no user, such as from the command line or cron, is not restricted.
+     *
+     * @param \stdClass $data The submitted activity data.
+     * @param callable $getcontext Returns the course context for a new activity, otherwise the activity context.
+     */
+    private static function remove_unauthorised_email_overrides(\stdClass $data, callable $getcontext): void {
+        global $USER;
+
+        $submitted = array_filter(email_customisation::FIELDS, fn($field) => property_exists($data, $field));
+        if ($submitted && !empty($USER->id) && !has_capability('mod/customcert:manageemailmessages', $getcontext())) {
+            foreach ($submitted as $field) {
+                unset($data->{$field});
+            }
+        }
     }
 
     /**

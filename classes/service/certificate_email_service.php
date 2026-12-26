@@ -27,6 +27,8 @@ namespace mod_customcert\service;
 use context;
 use core\cron;
 use moodle_page;
+use moodle_url;
+use renderer_base;
 use core_shutdown_manager;
 use mod_customcert\download_access;
 use mod_customcert\output\email_certificate;
@@ -220,22 +222,19 @@ final class certificate_email_service {
                 core_shutdown_manager::register_function('force_current_language', [$originallang]);
             }
 
-            $renderable = new email_certificate(
+            [$subject, $message, $messagehtml] = $this->get_content(
+                $customcert,
+                $user,
                 true,
-                $userfullname,
-                $courseshortname,
-                $coursefullname,
-                $certificatename,
-                $context->instanceid
+                $info,
+                $context,
+                $textrenderer,
+                $htmlrenderer
             );
-
-            $subject = get_string('emailstudentsubject', 'customcert', $info);
-            $message = $textrenderer->render($renderable);
-            $messagehtml = $htmlrenderer->render($renderable);
             $senttostudent = email_to_user(
                 $user,
                 $userfrom,
-                html_entity_decode($subject, ENT_COMPAT),
+                $subject,
                 $message,
                 $messagehtml,
                 $tempfile,
@@ -256,15 +255,6 @@ final class certificate_email_service {
                 return download_access::can_view_user_certificate($cm, (int)$teacher->id, (int)$user->id);
             });
 
-            $renderable = new email_certificate(
-                false,
-                $userfullname,
-                $courseshortname,
-                $coursefullname,
-                $certificatename,
-                $context->instanceid
-            );
-
             foreach ($teachers as $teacher) {
                 $recipientlang = mod_customcert_get_language_to_use($customcert, $teacher, $customcert->courselang ?? null);
                 $switched = mod_customcert_apply_runtime_language($recipientlang);
@@ -274,13 +264,19 @@ final class certificate_email_service {
                     core_shutdown_manager::register_function('force_current_language', [$originallang]);
                 }
 
-                $subject = get_string('emailnonstudentsubject', 'customcert', $info);
-                $message = $textrenderer->render($renderable);
-                $messagehtml = $htmlrenderer->render($renderable);
+                [$subject, $message, $messagehtml] = $this->get_content(
+                    $customcert,
+                    $user,
+                    false,
+                    $info,
+                    $context,
+                    $textrenderer,
+                    $htmlrenderer
+                );
                 email_to_user(
                     $teacher,
                     $userfrom,
-                    html_entity_decode($subject, ENT_COMPAT),
+                    $subject,
                     $message,
                     $messagehtml,
                     $tempfile,
@@ -298,18 +294,15 @@ final class certificate_email_service {
             foreach ($others as $email) {
                 $email = trim($email);
                 if (validate_email($email)) {
-                    $renderable = new email_certificate(
+                    [$subject, $message, $messagehtml] = $this->get_content(
+                        $customcert,
+                        $user,
                         false,
-                        $userfullname,
-                        $courseshortname,
-                        $coursefullname,
-                        $certificatename,
-                        $context->instanceid
+                        $info,
+                        $context,
+                        $textrenderer,
+                        $htmlrenderer
                     );
-
-                    $subject = get_string('emailnonstudentsubject', 'customcert', $info);
-                    $message = $textrenderer->render($renderable);
-                    $messagehtml = $htmlrenderer->render($renderable);
 
                     $emailuser = new stdClass();
                     $emailuser->id = -1;
@@ -317,7 +310,7 @@ final class certificate_email_service {
                     email_to_user(
                         $emailuser,
                         $userfrom,
-                        html_entity_decode($subject, ENT_COMPAT),
+                        $subject,
                         $message,
                         $messagehtml,
                         $tempfile,
@@ -328,6 +321,72 @@ final class certificate_email_service {
         }
 
         $this->record_processed($customcert, $issueid, (int)$user->id, $alreadyprocessed, $attemptedstudentsend, $senttostudent);
+    }
+
+    /**
+     * Get the subject, plain text and HTML of an email, in the current language.
+     *
+     * Each of the activity override, the site-wide override and the language strings is used only if it has
+     * content in the current language. The placeholder values for an override are formatted here, so that
+     * multi-language names are in the recipient's language.
+     *
+     * @param stdClass $customcert
+     * @param stdClass $user The user the certificate was issued to.
+     * @param bool $isstudent Whether the recipient is the student the certificate was issued to.
+     * @param stdClass $info Values for the language strings.
+     * @param context $context
+     * @param renderer_base $textrenderer
+     * @param renderer_base $htmlrenderer
+     * @return string[] The subject, plain text and HTML.
+     */
+    private function get_content(
+        stdClass $customcert,
+        stdClass $user,
+        bool $isstudent,
+        stdClass $info,
+        context $context,
+        renderer_base $textrenderer,
+        renderer_base $htmlrenderer
+    ): array {
+        $options = ['context' => $context];
+        $values = [
+            'userfullname' => fullname($user),
+            'courseshortname' => format_string($customcert->courseshortname, true, $options),
+            'coursefullname' => format_string($customcert->coursefullname, true, $options),
+            'certificatename' => format_string($customcert->name, true, $options),
+            'link' => (new moodle_url('/mod/customcert/view.php', ['id' => $context->instanceid]))->out(false),
+        ];
+
+        $subject = email_customisation::render_subject(
+            email_customisation::get_templates(
+                $isstudent ? email_customisation::STUDENT_SUBJECT : email_customisation::NONSTUDENT_SUBJECT,
+                $customcert
+            ),
+            $values,
+            $context
+        );
+        if ($subject === '') {
+            $subject = html_entity_decode(
+                get_string($isstudent ? 'emailstudentsubject' : 'emailnonstudentsubject', 'customcert', $info),
+                ENT_COMPAT
+            );
+        }
+
+        $renderable = new email_certificate(
+            $isstudent,
+            $info->userfullname,
+            $info->courseshortname,
+            $info->coursefullname,
+            $info->certificatename,
+            (int)$context->instanceid,
+            email_customisation::get_templates(
+                $isstudent ? email_customisation::STUDENT_MESSAGE : email_customisation::NONSTUDENT_MESSAGE,
+                $customcert
+            ),
+            $values
+        );
+
+        return [$subject, $textrenderer->render($renderable), $htmlrenderer->render($renderable)];
     }
 
     /**

@@ -29,6 +29,11 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
   complete the usual element form to add it to the page, including an empty page, without leaving the editor.
   The new element is saved straight away and selected, unsaved position changes, zoom and scroll are kept, and
   Cancel or Undo does not remove it (#1274).
+- Added optional site-wide and per-activity email subjects and messages, set separately for students and for
+  teachers and other recipients, with the placeholders `{USER_FULL_NAME}`, `{CERTIFICATE_NAME}`,
+  `{COURSE_FULL_NAME}`, `{COURSE_SHORT_NAME}` and `{CERTIFICATE_LINK}`. A value set for the activity (needs the new
+  `mod/customcert:manageemailmessages` capability) is used before the site-wide value, which is used before
+  the existing language strings, so emails are unchanged when nothing is set (#1303).
 
 ### Changed
 

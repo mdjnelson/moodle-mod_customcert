@@ -71,7 +71,9 @@ class restore_customcert_activity_task extends restore_activity_task {
     public static function define_decode_contents() {
         $contents = [];
 
-        $contents[] = new restore_decode_content('customcert', ['intro'], 'customcert');
+        $contents[] = new restore_decode_content('customcert', [
+            'intro', 'emailstudentsubject', 'emailstudentmessage', 'emailnonstudentsubject', 'emailnonstudentmessage',
+        ], 'customcert');
 
         return $contents;
     }
