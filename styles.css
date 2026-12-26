@@ -30,26 +30,35 @@
     padding: 0.5rem 0.75rem;
 }
 
+/*
+    The editor lays itself out by its own width, which navigation drawers reduce, not by the browser width.
+    The canvas has a definite height, so Fit to page has a viewport to fit and a zoomed page scrolls inside it.
+*/
+#page-mod-customcert-rearrange .rearrange-editor {
+    container-name: rearrange; /* stylelint-disable-line csstree/validator */
+    container-type: inline-size; /* stylelint-disable-line csstree/validator */
+}
+
+#page-mod-customcert-rearrange .rearrange-header {
+    background-color: var(--bs-body-bg, #fff);
+    margin-bottom: 0.5rem;
+}
+
+/* Cancel, Save and continue and the primary Save and close stay at the end, also when a narrow screen wraps them. */
 #page-mod-customcert-rearrange .rearrange-actions {
     align-items: center;
-    background-color: var(--bs-body-bg, #fff);
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin-bottom: 1rem;
-    padding: 0.75rem 0;
-    position: sticky;
-    top: var(--navbar-height, 0);
-    z-index: 20;
-}
-
-#page-mod-customcert-rearrange .rearrange-actions .cancelbtn {
-    margin-left: auto;
+    justify-content: flex-end;
+    padding: 0.5rem 0;
 }
 
 /* The reserve is the longest status, hidden, so the toolbar does not change height as the status changes. */
 #page-mod-customcert-rearrange .rearrange-save-status {
     display: inline-grid;
+    margin-inline-end: auto;
+    min-width: 0;
 }
 
 #page-mod-customcert-rearrange .rearrange-save-status > * {
@@ -60,36 +69,13 @@
     visibility: hidden;
 }
 
-#page-mod-customcert-rearrange .rearrange-workspace {
-    background-color: var(--bs-tertiary-bg, #f8f9fa);
-    border: 1px solid var(--bs-border-color, #dee2e6);
-    border-radius: var(--bs-border-radius, 0.25rem);
-    display: grid;
-    gap: 1rem;
-    grid-template-columns: minmax(0, 1fr);
-    padding: 2rem 1rem;
-}
-
-@media (min-width: 992px) {
-    #page-mod-customcert-rearrange .rearrange-workspace {
-        align-items: start;
-        grid-template-columns: 16rem minmax(0, 1fr);
-        grid-template-rows: auto 1fr;
-    }
-
-    #page-mod-customcert-rearrange .rearrange-elements-panel,
-    #page-mod-customcert-rearrange .rearrange-position-inspector {
-        grid-column: 1;
-    }
-
-    #page-mod-customcert-rearrange .rearrange-canvas-column {
-        grid-column: 2;
-        grid-row: 1 / span 2;
-    }
-}
-
-#page-mod-customcert-rearrange .rearrange-canvas-column {
-    min-width: 0;
+#page-mod-customcert-rearrange .rearrange-toolbar {
+    align-items: center;
+    border-block: 1px solid var(--bs-border-color, #dee2e6);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    padding: 0.375rem 0;
 }
 
 #page-mod-customcert-rearrange .rearrange-zoom-controls {
@@ -97,32 +83,82 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem;
-    justify-content: flex-end;
-    margin-bottom: 0.5rem;
+    max-width: 100%;
+    min-width: 0;
 }
 
-#page-mod-customcert-rearrange .rearrange-zoom-level {
-    font-variant-numeric: tabular-nums;
-    min-width: 3.5rem;
-    text-align: center;
+/* A long translated option cannot make the select, and so the page, wider than the screen. */
+#page-mod-customcert-rearrange .rearrange-zoom-select {
+    max-width: 100%;
+    min-width: 0;
+    width: auto;
 }
 
-/*
-    The padding keeps the page shadow and the selection outline of an element on the page edge inside the
-    scroll box, which would otherwise clip them. It is scrollable, never hidden, so elements placed beyond
-    the page stay reachable.
-*/
-#page-mod-customcert-rearrange .rearrange-canvas-wrap {
-    display: flex;
-    overflow-x: auto;
-    padding: 0.625rem;
+#page-mod-customcert-rearrange .rearrange-guides-toggle {
+    margin-bottom: 0;
+    margin-inline-start: auto;
 }
 
-#page-mod-customcert-rearrange .rearrange-elements-panel {
-    background-color: var(--bs-body-bg, #fff);
+/* One workspace with dividers between its parts, rather than separate cards. */
+#page-mod-customcert-rearrange .rearrange-workspace {
+    /* The stacked layout has no sticky header, but the navbar and the page size line still take 8rem of a short window. */
+    --rearrange-canvas-height: clamp(10rem, min(60vh, 40rem), calc(100vh - 8rem));
+
+    background-color: var(--bs-tertiary-bg, #f8f9fa);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: var(--bs-border-radius, 0.25rem);
-    padding: 0.75rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+}
+
+#page-mod-customcert-rearrange .rearrange-elements-panel,
+#page-mod-customcert-rearrange .rearrange-position-inspector {
+    background-color: var(--bs-body-bg, #fff);
+    border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+    min-width: 0;
+    padding: 0.625rem 0.75rem;
+}
+
+#page-mod-customcert-rearrange .rearrange-panel-header {
+    align-items: center;
+    display: flex;
+    gap: 0.5rem;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+    min-height: 2rem;
+    position: relative;
+}
+
+#page-mod-customcert-rearrange .rearrange-panel-heading {
+    color: var(--bs-secondary-color, #6c757d);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    margin: 0;
+    text-transform: uppercase;
+}
+
+/* The type list is as wide as the panel header, whatever the direction, and long type names wrap inside it. */
+#page-mod-customcert-rearrange .rearrange-add-menu {
+    inset-block-start: 100%;
+    inset-inline: 0;
+    list-style: none;
+    margin-top: 0.25rem;
+    max-height: 16rem;
+    min-width: 0;
+    overflow-y: auto;
+}
+
+#page-mod-customcert-rearrange .rearrange-add-menu-item {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+#page-mod-customcert-rearrange .rearrange-elements-empty {
+    color: var(--bs-secondary-color, #6c757d);
+    font-size: 0.875rem;
+    margin: 0;
 }
 
 #page-mod-customcert-rearrange .rearrange-elements-list {
@@ -131,78 +167,51 @@
     overflow-y: auto;
 }
 
-@media (min-width: 992px) {
-    #page-mod-customcert-rearrange .rearrange-elements-list {
-        max-height: 60vh;
-    }
-}
-
 #page-mod-customcert-rearrange .rearrange-elements-item {
-    border: 1px solid transparent;
+    background: none;
+    border: 0;
+    border-inline-start: 3px solid transparent;
+    border-radius: var(--bs-border-radius, 0.25rem);
+    color: inherit;
     display: block;
-    margin-block-end: 0.25rem;
+    font-size: 0.875rem;
+    line-height: 1.3;
     overflow-wrap: anywhere;
+    padding: 0.3125rem 0.5rem;
     text-align: start;
     width: 100%;
 }
 
+#page-mod-customcert-rearrange .rearrange-elements-item:hover {
+    background-color: var(--bs-tertiary-bg, #f8f9fa);
+}
+
+/* Drawn inside the item so the scrolling list does not clip it. */
+#page-mod-customcert-rearrange .rearrange-elements-item:focus-visible {
+    outline: 2px solid var(--bs-primary, #0f6cbf);
+    outline-offset: -2px;
+}
+
 #page-mod-customcert-rearrange .rearrange-elements-item.is-selected {
     background-color: var(--bs-primary-bg-subtle, #cfe2ff);
-    border-color: var(--bs-primary, #0f6cbf);
-    font-weight: bold;
+    border-inline-start-color: var(--bs-primary, #0f6cbf);
+    color: var(--bs-primary-text-emphasis, #052c65);
 }
 
 /*
-    Comes before the canvas in the markup, matching the visual order: under the Elements list on wide screens and
-    above the canvas on narrow ones. It is always shown, with its fields disabled until an element is selected.
-    Below 992px the explanation and message areas keep room for a line more than the longest English wording, so
-    selecting an element or showing a message cannot move the canvas below. The minimums are in lines of text, so
-    they grow with the text size and never clip it. On wide screens the canvas is in the other column.
+    Always shown, with its fields disabled until an element is selected. The name and message areas keep
+    room for their longest content, so selecting an element or showing a message cannot resize the panel.
+    The minimums are in lines of text, so they grow with the text size and never clip it.
 */
-#page-mod-customcert-rearrange .rearrange-position-inspector {
-    background-color: var(--bs-body-bg, #fff);
-    border: 1px solid var(--bs-border-color, #dee2e6);
-    border-radius: var(--bs-border-radius, 0.25rem);
-    padding: 0.75rem;
-}
-
-@media (max-width: 991.98px) {
-    #page-mod-customcert-rearrange .rearrange-position-refpoint {
-        min-height: 6em;
-    }
-
-    #page-mod-customcert-rearrange .rearrange-position-feedback {
-        min-height: 4.5em;
-    }
-}
-
-@media (min-width: 768px) and (max-width: 991.98px) {
-    #page-mod-customcert-rearrange .rearrange-position-inspector {
-        column-gap: 1rem;
-        display: grid;
-        grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
-    }
-
-    #page-mod-customcert-rearrange .rearrange-position-heading,
-    #page-mod-customcert-rearrange .rearrange-position-fields {
-        grid-column: 1;
-    }
-
-    #page-mod-customcert-rearrange .rearrange-position-refpoint,
-    #page-mod-customcert-rearrange .rearrange-position-feedback {
-        grid-column: 2;
-    }
-
-    /* The explanation spans the heading and fields, so its reserved room does not push them apart. */
-    #page-mod-customcert-rearrange .rearrange-position-refpoint {
-        grid-row: 1 / span 2;
-    }
-
-    #page-mod-customcert-rearrange .rearrange-position-feedback {
-        grid-column: 1 / -1;
-        grid-row: 3;
-        min-height: 3em;
-    }
+#page-mod-customcert-rearrange .rearrange-position-name {
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    display: -webkit-box;
+    font-weight: 600;
+    margin: 0 0 0.5rem;
+    min-height: 3em;
+    overflow: hidden;
+    overflow-wrap: anywhere;
 }
 
 #page-mod-customcert-rearrange .rearrange-position-fields {
@@ -212,11 +221,189 @@
     margin-bottom: 0.5rem;
 }
 
+#page-mod-customcert-rearrange .rearrange-position-measured {
+    margin-bottom: 0.75rem;
+}
+
+#page-mod-customcert-rearrange .rearrange-position-refpoint {
+    align-items: center;
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+    min-height: 3em;
+}
+
+#page-mod-customcert-rearrange .rearrange-position-refpoint-text {
+    min-width: 0;
+}
+
+#page-mod-customcert-rearrange .rearrange-position-refpoint-text > span {
+    display: block;
+}
+
+/* Decorative; it keeps its space while nothing is selected so the panel does not change size. */
+#page-mod-customcert-rearrange .rearrange-refpoint-icon {
+    flex-shrink: 0;
+    height: 1.5rem;
+    width: 2.25rem;
+}
+
+#page-mod-customcert-rearrange .rearrange-refpoint-icon.is-hidden {
+    visibility: hidden;
+}
+
+#page-mod-customcert-rearrange .rearrange-refpoint-page {
+    fill: var(--bs-body-bg, #fff);
+    stroke: var(--bs-border-color, #dee2e6);
+}
+
+#page-mod-customcert-rearrange .rearrange-refpoint-box {
+    fill: var(--bs-primary-bg-subtle, #cfe2ff);
+    stroke: var(--bs-primary, #0f6cbf);
+    stroke-width: 0.75;
+}
+
+#page-mod-customcert-rearrange .rearrange-refpoint-dot {
+    fill: var(--bs-primary, #0f6cbf);
+}
+
+#page-mod-customcert-rearrange .rearrange-position-refpoint-name {
+    font-weight: 600;
+}
+
+#page-mod-customcert-rearrange .rearrange-position-edit {
+    margin-bottom: 0.75rem;
+}
+
+#page-mod-customcert-rearrange .rearrange-position-hint {
+    margin-bottom: 0.5rem;
+}
+
+#page-mod-customcert-rearrange .rearrange-position-hint > span {
+    display: block;
+}
+
+#page-mod-customcert-rearrange .rearrange-position-feedback {
+    margin-bottom: 0;
+    min-height: 4.5em;
+}
+
+#page-mod-customcert-rearrange .rearrange-canvas-column {
+    min-width: 0;
+    padding: 0.5rem;
+}
+
+/*
+    The padding keeps the page shadow and the selection outline of an element on the page edge inside the
+    scroll box, which would otherwise clip them. It scrolls, never hides, so a zoomed page and elements placed
+    beyond the page stay reachable.
+*/
+#page-mod-customcert-rearrange .rearrange-canvas-wrap {
+    display: flex;
+    height: var(--rearrange-canvas-height);
+    overflow: auto;
+    padding: 0.625rem;
+}
+
+/*
+    Fit to page shows the whole page, so there is nothing to scroll to. Hidden, the canvas does not take the
+    wheel or touch scrolling from the browser page when something is placed beyond the page.
+*/
+#page-mod-customcert-rearrange .rearrange-canvas-wrap.is-fit-page {
+    overflow: hidden;
+}
+
+#page-mod-customcert-rearrange .rearrange-page-size {
+    margin: 0.25rem 0 0;
+    text-align: center;
+}
+
 /* Takes up the zoomed size of the page, which is scaled from its top-left corner inside it. */
 #page-mod-customcert-rearrange .rearrange-zoom-sizer {
     flex-shrink: 0;
-    margin-inline: auto;
+    margin: 0 auto;
     position: relative;
+}
+
+/*
+    Narrow editors keep the Elements and Position panels above the page, in that order, which is also their tab order,
+    and do not keep the toolbars on screen, as they would cover too much of it. A medium editor puts both panels in a
+    column beside the page, and a wide one has a column on each side. Both toolbars are one compact sticky block there.
+*/
+@container rearrange (min-width: 38rem) { /* stylelint-disable-line csstree/validator */
+    #page-mod-customcert-rearrange .rearrange-header {
+        position: sticky;
+        top: var(--navbar-height, 0);
+        z-index: 20;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-workspace {
+        /* The sticky header and the page size line take the 14rem, so a fitted page is not clipped in a short window. */
+        --rearrange-canvas-height: clamp(10rem, calc(100vh - 14rem), 56rem);
+
+        grid-template-columns: 15rem minmax(0, 1fr);
+        grid-template-rows: auto 1fr;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-elements-panel {
+        border-inline-end: 1px solid var(--bs-border-color, #dee2e6);
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-position-inspector {
+        border-bottom: 0;
+        border-inline-end: 1px solid var(--bs-border-color, #dee2e6);
+        grid-column: 1;
+        grid-row: 2;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-canvas-column {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+    }
+
+    /* Centred in the canvas when there is room; it is top-aligned in the stacked layout, which is as tall as needed. */
+    #page-mod-customcert-rearrange .rearrange-zoom-sizer {
+        margin: auto;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-elements-list {
+        max-height: calc(var(--rearrange-canvas-height) - 5rem);
+    }
+}
+
+@container rearrange (min-width: 62rem) { /* stylelint-disable-line csstree/validator */
+    #page-mod-customcert-rearrange .rearrange-workspace {
+        grid-template-columns: 16rem minmax(0, 1fr) 16rem;
+        grid-template-rows: auto;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-elements-panel {
+        border-bottom: 0;
+        grid-row: 1;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-position-inspector {
+        border-inline-end: 0;
+        border-inline-start: 1px solid var(--bs-border-color, #dee2e6);
+        grid-column: 3;
+        grid-row: 1;
+    }
+
+    #page-mod-customcert-rearrange .rearrange-canvas-column {
+        grid-row: 1;
+    }
+}
+
+/*
+    In a very short window the header would cover most of the page, so it scrolls away with the rest of the
+    editor, and the canvas has a floor smaller than a fitted page.
+*/
+@media (max-height: 32rem) {
+    #page-mod-customcert-rearrange .rearrange-header {
+        position: static;
+    }
 }
 
 #page-mod-customcert-rearrange .element {
@@ -236,6 +423,10 @@
     pointer-events: none;
 }
 
+/*
+    The reference-point marker is hidden until the element is selected, hovered, focused or dragged, so only one
+    stands out. It is made transparent, not removed, so the element's measured size never changes.
+*/
 #page-mod-customcert-rearrange .element:before {
     background-image: url([[pix:mod_customcert|target]]);
     background-repeat: no-repeat;
@@ -243,7 +434,15 @@
     display: block;
     float: left;
     height: 9px;
+    opacity: 0;
     width: 100%;
+}
+
+#page-mod-customcert-rearrange .element:hover:before,
+#page-mod-customcert-rearrange .element:focus:before,
+#page-mod-customcert-rearrange .element.is-selected:before,
+#page-mod-customcert-rearrange .element.is-dragging:before {
+    opacity: 1;
 }
 
 #page-mod-customcert-rearrange .element:hover {
@@ -276,6 +475,24 @@
     right: 0;
     top: 0;
     z-index: 11;
+}
+
+/* The Border element's line as the PDF draws it, above the other elements and never a target for the pointer. */
+#page-mod-customcert-rearrange .rearrange-page-border {
+    bottom: 0;
+    left: 0;
+    pointer-events: none;
+    position: absolute;
+    right: 0;
+    top: 0;
+}
+
+/* Forced colours do not draw shadows, so the line is a border in the text colour, which takes no space. */
+@media (forced-colors: active) {
+    #page-mod-customcert-rearrange .rearrange-page-border {
+        border: var(--rearrange-border-width, 1px) solid CanvasText;
+        box-sizing: border-box;
+    }
 }
 
 #page-mod-customcert-rearrange .rearrange-selection-indicator {

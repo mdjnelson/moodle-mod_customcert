@@ -125,8 +125,76 @@ final class element_test extends advanced_testcase {
     public function test_render_html_returns_styled_empty_container(): void {
         $el = new element($this->make_record());
         $html = $el->render_html();
-        $this->assertStringStartsWith('<div style="font-family:', $html);
-        $this->assertStringEndsWith('></div>', $html);
+        $this->assertSame('<div style="color: #000000; width: 1mm"></div>', $html);
+    }
+
+    /**
+     * Data provider for the colour shown in the preview.
+     *
+     * The preview shows the colour TCPDF draws, which is its fallback gray when the stored colour is missing or is
+     * not one that TCPDF reads, such as hex digits without the leading #. A spot colour such as Key has CMYK values,
+     * and TCPDF warns about one that is not spelt as it spells it, and about hex digits that are not hexadecimal.
+     * The preview must not raise either, and shows what TCPDF draws, which reads a missing RGB channel as 0.
+     *
+     * @return array
+     */
+    public static function preview_colour_provider(): array {
+        return [
+            'six digit hex' => [['colour' => '#336699', 'width' => 1], '#336699'],
+            'three digit hex' => [['colour' => '#369', 'width' => 1], '#336699'],
+            'upper case hex' => [['colour' => '#FF0000', 'width' => 1], '#ff0000'],
+            'colour name' => [['colour' => 'red', 'width' => 1], '#ff0000'],
+            'rgb function' => [['colour' => 'rgb(255,0,0)', 'width' => 1], '#ff0000'],
+            'hex without hash' => [['colour' => '336699', 'width' => 1], '#808080'],
+            'empty colour' => [['colour' => '', 'width' => 1], '#808080'],
+            'unreadable colour' => [['colour' => 'notacolour', 'width' => 1], '#808080'],
+            'foo' => [['colour' => 'foo', 'width' => 1], '#808080'],
+            'null colour' => [['colour' => null, 'width' => 1], '#808080'],
+            'imported without a colour' => [['width' => 1], '#808080'],
+            'cmyk function' => [['colour' => 'cmyk(0,100,100,0)', 'width' => 1], '#ff0000'],
+            'spot colour' => [['colour' => 'Key', 'width' => 1], '#000000'],
+            'spot colour in lower case' => [['colour' => 'key', 'width' => 1], '#000000'],
+            'spot colour with spaces' => [['colour' => ' KEY ', 'width' => 1], '#000000'],
+            'malformed three digit hex' => [['colour' => '#ggg', 'width' => 1], '#000000'],
+            'malformed six digit hex' => [['colour' => '#gggggg', 'width' => 1], '#000000'],
+            'malformed eight digit hex' => [['colour' => '#gggggggg', 'width' => 1], '#ffffff'],
+            'partly malformed hex' => [['colour' => '#1g2h3i', 'width' => 1], '#010203'],
+            'hex of another length' => [['colour' => '#abcd', 'width' => 1], '#808080'],
+            'hex with spaces' => [['colour' => ' #33 66 99 ', 'width' => 1], '#336699'],
+            'class name' => [['colour' => 'color.red', 'width' => 1], '#ff0000'],
+            'rgb with two components' => [['colour' => 'rgb(255,128)', 'width' => 1], '#ff8000'],
+            'rgb with one component' => [['colour' => 'rgb(255)', 'width' => 1], '#ffffff'],
+            'rgb with percentages' => [['colour' => 'rgb(10%,20%,30%)', 'width' => 1], '#1a334d'],
+            'rgb with four components' => [['colour' => 'rgb(1,2,3,4)', 'width' => 1], '#f2f0ed'],
+            'rgb out of range' => [['colour' => 'rgb(-5,300,12)', 'width' => 1], '#00ff0c'],
+            'cmyk with two components' => [['colour' => 'cmyk(0,100)', 'width' => 1], '#006400'],
+            'transparent' => [['colour' => 'color.transparent', 'width' => 1], '#000000'],
+            'integer colour' => [['colour' => 5, 'width' => 1], '#808080'],
+            'boolean colour' => [['colour' => true, 'width' => 1], '#808080'],
+            'array colour' => [['colour' => ['red'], 'width' => 1], '#808080'],
+            'empty array colour' => [['colour' => [], 'width' => 1], '#808080'],
+            'object colour' => [['colour' => ['a' => 'b'], 'width' => 1], '#808080'],
+        ];
+    }
+
+    /**
+     * Test that the preview carries the colour the PDF draws, and the width of the line.
+     *
+     * @param array $data Stored element data.
+     * @param string $expected Colour expected in the preview.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('preview_colour_provider')]
+    public function test_render_html_shows_the_colour_the_pdf_draws(array $data, string $expected): void {
+        $el = new element($this->make_record(['data' => json_encode($data)]));
+        $this->assertSame('<div style="color: ' . $expected . '; width: 1mm"></div>', $el->render_html());
+    }
+
+    /**
+     * Test that a border without a width has no width in the preview.
+     */
+    public function test_render_html_without_width(): void {
+        $el = new element($this->make_record(['data' => json_encode(['colour' => '#336699'])]));
+        $this->assertSame('<div style="color: #336699;"></div>', $el->render_html());
     }
 
     /**

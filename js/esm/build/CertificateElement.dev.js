@@ -51,7 +51,8 @@ function CertificateElement({
   onDeselect,
   onDragPreview,
   onSizeChange,
-  scale = 1
+  scale = 1,
+  focusable = true
 }) {
   const nodeRef = useRef(null);
   const dragRef = useRef(null);
@@ -310,7 +311,7 @@ function CertificateElement({
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-        lineNumber: 423,
+        lineNumber: 426,
         columnNumber: 13
       },
       this
@@ -325,7 +326,7 @@ function CertificateElement({
       className,
       "data-refpoint": element.refpoint,
       role: "button",
-      tabIndex: 0,
+      tabIndex: focusable ? 0 : -1,
       "aria-label": label,
       "aria-roledescription": draggableLabel,
       "aria-pressed": selected,
@@ -351,7 +352,7 @@ function CertificateElement({
     false,
     {
       fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-      lineNumber: 438,
+      lineNumber: 441,
       columnNumber: 9
     },
     this
@@ -361,7 +362,7 @@ function CertificateElement({
     indicator
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-    lineNumber: 475,
+    lineNumber: 478,
     columnNumber: 9
   }, this);
 }

@@ -20,7 +20,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {act, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen} from '@testing-library/react';
 import CertificateElement from '../src/CertificateElement';
 import {positionLimitsMm} from '../src/position';
 import type {CertificateElement as CertificateElementData, CertificatePage} from '../src/types';
@@ -390,6 +390,26 @@ describe('CertificateElement pointer interaction', () => {
         // its own.
         expect(node.tabIndex).toBe(0);
         expect(node.firstElementChild?.getAttribute('tabindex')).toBeNull();
+    });
+
+    it('leaves a preview out of the tab order when it is not focusable, and keeps it selectable', () => {
+        const onSelect = jest.fn();
+        render(
+            <CertificateElement
+                element={element}
+                page={page}
+                onPositionChange={jest.fn()}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
+                focusable={false}
+            />,
+        );
+        const node = screen.getByRole('button', {name: 'Course name'});
+
+        expect(node.tabIndex).toBe(-1);
+        fireEvent.click(node);
+        expect(onSelect).toHaveBeenCalledWith(element.id);
     });
 
     it('selects the element when clicking the reference-point marker area (the wrapper itself)', () => {

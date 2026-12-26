@@ -97,6 +97,7 @@ foreach ($elementrecords as $element) {
 
     $elementsdata[] = [
         'id' => (int)$element->id,
+        'type' => (string)$element->element,
         'name' => (string)$element->name,
         'posx' => (int)($element->posx ?? 0),
         'posy' => (int)($element->posy ?? 0),
