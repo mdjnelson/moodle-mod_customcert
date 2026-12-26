@@ -32,6 +32,7 @@ use context_system;
 use advanced_testcase;
 use mod_customcert\service\template_repository;
 use mod_customcert\service\template_service;
+use pdf;
 use stdClass;
 
 /**
@@ -52,6 +53,8 @@ use stdClass;
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_font_sizes')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_date_format_string')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_available_element_types')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'render_content')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\element_helper::class, 'get_tcpdf_colour')]
 final class element_helper_test extends advanced_testcase {
     #[\Override]
     public function setUp(): void {
@@ -512,6 +515,253 @@ final class element_helper_test extends advanced_testcase {
             @unlink($elementdir . '/element.php');
             @rmdir($elementdir);
         }
+    }
+
+    /**
+     * Data provider for the text colour the PDF is rendered with.
+     *
+     * Each case is the stored colour, the PDF operator that draws the text in it, and the spot colour
+     * definition (name and CMYK values) that the PDF must contain, or null when it is not a spot colour.
+     *
+     * @return array
+     */
+    public static function render_content_colour_provider(): array {
+        $key = ['Key', [0, 0, 0, 100]];
+        $all = ['All', [100, 100, 100, 100]];
+        $rgb = '0.200000 0.400000 0.600000 rg';
+        $grey = '0.501961 0.501961 0.501961 rg';
+        return [
+            'spot colour' => ['Key', '/CS1 cs 1.000000 scn', $key],
+            'spot colour in lower case' => ['key', '/CS1 cs 1.000000 scn', $key],
+            'spot colour with spaces' => [' KEY ', '/CS1 cs 1.000000 scn', $key],
+            'spot colour none' => ['none', $grey, null],
+            'spot colour all' => ['all', '/CS1 cs 1.000000 scn', $all],
+            'six digit hex' => ['#336699', $rgb, null],
+            'three digit hex' => ['#369', $rgb, null],
+            'css colour name' => ['green', '0.000000 0.501961 0.000000 rg', null],
+            'css colour name with capital' => ['Green', '0.000000 0.501961 0.000000 rg', null],
+            'rgb function' => ['rgb(51,102,153)', $rgb, null],
+            'rgba function' => ['rgba(51,102,153,1)', $rgb, null],
+            'cmyk function' => ['cmyk(0,0,0,100)', '0.000000 0.000000 0.000000 1.000000 k', null],
+            'unknown colour name' => ['notacolour', $grey, null],
+            'transparent' => ['color.transparent', $grey, null],
+            'empty string' => ['', '0.000000 0.000000 0.000000 rg', null],
+            'no colour' => [null, '0.000000 0.000000 0.000000 rg', null],
+        ];
+    }
+
+    /**
+     * Test that render_content() renders the text in the stored colour, including a TCPDF spot colour.
+     *
+     * @param string|null $colour Stored colour.
+     * @param string $expected PDF operator that draws the text in that colour.
+     * @param array|null $spot Name and CMYK values of the spot colour the PDF must define, if any.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_colour_provider')]
+    public function test_render_content_uses_the_stored_colour(?string $colour, string $expected, ?array $spot): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $data = ['font' => 'helvetica', 'fontsize' => 12, 'width' => 0];
+        if ($colour !== null) {
+            $data['colour'] = $colour;
+        }
+        $element = new \customcertelement_studentname\element((object) [
+            'id' => 1,
+            'pageid' => 1,
+            'name' => 'Student name',
+            'element' => 'studentname',
+            'data' => json_encode($data),
+            'posx' => 10,
+            'posy' => 10,
+            'refpoint' => 0,
+            'alignment' => 'L',
+            'sequence' => 1,
+            'timecreated' => time(),
+            'timemodified' => time(),
+        ]);
+        $pdf = new pdf();
+        $pdf->setCompression(false);
+        $pdf->AddPage();
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ann', 'lastname' => 'Lee']);
+        $element->render($pdf, false, $user);
+
+        $spots = $pdf->getAllSpotColors();
+        $content = $pdf->getPDFData();
+        $this->assertMatchesRegularExpression('/' . preg_quote($expected, '/') . ' BT[^\n]*\(Ann Lee\)/', $content);
+        if ($spot === null) {
+            $this->assertSame([], $spots);
+            $this->assertStringNotContainsString('/Separation', $content);
+        } else {
+            [$name, $cmyk] = $spot;
+            $this->assertSame([$name], array_keys($spots));
+            $this->assertEquals($cmyk, [$spots[$name]['C'], $spots[$name]['M'], $spots[$name]['Y'], $spots[$name]['K']]);
+            $this->assertStringContainsString('/Separation /' . $name . ' /DeviceCMYK', $content);
+        }
+    }
+
+    /**
+     * Test that elements rendered into one PDF each get their own colour.
+     *
+     * Spot colours get one /Separation resource each, which later elements reuse, ordinary colours are not left
+     * as a spot colour, and none or a colour TCPDF has no value for, such as transparent, is grey rather than the
+     * colour of the element rendered before it.
+     */
+    public function test_render_keeps_each_elements_colour_in_one_pdf(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $rgb = '0.200000 0.400000 0.600000';
+        $red = '1.000000 0.000000 0.000000';
+        $grey = '0.501961 0.501961 0.501961';
+        // Student names and their stored colour, then the colour of each page border, in the order rendered.
+        // An expected spot colour is its name, anything else the operands of the colour operator.
+        $texts = [
+            ['Alpha', 'Key', 'spot Key'],
+            ['Bravo', 'None', $grey],
+            ['Charlie', 'Key', 'spot Key'],
+            ['Delta', '#336699', $rgb],
+            ['Echo', '#ff0000', $red],
+            ['Foxtrot', 'color.transparent', $grey],
+            ['Golf', 'All', 'spot All'],
+            ['Hotel', 'color.transparent', $grey],
+            ['India', '#ff0000', $red],
+            ['Juliet', 'notacolour', $grey],
+            ['Kilo', 'Key', 'spot Key'],
+            ['Lima', 'rgb(51,102,153)', $rgb],
+        ];
+        $borders = [
+            ['Key', 'spot Key'],
+            ['#ff0000', $red],
+            ['color.transparent', $grey],
+            ['None', $grey],
+            [null, $grey],
+            ['#336699', $rgb],
+            ['notacolour', $grey],
+            ['All', 'spot All'],
+            ['color.transparent', $grey],
+            ['cmyk(0,0,0,100)', '0.000000 0.000000 0.000000 1.000000 K'],
+        ];
+
+        $pdf = new pdf();
+        $pdf->setCompression(false);
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+        $pdf->AddPage();
+        $record = [
+            'id' => 1,
+            'pageid' => 1,
+            'name' => 'Element',
+            'posx' => 10,
+            'posy' => 10,
+            'width' => 0,
+            'refpoint' => 0,
+            'alignment' => 'L',
+            'sequence' => 1,
+            'timecreated' => time(),
+            'timemodified' => time(),
+        ];
+        foreach ($texts as [$name, $colour]) {
+            $element = new \customcertelement_studentname\element((object) ($record + [
+                'element' => 'studentname',
+                'data' => json_encode(['font' => 'helvetica', 'fontsize' => 12, 'width' => 0, 'colour' => $colour]),
+            ]));
+            $user = $this->getDataGenerator()->create_user(['firstname' => $name, 'lastname' => 'Lee']);
+            $element->render($pdf, false, $user);
+        }
+        foreach ($borders as [$colour]) {
+            $data = ['width' => 1] + ($colour === null ? [] : ['colour' => $colour]);
+            $element = new \customcertelement_border\element((object) ($record + [
+                'element' => 'border',
+                'data' => json_encode($data),
+            ]));
+            $element->render($pdf, false, new stdClass());
+        }
+        $spots = array_keys($pdf->getAllSpotColors());
+        $content = $pdf->getPDFData();
+
+        // The spot colour resources: one /Separation each, under distinct names in the page's resources.
+        $this->assertSame(1, preg_match('/\/ColorSpace << ([^>]*)>>/', $content, $resources));
+        preg_match_all('/\/(CS\d+) (\d+) 0 R/', $resources[1], $colourspaces, PREG_SET_ORDER);
+        $separations = [];
+        foreach ($colourspaces as [, $cs, $object]) {
+            $this->assertSame(1, preg_match('/^' . $object . ' 0 obj\s+\[\/Separation \/(\w+) \/DeviceCMYK/m', $content, $m));
+            $separations[$cs] = $m[1];
+        }
+        $this->assertSame(2, substr_count($content, '/Separation'));
+        $this->assertEqualsCanonicalizing(['Key', 'All'], array_values($separations));
+        $this->assertEqualsCanonicalizing(['Key', 'All'], $spots);
+
+        // What each element was drawn in, found by its place in the page content rather than by object numbers.
+        $this->assertSame(1, preg_match('/ stream\n(.*?)endstream/s', $content, $page));
+        $used = [];
+        $resolve = function (string $operator, string $suffix) use ($separations, &$used): string {
+            $spot = $suffix === 'rg' ? '/^\/(CS\d+) cs 1\.000000 scn$/' : '/^\/(CS\d+) CS 1\.000000 SCN$/';
+            if (preg_match($spot, $operator, $m)) {
+                $used[$separations[$m[1]]][$m[1]] = true;
+                return 'spot ' . $separations[$m[1]];
+            }
+            return preg_match('/^([\d. ]+) ' . $suffix . '$/', $operator, $m) ? $m[1] : $operator;
+        };
+        foreach ($texts as [$name, , $expected]) {
+            $this->assertSame(1, preg_match('/q ([^\n]+?) BT 0 Tr[^\n]*\(' . $name . ' Lee\)/', $page[1], $m), $name);
+            $this->assertSame($expected, $resolve($m[1], 'rg'), $name);
+        }
+        preg_match_all('/ w ([^\n]*)\n\s*[\d.]+ [\d.]+ m\s+[\d.]+ [\d.]+ l\s+S/', $page[1], $lines);
+        $this->assertCount(count($borders), $lines[1]);
+        foreach ($borders as $i => [, $expected]) {
+            $this->assertSame($expected, $resolve(trim($lines[1][$i]), 'RG'), 'Border ' . $i);
+        }
+
+        // Each spot colour is only ever drawn through its own resource, text and borders alike.
+        $this->assertEqualsCanonicalizing(['Key', 'All'], array_keys($used));
+        foreach ($used as $name => $resources) {
+            $this->assertCount(1, $resources, $name);
+        }
+    }
+
+    /**
+     * Data provider for the array TCPDF is given for a stored colour.
+     *
+     * @return array
+     */
+    public static function get_tcpdf_colour_provider(): array {
+        $grey = ['R' => 128, 'G' => 128, 'B' => 128];
+        return [
+            'hex' => ['#336699', ['R' => 51, 'G' => 102, 'B' => 153]],
+            'css colour name beats the spot colour of the same name' => ['green', ['R' => 0, 'G' => 128, 'B' => 0]],
+            'spot colour' => ['Key', ['C' => 0, 'M' => 0, 'Y' => 0, 'K' => 100, 'name' => 'Key', 'i' => 1]],
+            'spot colour in lower case' => ['key', ['C' => 0, 'M' => 0, 'Y' => 0, 'K' => 100, 'name' => 'Key', 'i' => 1]],
+            'spot colour with spaces' => [' KEY ', ['C' => 0, 'M' => 0, 'Y' => 0, 'K' => 100, 'name' => 'Key', 'i' => 1]],
+            'spot colour none' => ['None', $grey],
+            'spot colour none in lower case' => ['none', $grey],
+            'spot colour none with spaces' => [' NONE ', $grey],
+            'rgb function' => ['rgb(51,102,153)', [51, 102, 153]],
+            'rgba function' => ['rgba(51,102,153,1)', [51, 102, 153]],
+            'cmyk function' => ['cmyk(0,0,0,100)', [0, 0, 0, 100]],
+            'unknown colour name' => ['notacolour', $grey],
+            'transparent' => ['transparent', $grey],
+            'transparent class constant' => ['color.transparent', $grey],
+            'transparent class constant with spaces and capitals' => [' Color.Transparent ', $grey],
+            'transparent javascript array' => ['["t"]', $grey],
+            'empty string' => ['', $grey],
+            'null' => [null, $grey],
+            'integer' => [123, $grey],
+            'array' => [['#336699'], $grey],
+        ];
+    }
+
+    /**
+     * Test that get_tcpdf_colour() resolves stored colours, and treats anything that is not a string as no colour.
+     *
+     * @param mixed $colour Stored colour.
+     * @param array $expected The array TCPDF is given.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('get_tcpdf_colour_provider')]
+    public function test_get_tcpdf_colour(mixed $colour, array $expected): void {
+        $this->assertEquals($expected, element_helper::get_tcpdf_colour($colour));
     }
 
     /**
