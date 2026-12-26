@@ -207,6 +207,22 @@ $settings->add(new admin_setting_configcheckbox(
     0
 ));
 
+$settings->add(new admin_setting_heading(
+    'emailmessages',
+    get_string('emailmessages', 'customcert'),
+    get_string('emailmessagesinfo', 'customcert')
+));
+foreach (['emailstudentsubject', 'emailstudentmessage', 'emailnonstudentsubject', 'emailnonstudentmessage'] as $name) {
+    $class = str_ends_with($name, 'subject') ? admin_setting_configtext::class : admin_setting_configtextarea::class;
+    $settings->add(new $class(
+        'customcert/' . $name,
+        get_string($name . 'custom', 'customcert'),
+        get_string($name . 'custom_desc', 'customcert'),
+        '',
+        PARAM_RAW
+    ));
+}
+
 $ADMIN->add('customcert', $settings);
 
 // Element plugin settings.

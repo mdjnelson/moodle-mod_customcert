@@ -509,5 +509,20 @@ function xmldb_customcert_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026102103, 'customcert');
     }
 
+    if ($oldversion < 2026122600) {
+        // Optional per-activity email subject and message overrides (#1303).
+        $table = new xmldb_table('customcert');
+        $previous = 'emailothers';
+        foreach (['emailstudentsubject', 'emailstudentmessage', 'emailnonstudentsubject', 'emailnonstudentmessage'] as $name) {
+            $field = new xmldb_field($name, XMLDB_TYPE_TEXT, null, null, null, null, null, $previous);
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+            $previous = $name;
+        }
+
+        upgrade_mod_savepoint(true, 2026122600, 'customcert');
+    }
+
     return true;
 }

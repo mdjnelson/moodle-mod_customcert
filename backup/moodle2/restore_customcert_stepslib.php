@@ -65,6 +65,15 @@ class restore_customcert_activity_structure_step extends restore_activity_struct
         $data->timecreated = $this->apply_date_offset($data->timecreated);
         $data->timemodified = $this->apply_date_offset($data->timemodified);
 
+        // The email subject and message overrides are only restored for a user who may manage them here.
+        $coursecontext = \context_course::instance($data->course);
+        if (!has_capability('mod/customcert:manageemailmessages', $coursecontext, $this->task->get_userid())) {
+            $fields = ['emailstudentsubject', 'emailstudentmessage', 'emailnonstudentsubject', 'emailnonstudentmessage'];
+            foreach ($fields as $field) {
+                $data->{$field} = null;
+            }
+        }
+
         $newitemid = $DB->insert_record('customcert', $data);
 
         // Immediately after inserting record call this.
