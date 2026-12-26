@@ -314,6 +314,32 @@ describe('position helpers', () => {
             }
         });
 
+        it('fits the whole page when the available height is known, never enlarging it', () => {
+            // A4 portrait is 210 x 297 mm, which is about 793.7 x 1122.5 px.
+            const portrait = {...page, width: 210, height: 297};
+            const landscape = {...page, width: 297, height: 210};
+
+            expect(fitZoom(1200, portrait, 600)).toBe(0.53);
+            expect(fitZoom(400, portrait, 1200)).toBe(0.5);
+            expect(fitZoom(1200, portrait, 2000)).toBe(1);
+            expect(fitZoom(1200, landscape, 600)).toBe(0.75);
+            expect(fitZoom(1600, landscape, 1000)).toBe(1);
+            for (const [width, height] of [[320, 480], [800, 500], [1440, 700], [1920, 900]]) {
+                for (const fitted of [portrait, landscape, {...page, width: 500, height: 100}]) {
+                    const scale = fitZoom(width, fitted, height);
+                    expect(mmToPx(fitted.width) * scale).toBeLessThanOrEqual(width);
+                    expect(mmToPx(fitted.height) * scale).toBeLessThanOrEqual(height);
+                }
+            }
+        });
+
+        it('fits the width alone when the available height is unknown', () => {
+            const portrait = {...page, width: 210, height: 297};
+
+            expect(fitZoom(400, portrait, 0)).toBe(fitZoom(400, portrait));
+            expect(fitZoom(1200, portrait, -1)).toBe(1);
+        });
+
         it('keeps the actual size when the available width is unknown', () => {
             expect(fitZoom(0, page)).toBe(1);
         });

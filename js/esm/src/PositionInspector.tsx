@@ -14,7 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Inline X/Y position inspector for the selected certificate element.
+ * Position inspector for the selected certificate element: its name, X/Y coordinates, reference point and
+ * the Edit element action.
  *
  * It stays on screen with disabled fields while nothing is selected, so the layout does not change on selection.
  *
@@ -32,7 +33,12 @@ import {
     type KeyboardEvent as ReactKeyboardEvent,
     type Ref,
 } from 'react';
-import {REF_POINT_TOPCENTER, REF_POINT_TOPRIGHT} from './constants';
+import {
+    KEYBOARD_NUDGE_MM,
+    KEYBOARD_NUDGE_MM_LARGE,
+    REF_POINT_TOPCENTER,
+    REF_POINT_TOPRIGHT,
+} from './constants';
 import type {PositionMm} from './position';
 import {getStrings} from '@moodle/lms/core/stringUtils';
 
@@ -60,8 +66,16 @@ export type PositionInspectorProps = {
     outOfBounds: boolean;
     /** Feedback about the last attempted change. */
     feedback: PositionFeedback;
-    /** Whether the inputs are disabled. */
+    /** Name of the selected element, or null when no element is selected. */
+    name: string | null;
+    /** Id of the selection announcement, which lives outside the inspector so it stays mounted as the selection changes. */
+    statusId: string;
+    /** Id of the selected element, so typed values are dropped when another element is selected. */
+    elementId: number | null;
+    /** Whether the Edit element action is disabled, as when positions are being saved. */
     disabled?: boolean;
+    /** Called when the Edit element action is used. */
+    onEdit: () => void;
     /** Called with a requested whole-mm position. */
     onChange: (posx: number, posy: number) => void;
     /** Called when a typed value is rejected. */
@@ -71,6 +85,42 @@ export type PositionInspectorProps = {
 };
 
 type Axis = 'x' | 'y';
+
+/**
+ * Small page diagram marking where the reference point is on the top edge of the element.
+ *
+ * It shows the physical left, centre or right of the page, as the PDF measures it, so it is not mirrored
+ * in right-to-left languages. The name beside it carries the meaning.
+ *
+ * @param props Component props.
+ * @param props.refpoint Reference point of the element.
+ * @param props.hidden Whether the diagram is invisible, keeping its space.
+ * @returns Diagram node.
+ */
+function RefpointIcon({refpoint, hidden}: {refpoint: number; hidden: boolean}) {
+    let pointX = 3;
+    let boxX = 3;
+    if (refpoint === REF_POINT_TOPCENTER) {
+        pointX = 12;
+        boxX = 7.5;
+    } else if (refpoint === REF_POINT_TOPRIGHT) {
+        pointX = 21;
+        boxX = 12;
+    }
+
+    return (
+        <svg
+            className={`rearrange-refpoint-icon${hidden ? ' is-hidden' : ''}`}
+            viewBox='0 0 24 16'
+            aria-hidden='true'
+            focusable='false'
+        >
+            <rect className='rearrange-refpoint-page' x='0.5' y='0.5' width='23' height='15' />
+            <rect className='rearrange-refpoint-box' x={boxX} y='3' width='9' height='6' />
+            <circle className='rearrange-refpoint-dot' cx={pointX} cy='3' r='2' />
+        </svg>
+    );
+}
 
 const WHOLE_NUMBER = /^-?\d+$/u;
 
@@ -89,7 +139,11 @@ export default function PositionInspector({
     refpoint,
     outOfBounds,
     feedback,
+    name,
+    statusId,
+    elementId,
     disabled = false,
+    onEdit,
     onChange,
     onInvalid,
     onPendingChange,
@@ -97,9 +151,16 @@ export default function PositionInspector({
     const [drafts, setDrafts] = useState<Record<Axis, string | null>>({x: null, y: null});
     const inputReferences = useRef<Record<Axis, HTMLInputElement | null>>({x: null, y: null});
     const [shownPosition, setShownPosition] = useState(position);
+    const [shownElementId, setShownElementId] = useState(elementId);
     const noSelection = position === null;
     // Set while a value typed here is being applied, so the move it causes keeps the other field's draft.
     const [committing, setCommitting] = useState(false);
+    // Another element was selected: unconfirmed typing belongs to the previous one.
+    if (shownElementId !== elementId) {
+        setShownElementId(elementId);
+        setDrafts({x: null, y: null});
+    }
+
     // A drag or nudge moved the element: discard unconfirmed typing so the live values show and a
     // later blur cannot overwrite the move.
     if (shownPosition?.posx !== position?.posx || shownPosition?.posy !== position?.posy) {
@@ -119,6 +180,7 @@ export default function PositionInspector({
         heading: 'Position',
         x: 'X (mm)',
         y: 'Y (mm)',
+        measured: 'X and Y are measured in mm from the top-left corner of the page to the reference point.',
         topleft: 'Measured in mm from the top-left corner of the page to the top-left corner of the element.',
         topcenter: 'Measured in mm from the top-left corner of the page to the centre of the top edge of the element.',
         topright: 'Measured in mm from the top-left corner of the page to the top-right corner of the element.',
@@ -127,10 +189,20 @@ export default function PositionInspector({
         outofbounds: 'This element extends beyond the page margins.',
         noselection: 'Select an element to set its position.',
     });
+    const [panelLabels, setPanelLabels] = useState({
+        refpoint: 'Reference point',
+        pointtopleft: 'Top left',
+        pointtopcenter: 'Top centre',
+        pointtopright: 'Top right',
+        edit: 'Edit element',
+        nudge: `Arrow keys: move ${KEYBOARD_NUDGE_MM} mm`,
+        nudgelarge: `Shift + arrow keys: move ${KEYBOARD_NUDGE_MM_LARGE} mm`,
+    });
     const headingId = useId();
     const xId = useId();
     const yId = useId();
-    const refpointId = useId();
+    const measuredId = useId();
+    const refpointHelpId = useId();
     const feedbackId = useId();
 
     useEffect(() => {
@@ -139,6 +211,7 @@ export default function PositionInspector({
             {key: 'position', component: 'mod_customcert'},
             {key: 'positionxmm', component: 'mod_customcert'},
             {key: 'positionymm', component: 'mod_customcert'},
+            {key: 'positionmeasured', component: 'mod_customcert'},
             {key: 'positionreftopleft', component: 'mod_customcert'},
             {key: 'positionreftopcenter', component: 'mod_customcert'},
             {key: 'positionreftopright', component: 'mod_customcert'},
@@ -146,12 +219,13 @@ export default function PositionInspector({
             {key: 'positioninvalid', component: 'mod_customcert'},
             {key: 'positionoutofbounds', component: 'mod_customcert'},
             {key: 'positionnoselection', component: 'mod_customcert'},
-        ]).then(([heading, x, y, topleft, topcenter, topright, constrained, invalid, outofbounds, noselection]) => {
+        ]).then(([heading, x, y, measured, topleft, topcenter, topright, constrained, invalid, outofbounds, noselection]) => {
             if (!cancelled) {
                 setLabels({
                     heading,
                     x,
                     y,
+                    measured,
                     topleft,
                     topcenter,
                     topright,
@@ -159,6 +233,39 @@ export default function PositionInspector({
                     invalid,
                     outofbounds,
                     noselection,
+                });
+            }
+
+            return undefined;
+        }).catch(() => {
+            // Keep the English fallback labels.
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        getStrings([
+            {key: 'positionrefpoint', component: 'mod_customcert'},
+            {key: 'positionpointtopleft', component: 'mod_customcert'},
+            {key: 'positionpointtopcenter', component: 'mod_customcert'},
+            {key: 'positionpointtopright', component: 'mod_customcert'},
+            {key: 'editelement', component: 'mod_customcert'},
+            {key: 'positionhintnudge', component: 'mod_customcert', param: KEYBOARD_NUDGE_MM},
+            {key: 'positionhintnudgelarge', component: 'mod_customcert', param: KEYBOARD_NUDGE_MM_LARGE},
+        ]).then(([refpointLabel, pointtopleft, pointtopcenter, pointtopright, edit, nudge, nudgelarge]) => {
+            if (!cancelled) {
+                setPanelLabels({
+                    refpoint: refpointLabel,
+                    pointtopleft,
+                    pointtopcenter,
+                    pointtopright,
+                    edit,
+                    nudge,
+                    nudgelarge,
                 });
             }
 
@@ -249,13 +356,15 @@ export default function PositionInspector({
         }
     };
 
-    let refpointLabel = labels.topleft;
-    if (noSelection) {
-        refpointLabel = labels.noselection;
-    } else if (refpoint === REF_POINT_TOPCENTER) {
-        refpointLabel = labels.topcenter;
+    // The compact name is shown; the full explanation is help text for the fields and a tooltip.
+    let refpointName = panelLabels.pointtopleft;
+    let refpointHelp = labels.topleft;
+    if (refpoint === REF_POINT_TOPCENTER) {
+        refpointName = panelLabels.pointtopcenter;
+        refpointHelp = labels.topcenter;
     } else if (refpoint === REF_POINT_TOPRIGHT) {
-        refpointLabel = labels.topright;
+        refpointName = panelLabels.pointtopright;
+        refpointHelp = labels.topright;
     }
 
     let message = '';
@@ -278,12 +387,12 @@ export default function PositionInspector({
                 type='number'
                 inputMode='numeric'
                 step={1}
-                className='form-control form-control-sm'
+                className={`form-control form-control-sm${feedback === 'invalid' && isInvalid(axis) ? ' is-invalid' : ''}`}
                 data-axis={axis}
                 value={drafts[axis] ?? (value === undefined ? '' : String(value))}
-                disabled={disabled || noSelection}
+                disabled={noSelection}
                 aria-invalid={feedback === 'invalid' && isInvalid(axis) ? true : undefined}
-                aria-describedby={`${refpointId} ${feedbackId}`}
+                aria-describedby={`${measuredId} ${refpointHelpId} ${feedbackId}`}
                 onChange={event => {
                     const {value: draft} = event.target;
                     setDrafts(current => ({...current, [axis]: draft}));
@@ -300,18 +409,46 @@ export default function PositionInspector({
 
     return (
         <section className='rearrange-position-inspector' aria-labelledby={headingId}>
-            <h5 id={headingId} className='h6 rearrange-position-heading'>{labels.heading}</h5>
+            <div className='rearrange-panel-header'>
+                <h4 id={headingId} className='rearrange-panel-heading'>{labels.heading}</h4>
+            </div>
+            <p className={`rearrange-position-name${noSelection ? ' text-body-secondary' : ''}`} title={name ?? undefined}>
+                {name ?? labels.noselection}
+            </p>
             <div className='rearrange-position-fields'>
                 {field('x', xId, labels.x, position?.posx)}
                 {field('y', yId, labels.y, position?.posy)}
             </div>
-            <p id={refpointId} className='rearrange-position-refpoint small text-body-secondary'>{refpointLabel}</p>
+            <p id={measuredId} className='rearrange-position-measured small text-body-secondary'>{labels.measured}</p>
+            <p className='rearrange-position-refpoint small'>
+                <RefpointIcon refpoint={refpoint} hidden={noSelection} />
+                <span className='rearrange-position-refpoint-text'>
+                    <span className='text-body-secondary'>{panelLabels.refpoint}</span>
+                    <span className='rearrange-position-refpoint-name' title={noSelection ? undefined : refpointHelp}>
+                        {noSelection ? '\u{2013}' : refpointName}
+                    </span>
+                    <span id={refpointHelpId} className='visually-hidden'>{noSelection ? '' : refpointHelp}</span>
+                </span>
+            </p>
+            {/* Disabled while nothing is selected, like the fields, so the panel keeps its size. */}
+            <button
+                type='button'
+                className='btn btn-outline-secondary btn-sm rearrange-position-edit editelementbtn'
+                onClick={onEdit}
+                disabled={disabled || noSelection}
+                aria-describedby={statusId}
+            >
+                {panelLabels.edit}
+            </button>
+            <p className='rearrange-position-hint small text-body-secondary'>
+                <span>{panelLabels.nudge}</span>
+                <span>{panelLabels.nudgelarge}</span>
+            </p>
             <p
                 id={feedbackId}
                 className={[
                     'rearrange-position-feedback',
                     'small',
-                    'mb-0',
                     feedback === 'invalid' ? 'text-danger' : 'text-warning-emphasis',
                 ].join(' ')}
                 role='status'

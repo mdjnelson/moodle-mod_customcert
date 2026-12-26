@@ -37,12 +37,17 @@ function clientToPagePoint(clientPx, originClientPx, scale) {
   return clientToPagePx(clientPx - originClientPx, scale);
 }
 __name(clientToPagePoint, "clientToPagePoint");
-function fitZoom(availableWidthPx, page) {
+function fitZoom(availableWidthPx, page, availableHeightPx = 0) {
   const pageWidthPx = mmToPx(page.width);
   if (availableWidthPx <= 0 || pageWidthPx <= 0) {
     return 1;
   }
-  return Math.max(ZOOM_FIT_MIN, Math.min(1, Math.floor(availableWidthPx / pageWidthPx * 100) / 100));
+  const pageHeightPx = mmToPx(page.height);
+  let ratio = availableWidthPx / pageWidthPx;
+  if (availableHeightPx > 0 && pageHeightPx > 0) {
+    ratio = Math.min(ratio, availableHeightPx / pageHeightPx);
+  }
+  return Math.max(ZOOM_FIT_MIN, Math.min(1, Math.floor(ratio * 100) / 100));
 }
 __name(fitZoom, "fitZoom");
 function stepZoom(scale, direction) {

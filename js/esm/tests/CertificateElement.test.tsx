@@ -20,7 +20,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {act, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen} from '@testing-library/react';
 import CertificateElement from '../src/CertificateElement';
 import {positionLimitsMm} from '../src/position';
 import type {CertificateElement as CertificateElementData, CertificatePage} from '../src/types';
@@ -278,27 +278,23 @@ describe('CertificateElement pointer interaction', () => {
         expect(node.style.top).toBe(top);
     });
 
-    it('selects the element when it is nudged with the arrow keys', () => {
-        const onSelect = jest.fn();
+    it('leaves the arrow keys to the editor, which moves the element', () => {
         const onPositionChange = jest.fn();
         render(
             <CertificateElement
                 element={element}
                 page={page}
                 onPositionChange={onPositionChange}
-                selected={false}
-                onSelect={onSelect}
+                selected={true}
+                onSelect={jest.fn()}
                 onDeselect={jest.fn()}
             />,
         );
-        const node = screen.getByRole('button', {name: 'Course name'});
 
-        act(() => {
-            node.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key: 'ArrowDown'}));
-        });
+        const proceeded = fireEvent.keyDown(screen.getByRole('button', {name: 'Course name'}), {key: 'ArrowRight'});
 
-        expect(onSelect).toHaveBeenCalledWith(21);
-        expect(onPositionChange).toHaveBeenCalledTimes(1);
+        expect(proceeded).toBe(true);
+        expect(onPositionChange).not.toHaveBeenCalled();
     });
 
     it('selects the element on a click without a preceding pointer press', () => {
@@ -390,6 +386,26 @@ describe('CertificateElement pointer interaction', () => {
         // its own.
         expect(node.tabIndex).toBe(0);
         expect(node.firstElementChild?.getAttribute('tabindex')).toBeNull();
+    });
+
+    it('leaves a preview out of the tab order when it is not focusable, and keeps it selectable', () => {
+        const onSelect = jest.fn();
+        render(
+            <CertificateElement
+                element={element}
+                page={page}
+                onPositionChange={jest.fn()}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
+                focusable={false}
+            />,
+        );
+        const node = screen.getByRole('button', {name: 'Course name'});
+
+        expect(node.tabIndex).toBe(-1);
+        fireEvent.click(node);
+        expect(onSelect).toHaveBeenCalledWith(element.id);
     });
 
     it('selects the element when clicking the reference-point marker area (the wrapper itself)', () => {
@@ -558,36 +574,7 @@ describe('CertificateElement pointer interaction', () => {
             return {onPositionChange, onDragPreview, node: screen.getByRole('button', {name: 'Course name'})};
         }
 
-        /**
-         * Presses an arrow key on a node.
-         *
-         * @param node Target node.
-         * @param key Arrow key name.
-         * @param shiftKey Whether Shift is held.
-         */
-        function nudge(node: Element, key: string, shiftKey = false) {
-            act(() => {
-                node.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key, shiftKey}));
-            });
-        }
-
-        it.each([0, 1, 2])('nudges by exactly 1 mm, or 5 mm with Shift, for refpoint %i', (refpoint) => {
-            const {onPositionChange, node} = renderOnMarginPage({refpoint, posx: 100, posy: 100});
-
-            nudge(node, 'ArrowRight');
-            nudge(node, 'ArrowLeft', true);
-            nudge(node, 'ArrowUp');
-            nudge(node, 'ArrowDown', true);
-
-            expect(onPositionChange.mock.calls).toEqual([
-                [21, 101, 100, false],
-                [21, 95, 100, false],
-                [21, 100, 99, false],
-                [21, 100, 105, false],
-            ]);
-        });
-
-        it.each([0, 1, 2])('stops drags and nudges at the same margin limits for refpoint %i', (refpoint) => {
+        it.each([0, 1, 2])('stops drags at the margin limits for refpoint %i', (refpoint) => {
             const limits = positionLimitsMm(refpoint, 100, 20, marginPage);
             const {onPositionChange, onDragPreview, node} = renderOnMarginPage({refpoint, posx: 100, posy: 100});
 
@@ -623,18 +610,6 @@ describe('CertificateElement pointer interaction', () => {
             }
         });
 
-        it('reports a blocked nudge at the margin without moving the element', () => {
-            const {onPositionChange, node} = renderOnMarginPage({posx: 10, posy: 0});
-
-            nudge(node, 'ArrowLeft');
-            nudge(node, 'ArrowUp');
-
-            expect(onPositionChange.mock.calls).toEqual([
-                [21, 10, 0, true],
-                [21, 10, 0, true],
-            ]);
-        });
-
         it('shows the constrained position while dragging, snapped to whole millimetres', () => {
             const {node} = renderOnMarginPage({posx: 20, posy: 30});
             const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
@@ -662,20 +637,6 @@ describe('CertificateElement pointer interaction', () => {
             expect(onPositionChange).not.toHaveBeenCalled();
             expect(node.style.left).toBe(left);
             expect(node.style.top).toBe(top);
-        });
-
-        it('lets an out-of-bounds element move back towards the page but not further out', () => {
-            const {onPositionChange, node} = renderOnMarginPage({posx: 5, posy: 295});
-
-            nudge(node, 'ArrowLeft');
-            nudge(node, 'ArrowDown');
-            nudge(node, 'ArrowRight');
-
-            expect(onPositionChange.mock.calls).toEqual([
-                [21, 5, 295, true],
-                [21, 5, 295, true],
-                [21, 6, 295, false],
-            ]);
         });
     });
 
@@ -925,16 +886,6 @@ describe('CertificateElement pointer interaction', () => {
             pointer(node, 'pointerup', 200 + (20 * pxInMm), 200);
 
             expect(onPositionChange).toHaveBeenCalledWith(21, 120, 100, false);
-        });
-
-        it('nudges by whole millimetres whatever the zoom', () => {
-            const {onPositionChange, node} = renderAtScale(1.5, {posx: 100, posy: 100});
-
-            act(() => {
-                node.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key: 'ArrowRight'}));
-            });
-
-            expect(onPositionChange).toHaveBeenCalledWith(21, 101, 100, false);
         });
     });
 });

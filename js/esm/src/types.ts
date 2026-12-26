@@ -42,6 +42,8 @@ export type CertificatePage = {
 export type CertificateElement = {
     /** Element instance id. */
     id: number;
+    /** Element type, the name of the customcert element plugin. Absent from payloads that predate it. */
+    type?: string;
     /** Display name used for accessibility labels. */
     name: string;
     /** X position in mm (relative to the configured refpoint). */

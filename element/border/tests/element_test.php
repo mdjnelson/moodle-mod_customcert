@@ -126,8 +126,70 @@ final class element_test extends advanced_testcase {
     public function test_render_html_returns_styled_empty_container(): void {
         $el = new element($this->make_record());
         $html = $el->render_html();
-        $this->assertStringStartsWith('<div style="font-family:', $html);
-        $this->assertStringEndsWith('></div>', $html);
+        $this->assertSame('<div style="color: #000000; width: 1mm"></div>', $html);
+    }
+
+    /**
+     * Data provider for the colour shown in the preview.
+     *
+     * The preview shows the colour TCPDF draws, as {@see \mod_customcert\element_helper::get_tcpdf_colour()} reads it:
+     * TCPDF's gray if the stored colour is missing, transparent or not recognised, the spot colour's CMYK values for
+     * a spot colour such as Key, and a missing channel as the lowest value.
+     *
+     * @return array
+     */
+    public static function preview_colour_provider(): array {
+        return [
+            'six digit hex' => [['colour' => '#336699', 'width' => 1], '#336699'],
+            'three digit hex' => [['colour' => '#369', 'width' => 1], '#336699'],
+            'upper case hex' => [['colour' => '#FF0000', 'width' => 1], '#ff0000'],
+            'six digit hex without hash' => [['colour' => '336699', 'width' => 1], '#336699'],
+            'three digit hex without hash' => [['colour' => '369', 'width' => 1], '#336699'],
+            'hex with spaces' => [['colour' => ' #33 66 99 ', 'width' => 1], '#336699'],
+            'colour name' => [['colour' => 'red', 'width' => 1], '#ff0000'],
+            'colour name with capital' => [['colour' => 'Green', 'width' => 1], '#008000'],
+            'class name' => [['colour' => 'color.red', 'width' => 1], '#ff0000'],
+            'rgb function' => [['colour' => 'rgb(255,0,0)', 'width' => 1], '#ff0000'],
+            'rgb with percentages' => [['colour' => 'rgb(10%,20%,30%)', 'width' => 1], '#1a334d'],
+            'rgb with two components' => [['colour' => 'rgb(255,128)', 'width' => 1], '#ff8000'],
+            'rgb with one component' => [['colour' => 'rgb(255)', 'width' => 1], '#ffffff'],
+            'cmyk function' => [['colour' => 'cmyk(0,100,100,0)', 'width' => 1], '#ff0000'],
+            'cmyk with two components' => [['colour' => 'cmyk(0,100)', 'width' => 1], '#006400'],
+            'spot colour' => [['colour' => 'Key', 'width' => 1], '#000000'],
+            'spot colour in lower case' => [['colour' => 'key', 'width' => 1], '#000000'],
+            'spot colour with spaces' => [['colour' => ' KEY ', 'width' => 1], '#000000'],
+            'spot colour all' => [['colour' => 'all', 'width' => 1], '#000000'],
+            'spot colour none' => [['colour' => 'none', 'width' => 1], '#808080'],
+            'transparent' => [['colour' => 'transparent', 'width' => 1], '#808080'],
+            'transparent class name' => [['colour' => 'color.transparent', 'width' => 1], '#808080'],
+            'empty colour' => [['colour' => '', 'width' => 1], '#808080'],
+            'unreadable colour' => [['colour' => 'notacolour', 'width' => 1], '#808080'],
+            'hex of another length' => [['colour' => '#abcd', 'width' => 1], '#808080'],
+            'null colour' => [['colour' => null, 'width' => 1], '#808080'],
+            'imported without a colour' => [['width' => 1], '#808080'],
+            'integer colour' => [['colour' => 5, 'width' => 1], '#808080'],
+            'boolean colour' => [['colour' => true, 'width' => 1], '#808080'],
+        ];
+    }
+
+    /**
+     * Test that the preview carries the colour the PDF draws, and the width of the line.
+     *
+     * @param array $data Stored element data.
+     * @param string $expected Colour expected in the preview.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('preview_colour_provider')]
+    public function test_render_html_shows_the_colour_the_pdf_draws(array $data, string $expected): void {
+        $el = new element($this->make_record(['data' => json_encode($data)]));
+        $this->assertSame('<div style="color: ' . $expected . '; width: 1mm"></div>', $el->render_html());
+    }
+
+    /**
+     * Test that a border without a width has no width in the preview.
+     */
+    public function test_render_html_without_width(): void {
+        $el = new element($this->make_record(['data' => json_encode(['colour' => '#336699'])]));
+        $this->assertSame('<div style="color: #336699;"></div>', $el->render_html());
     }
 
     /**
@@ -139,8 +201,8 @@ final class element_test extends advanced_testcase {
         return [
             'six digit hex' => ['#336699', 'color: #336699;'],
             'six digit hex without hash' => ['336699', 'color: #336699;'],
-            'three digit hex without hash' => ['369', 'color: #369;'],
-            'css colour name' => ['green', 'color: green;'],
+            'three digit hex without hash' => ['369', 'color: #336699;'],
+            'css colour name' => ['green', 'color: #008000;'],
         ];
     }
 

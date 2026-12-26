@@ -31,6 +31,7 @@ use mod_customcert\element\persistable_element_interface;
 use mod_customcert\element\renderable_element_interface;
 use mod_customcert\element\preparable_form_interface;
 use mod_customcert\element_helper;
+use html_writer;
 use MoodleQuickForm;
 use pdf;
 use stdClass;
@@ -71,9 +72,41 @@ class element extends base_element implements
         $pdf->Line(0, 0, 0, $pdf->getPageHeight());
     }
 
+    /**
+     * The preview carries the colour as the PDF draws it, which is #808080 for a missing or unreadable colour.
+     *
+     * @return string
+     */
     #[\Override]
     public function render_html(): string {
-        return element_helper::render_html_content($this, '');
+        $style = 'color: ' . $this->get_preview_colour() . ';';
+        if ($this->get_width()) {
+            $style .= ' width: ' . $this->get_width() . 'mm';
+        }
+
+        return html_writer::div('', '', ['style' => $style]);
+    }
+
+    /**
+     * The colour the PDF draws, as a CSS hex colour.
+     *
+     * @return string
+     */
+    private function get_preview_colour(): string {
+        $colour = element_helper::get_tcpdf_colour($this->get_colour());
+        // Grey, RGB, or CMYK (also for a spot colour), padded with -1 as TCPDF does for the components it is not given.
+        [$first, $second, $third, $fourth] = array_pad(array_values($colour), 4, -1);
+        if ($fourth != -1) {
+            // CMYK, in percent. An approximation, as PDF viewers colour-manage DeviceCMYK.
+            $key = 1 - $fourth / 100;
+            [$first, $second, $third] = array_map(fn($ink) => 255 * (1 - $ink / 100) * $key, [$first, $second, $third]);
+        } else if ($second == -1 && $third == -1) {
+            $second = $third = $first;
+        }
+
+        $rgb = array_map(fn($value) => max(0, min(255, (int) round($value))), [$first, $second, $third]);
+
+        return sprintf('#%02x%02x%02x', ...$rgb);
     }
 
     #[\Override]
