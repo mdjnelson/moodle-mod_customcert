@@ -23,6 +23,7 @@
  */
 
 use mod_customcert\service\element_factory;
+use mod_customcert\service\email_customisation;
 use mod_customcert\element\restorable_element_interface;
 
 defined('MOODLE_INTERNAL') || die('Direct access to this script is forbidden.');
@@ -71,7 +72,7 @@ class restore_customcert_activity_task extends restore_activity_task {
     public static function define_decode_contents() {
         $contents = [];
 
-        $contents[] = new restore_decode_content('customcert', ['intro'], 'customcert');
+        $contents[] = new restore_decode_content('customcert', array_merge(['intro'], email_customisation::FIELDS), 'customcert');
 
         return $contents;
     }

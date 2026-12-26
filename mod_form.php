@@ -22,6 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use mod_customcert\service\email_customisation;
 use mod_customcert\service\form_service;
 use mod_customcert\service\pdf_generation_service;
 
@@ -146,6 +147,21 @@ class mod_customcert_mod_form extends moodleform_mod {
             $languages = get_string_manager()->get_list_of_translations();
             $languages = ['' => get_string('forceno')] + $languages;
             $mform->addElement('select', 'language', get_string('forcelanguage'), $languages);
+        }
+
+        if (has_capability('mod/customcert:manageemailmessages', $this->get_context())) {
+            $mform->addElement('header', 'emailmessages', get_string('emailmessages', 'customcert'));
+            $mform->setExpanded('emailmessages', false);
+            $mform->addElement('static', 'emailmessagesinfo', '', get_string('emailmessagesinfo', 'customcert'));
+
+            foreach (email_customisation::FIELDS as $name) {
+                $type = str_ends_with($name, 'subject') ? 'text' : 'textarea';
+                $attributes = $type === 'text' ? ['size' => '64'] : ['rows' => 6, 'cols' => 64];
+                $mform->addElement($type, $name, get_string($name . 'custom', 'customcert'), $attributes);
+                $mform->addHelpButton($name, $name . 'custom', 'customcert');
+                // Kept as entered, as it is escaped when an email is built.
+                $mform->setType($name, PARAM_RAW);
+            }
         }
 
         $this->standard_coursemodule_elements();

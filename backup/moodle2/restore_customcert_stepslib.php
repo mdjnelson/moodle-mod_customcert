@@ -24,6 +24,7 @@
 
 use mod_customcert\local\upgrade\row_migrator;
 use mod_customcert\service\certificate_storage_service;
+use mod_customcert\service\email_customisation;
 
 /**
  * Define the complete customcert structure for restore, with file and id annotations.
@@ -64,6 +65,19 @@ class restore_customcert_activity_structure_step extends restore_activity_struct
         $data->course = $this->get_courseid();
         $data->timecreated = $this->apply_date_offset($data->timecreated);
         $data->timemodified = $this->apply_date_offset($data->timemodified);
+
+        // The email subject and message overrides are only restored for a user who may manage them here.
+        $coursecontext = \context_course::instance($data->course);
+        if (!has_capability('mod/customcert:manageemailmessages', $coursecontext, $this->task->get_userid())) {
+            $dropped = false;
+            foreach (email_customisation::FIELDS as $field) {
+                $dropped = $dropped || trim((string)($data->{$field} ?? '')) !== '';
+                $data->{$field} = null;
+            }
+            if ($dropped) {
+                $this->log(get_string('restoreemailmessagesdropped', 'customcert'), backup::LOG_WARNING);
+            }
+        }
 
         $newitemid = $DB->insert_record('customcert', $data);
 

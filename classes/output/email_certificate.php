@@ -24,6 +24,8 @@
 
 namespace mod_customcert\output;
 
+use context_module;
+use mod_customcert\service\email_customisation;
 use moodle_url;
 use renderable;
 use renderer_base;
@@ -68,6 +70,17 @@ class email_certificate implements renderable, templatable {
     public int $cmid;
 
     /**
+     * @var string[] The customised message templates in order of precedence, the first with content replaces
+     *     the greeting, body and footer.
+     */
+    public array $custommessages;
+
+    /**
+     * @var array The values for the placeholders of a customised message, see {@see email_customisation::render()}.
+     */
+    public array $customvalues;
+
+    /**
      * Constructor.
      *
      * @param bool $isstudent Are we emailing the student?
@@ -76,6 +89,8 @@ class email_certificate implements renderable, templatable {
      * @param string $coursefullname The full name of the course.
      * @param string $certificatename The name of the certificate.
      * @param int $cmid The course module id.
+     * @param string[] $custommessages The customised message templates, in order of precedence.
+     * @param array $customvalues The values for the placeholders of a customised message.
      */
     public function __construct(
         bool $isstudent,
@@ -83,7 +98,9 @@ class email_certificate implements renderable, templatable {
         string $courseshortname,
         string $coursefullname,
         string $certificatename,
-        int $cmid
+        int $cmid,
+        array $custommessages = [],
+        array $customvalues = []
     ) {
         $this->isstudent = $isstudent;
         $this->userfullname = $userfullname;
@@ -91,6 +108,8 @@ class email_certificate implements renderable, templatable {
         $this->coursefullname = $coursefullname;
         $this->certificatename = $certificatename;
         $this->cmid = $cmid;
+        $this->custommessages = $custommessages;
+        $this->customvalues = $customvalues;
     }
 
     #[\Override]
@@ -117,6 +136,24 @@ class email_certificate implements renderable, templatable {
             $data->emailbody = get_string('emailnonstudentbody', 'customcert', $info);
             $data->emailbodyplaintext = get_string('emailnonstudentbodyplaintext', 'customcert', $info);
             $data->emailfooter = get_string('emailnonstudentfooter', 'customcert', $info);
+        }
+
+        if ($this->custommessages) {
+            $context = context_module::instance($this->cmid);
+            foreach ($this->custommessages as $template) {
+                $plaintext = email_customisation::render($template, $this->customvalues, false, $context);
+
+                // A message with no content in the recipient's language is skipped in favour of the next one.
+                if (trim($plaintext) !== '') {
+                    // Use the existing template variables so that theme overrides of the email templates respect the message.
+                    $data->emailgreeting = '';
+                    $data->emailbody = email_customisation::render($template, $this->customvalues, true, $context);
+                    // Moodle converts the text part of an email from HTML, so escape it to keep it as entered.
+                    $data->emailbodyplaintext = htmlspecialchars($plaintext, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                    $data->emailfooter = '';
+                    break;
+                }
+            }
         }
 
         return $data;

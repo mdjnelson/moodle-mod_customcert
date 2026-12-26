@@ -27,6 +27,8 @@ namespace mod_customcert\service;
 use context;
 use core\cron;
 use moodle_page;
+use moodle_url;
+use renderer_base;
 use mod_customcert\download_access;
 use mod_customcert\output\email_certificate;
 use mod_customcert\template;
@@ -212,15 +214,18 @@ final class certificate_email_service {
             $recipientlang = mod_customcert_get_language_to_use($customcert, $user, $customcert->courselang ?? null);
             $switched = mod_customcert_apply_runtime_language($recipientlang);
             try {
-                [$info, $renderable] = $this->prepare_email(true, $customcert, $context, $userfullname);
-
-                $subject = get_string('emailstudentsubject', 'customcert', $info);
-                $message = $textrenderer->render($renderable);
-                $messagehtml = $htmlrenderer->render($renderable);
+                [$subject, $message, $messagehtml] = $this->get_content(
+                    true,
+                    $customcert,
+                    $context,
+                    $userfullname,
+                    $textrenderer,
+                    $htmlrenderer
+                );
                 $senttostudent = email_to_user(
                     $user,
                     $userfrom,
-                    html_entity_decode($subject, ENT_COMPAT),
+                    $subject,
                     $message,
                     $messagehtml,
                     $tempfile,
@@ -246,14 +251,18 @@ final class certificate_email_service {
                 $recipientlang = mod_customcert_get_language_to_use($customcert, $teacher, $customcert->courselang ?? null);
                 $switched = mod_customcert_apply_runtime_language($recipientlang);
                 try {
-                    [$info, $renderable] = $this->prepare_email(false, $customcert, $context, $userfullname);
-                    $subject = get_string('emailnonstudentsubject', 'customcert', $info);
-                    $message = $textrenderer->render($renderable);
-                    $messagehtml = $htmlrenderer->render($renderable);
+                    [$subject, $message, $messagehtml] = $this->get_content(
+                        false,
+                        $customcert,
+                        $context,
+                        $userfullname,
+                        $textrenderer,
+                        $htmlrenderer
+                    );
                     email_to_user(
                         $teacher,
                         $userfrom,
-                        html_entity_decode($subject, ENT_COMPAT),
+                        $subject,
                         $message,
                         $messagehtml,
                         $tempfile,
@@ -272,11 +281,14 @@ final class certificate_email_service {
             foreach ($others as $email) {
                 $email = trim($email);
                 if (validate_email($email)) {
-                    [$info, $renderable] = $this->prepare_email(false, $customcert, $context, $userfullname);
-
-                    $subject = get_string('emailnonstudentsubject', 'customcert', $info);
-                    $message = $textrenderer->render($renderable);
-                    $messagehtml = $htmlrenderer->render($renderable);
+                    [$subject, $message, $messagehtml] = $this->get_content(
+                        false,
+                        $customcert,
+                        $context,
+                        $userfullname,
+                        $textrenderer,
+                        $htmlrenderer
+                    );
 
                     $emailuser = new stdClass();
                     $emailuser->id = -1;
@@ -284,7 +296,7 @@ final class certificate_email_service {
                     email_to_user(
                         $emailuser,
                         $userfrom,
-                        html_entity_decode($subject, ENT_COMPAT),
+                        $subject,
                         $message,
                         $messagehtml,
                         $tempfile,
@@ -295,6 +307,48 @@ final class certificate_email_service {
         }
 
         $this->record_processed($customcert, $issueid, (int)$user->id, $alreadyprocessed, $attemptedstudentsend, $senttostudent);
+    }
+
+    /**
+     * Get the subject, plain text and HTML of an email, in the current language.
+     *
+     * Each of the activity override, the site-wide override and the language strings is used only if it has
+     * content in the current language.
+     *
+     * @param bool $isstudent Whether the email is for the student.
+     * @param stdClass $customcert
+     * @param context $context
+     * @param string $userfullname
+     * @param renderer_base $textrenderer
+     * @param renderer_base $htmlrenderer
+     * @return string[] The subject, plain text and HTML.
+     */
+    private function get_content(
+        bool $isstudent,
+        stdClass $customcert,
+        context $context,
+        string $userfullname,
+        renderer_base $textrenderer,
+        renderer_base $htmlrenderer
+    ): array {
+        [$info, $renderable] = $this->prepare_email($isstudent, $customcert, $context, $userfullname);
+
+        $subject = email_customisation::render_subject(
+            email_customisation::get_templates(
+                $isstudent ? email_customisation::STUDENT_SUBJECT : email_customisation::NONSTUDENT_SUBJECT,
+                $customcert
+            ),
+            $renderable->customvalues,
+            $context
+        );
+        if ($subject === '') {
+            $subject = html_entity_decode(
+                get_string($isstudent ? 'emailstudentsubject' : 'emailnonstudentsubject', 'customcert', $info),
+                ENT_COMPAT
+            );
+        }
+
+        return [$subject, $textrenderer->render($renderable), $htmlrenderer->render($renderable)];
     }
 
     /**
@@ -324,7 +378,18 @@ final class certificate_email_service {
             $courseshortname,
             $coursefullname,
             $certificatename,
-            $context->instanceid
+            $context->instanceid,
+            email_customisation::get_templates(
+                $isstudent ? email_customisation::STUDENT_MESSAGE : email_customisation::NONSTUDENT_MESSAGE,
+                $customcert
+            ),
+            [
+                'userfullname' => $userfullname,
+                'courseshortname' => $courseshortname,
+                'coursefullname' => $coursefullname,
+                'certificatename' => $certificatename,
+                'link' => (new moodle_url('/mod/customcert/view.php', ['id' => $context->instanceid]))->out(false),
+            ]
         );
 
         return [$info, $renderable];

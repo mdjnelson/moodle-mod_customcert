@@ -25,6 +25,7 @@
 defined('MOODLE_INTERNAL') || die;
 
 use mod_customcert\admin_setting_link;
+use mod_customcert\service\email_customisation;
 
 $url = $CFG->wwwroot . '/mod/customcert/verify_certificate.php';
 
@@ -206,6 +207,22 @@ $settings->add(new admin_setting_configcheckbox(
     get_string('preventcopy_desc', 'customcert'),
     0
 ));
+
+$settings->add(new admin_setting_heading(
+    'emailmessages',
+    get_string('emailmessages', 'customcert'),
+    get_string('emailmessagesinfo', 'customcert')
+));
+foreach (email_customisation::FIELDS as $name) {
+    $class = str_ends_with($name, 'subject') ? admin_setting_configtext::class : admin_setting_configtextarea::class;
+    $settings->add(new $class(
+        'customcert/' . $name,
+        get_string($name . 'custom', 'customcert'),
+        get_string($name . 'custom_desc', 'customcert'),
+        '',
+        PARAM_RAW
+    ));
+}
 
 $ADMIN->add('customcert', $settings);
 
