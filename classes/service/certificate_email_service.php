@@ -132,6 +132,8 @@ final class certificate_email_service {
      * @return void
      */
     private function send_issue_as_recipient(int $customcertid, int $issueid): void {
+        global $SESSION;
+
         $customcert = $this->emailrepository->get_customcert_for_email($customcertid);
         if (!$customcert) {
             return;
@@ -158,8 +160,11 @@ final class certificate_email_service {
         $emailteachers = $customcert->emailteachers && !$recipientsemailed;
         $emailothers = !empty($customcert->emailothers) && !$recipientsemailed;
 
-        // Act as the recipient, including for the completion reevaluation when no one is emailed.
-        cron::setup_user($user);
+        // Act as the recipient, including for the completion reevaluation when no one is emailed. Their language
+        // is only applied to their own email, so the site language is kept for the shared values and other addresses.
+        $sessionuser = clone $user;
+        $sessionuser->lang = '';
+        cron::setup_user($sessionuser);
 
         // With no one to email, skip generating the attachment. A copy of the certificate, if kept, is
         // stored when its PDF is first generated, so it is not generated here only to be stored.
@@ -191,6 +196,8 @@ final class certificate_email_service {
         $textrenderer = $page->get_renderer('mod_customcert', 'email', 'textemail');
 
         $originallang = current_language();
+        // Restored by resetting the override, as the original language may not be among the languages the site offers.
+        $originalforcelang = $SESSION->forcelang ?? '';
         $userfullname = fullname($user);
         $info->userfullname = $userfullname;
 
@@ -213,37 +220,39 @@ final class certificate_email_service {
         if ($emailstudent) {
             $attemptedstudentsend = true;
             $recipientlang = mod_customcert_get_language_to_use($customcert, $user, $customcert->courselang ?? null);
-            $switched = mod_customcert_apply_runtime_language($recipientlang);
-            if ($switched) {
-                // This is a failsafe -- if an exception triggers during the template rendering, this should still execute.
-                // Preventing a user from getting trapped with the wrong language.
-                core_shutdown_manager::register_function('force_current_language', [$originallang]);
-            }
+            try {
+                $switched = mod_customcert_apply_runtime_language($recipientlang);
+                if ($switched) {
+                    // This is a failsafe -- if an exception triggers during the template rendering, this should still execute.
+                    // Preventing a user from getting trapped with the wrong language.
+                    core_shutdown_manager::register_function('force_current_language', [$originalforcelang]);
+                }
 
-            $renderable = new email_certificate(
-                true,
-                $userfullname,
-                $courseshortname,
-                $coursefullname,
-                $certificatename,
-                $context->instanceid
-            );
+                $renderable = new email_certificate(
+                    true,
+                    $userfullname,
+                    $courseshortname,
+                    $coursefullname,
+                    $certificatename,
+                    $context->instanceid
+                );
 
-            $subject = get_string('emailstudentsubject', 'customcert', $info);
-            $message = $textrenderer->render($renderable);
-            $messagehtml = $htmlrenderer->render($renderable);
-            $senttostudent = email_to_user(
-                $user,
-                $userfrom,
-                html_entity_decode($subject, ENT_COMPAT),
-                $message,
-                $messagehtml,
-                $tempfile,
-                $filename
-            );
-
-            if ($recipientlang !== $originallang) {
-                mod_customcert_apply_runtime_language($originallang);
+                $subject = get_string('emailstudentsubject', 'customcert', $info);
+                $message = $textrenderer->render($renderable);
+                $messagehtml = $htmlrenderer->render($renderable);
+                $senttostudent = email_to_user(
+                    $user,
+                    $userfrom,
+                    html_entity_decode($subject, ENT_COMPAT),
+                    $message,
+                    $messagehtml,
+                    $tempfile,
+                    $filename
+                );
+            } finally {
+                if ($recipientlang !== $originallang) {
+                    force_current_language($originalforcelang);
+                }
             }
         }
 
@@ -267,28 +276,30 @@ final class certificate_email_service {
 
             foreach ($teachers as $teacher) {
                 $recipientlang = mod_customcert_get_language_to_use($customcert, $teacher, $customcert->courselang ?? null);
-                $switched = mod_customcert_apply_runtime_language($recipientlang);
-                if ($switched) {
-                    // This is a failsafe -- if an exception triggers during the template rendering, this should still execute.
-                    // Preventing a user from getting trapped with the wrong language.
-                    core_shutdown_manager::register_function('force_current_language', [$originallang]);
-                }
+                try {
+                    $switched = mod_customcert_apply_runtime_language($recipientlang);
+                    if ($switched) {
+                        // This is a failsafe -- if an exception triggers during the template rendering, this should still execute.
+                        // Preventing a user from getting trapped with the wrong language.
+                        core_shutdown_manager::register_function('force_current_language', [$originalforcelang]);
+                    }
 
-                $subject = get_string('emailnonstudentsubject', 'customcert', $info);
-                $message = $textrenderer->render($renderable);
-                $messagehtml = $htmlrenderer->render($renderable);
-                email_to_user(
-                    $teacher,
-                    $userfrom,
-                    html_entity_decode($subject, ENT_COMPAT),
-                    $message,
-                    $messagehtml,
-                    $tempfile,
-                    $filename
-                );
-
-                if ($recipientlang !== $originallang) {
-                    mod_customcert_apply_runtime_language($originallang);
+                    $subject = get_string('emailnonstudentsubject', 'customcert', $info);
+                    $message = $textrenderer->render($renderable);
+                    $messagehtml = $htmlrenderer->render($renderable);
+                    email_to_user(
+                        $teacher,
+                        $userfrom,
+                        html_entity_decode($subject, ENT_COMPAT),
+                        $message,
+                        $messagehtml,
+                        $tempfile,
+                        $filename
+                    );
+                } finally {
+                    if ($recipientlang !== $originallang) {
+                        force_current_language($originalforcelang);
+                    }
                 }
             }
         }
