@@ -84,21 +84,29 @@ export function clientToPagePoint(clientPx: number, originClientPx: number, scal
 
 /**
  * The zoom factor at which the whole page width fits the available width, never enlarging
- * the page beyond its actual size. It may be lower than the manual zoom minimum.
+ * the page beyond its actual size. It may be lower than the manual zoom minimum. When the
+ * available height is given and known, the whole page height must fit it as well.
  *
  * @param availableWidthPx Width available for the page in CSS pixels.
  * @param page Page geometry in millimetres.
+ * @param availableHeightPx Height available for the page in CSS pixels; ignored when unknown (zero or less).
  * @returns Zoom factor, or 1 when the available width is unknown.
  */
-export function fitZoom(availableWidthPx: number, page: CertificatePage): number {
+export function fitZoom(availableWidthPx: number, page: CertificatePage, availableHeightPx = 0): number {
     const pageWidthPx = mmToPx(page.width);
     if (availableWidthPx <= 0 || pageWidthPx <= 0) {
         return 1;
     }
 
+    const pageHeightPx = mmToPx(page.height);
+    let ratio = availableWidthPx / pageWidthPx;
+    if (availableHeightPx > 0 && pageHeightPx > 0) {
+        ratio = Math.min(ratio, availableHeightPx / pageHeightPx);
+    }
+
     // Rounded down to a whole percentage so the scaled page never overflows by a fraction of a pixel.
     // Fitting may go below the manual zoom minimum so large pages still fit narrow screens.
-    return Math.max(ZOOM_FIT_MIN, Math.min(1, Math.floor((availableWidthPx / pageWidthPx) * 100) / 100));
+    return Math.max(ZOOM_FIT_MIN, Math.min(1, Math.floor(ratio * 100) / 100));
 }
 
 /**

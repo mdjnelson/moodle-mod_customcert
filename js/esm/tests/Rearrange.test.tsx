@@ -20,8 +20,11 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import * as Ajax from '@moodle/lms/core/ajax';
+import * as stringUtils from '@moodle/lms/core/stringUtils';
 import Rearrange from '../src/Rearrange';
 import type {RearrangeProps, SaveElementResult} from '../src/types';
 import * as repository from '../src/repository';
@@ -94,6 +97,15 @@ function listItem(id: number): HTMLElement {
 }
 
 /**
+ * Returns the Edit element button, which belongs to the position inspector and is replaced when the selection changes.
+ *
+ * @returns Edit element button.
+ */
+function editButton(): HTMLElement {
+    return screen.getByRole('button', {name: 'Edit element'});
+}
+
+/**
  * Returns the ids of the canvas nodes in DOM (stacking) order.
  *
  * @returns Element ids.
@@ -129,10 +141,17 @@ describe('Rearrange', () => {
         mockString('noelementsonpage', 'mod_customcert', 'There are no elements on this page.');
         mockString('noelementselected', 'mod_customcert', 'No element selected.');
         mockString('selectedelement', 'mod_customcert', 'Selected element: {$a}');
+        mockString('positionxmm', 'mod_customcert', 'X (mm)');
+        mockString('positionymm', 'mod_customcert', 'Y (mm)');
+        mockString('positioninvalid', 'mod_customcert', 'Enter a whole number of millimetres.');
         mockString('zoom', 'mod_customcert', 'Zoom');
         mockString('zoomin', 'mod_customcert', 'Zoom in');
         mockString('zoomout', 'mod_customcert', 'Zoom out');
+        mockString('zoomfitpage', 'mod_customcert', 'Fit to page');
         mockString('zoomfitwidth', 'mod_customcert', 'Fit to width');
+        mockString('zoomactualsize', 'mod_customcert', 'Actual size');
+        mockString('zoomcustom', 'mod_customcert', 'Custom');
+        mockString('zoommode', 'mod_customcert', 'Zoom mode');
         mockString('zoompercent', 'mod_customcert', '{$a}%');
         mockString('positionsunsaved', 'mod_customcert', 'Unsaved changes');
         mockString('positionssaving', 'mod_customcert', 'Saving...');
@@ -518,7 +537,7 @@ describe('Rearrange', () => {
 
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            fireEvent.click(screen.getByRole('button', {name: '100%'}));
+            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom mode'}), {target: {value: 'actual'}});
             fireEvent.click(listItem(12));
             nudge(12);
             expect(saveStatus()).toBe('Unsaved changes');
@@ -1128,6 +1147,7 @@ describe('Rearrange', () => {
                 ['position', 'positionxmm', 'positionymm', 'positionreftopleft', 'positionreftopcenter', 'positionreftopright',
                     'positionconstrained', 'positioninvalid', 'positionoutofbounds', 'positionnoselection',
                 ].forEach(key => mockString(key, 'mod_customcert', key));
+                mockString('positioninvalid', 'mod_customcert', 'Enter a whole number of millimetres.');
             });
 
             /**
@@ -1990,13 +2010,12 @@ describe('Rearrange', () => {
         it('deselects from the list, with Escape and by clicking empty page space', async() => {
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            const editButton = screen.getByRole('button', {name: 'Edit element'});
 
             fireEvent.click(listItem(11));
-            expect(editButton).not.toBeDisabled();
+            expect(editButton()).not.toBeDisabled();
             fireEvent.click(listItem(11));
             expect(canvasNode(11)).not.toHaveClass('is-selected');
-            expect(editButton).toBeDisabled();
+            expect(editButton()).toBeDisabled();
 
             fireEvent.click(canvasNode(11));
             fireEvent.keyDown(canvasNode(11), {key: 'Escape'});
@@ -2043,6 +2062,7 @@ describe('Rearrange', () => {
             HTMLElement.prototype.scrollIntoView = scrollIntoView;
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
+            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom mode'}), {target: {value: 'actual'}});
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
             jest.spyOn(wrap, 'getBoundingClientRect').mockReturnValue({
                 top: 0,
@@ -2076,13 +2096,70 @@ describe('Rearrange', () => {
             Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
         });
 
+        it('does not scroll the canvas to an element beyond the page in Fit to page, so the whole page stays in view', async() => {
+            const scrollIntoView = jest.fn();
+            HTMLElement.prototype.scrollIntoView = scrollIntoView;
+            render(<Rearrange {...baseProps} elements={[{...baseProps.elements[0], posy: 400}, baseProps.elements[1]]} />);
+            await screen.findByRole('list');
+            const mode = screen.getByRole('combobox', {name: 'Zoom mode'});
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            jest.spyOn(wrap, 'getBoundingClientRect').mockReturnValue({top: 0, bottom: 500, left: 0, right: 300} as DOMRect);
+            // An element placed below the page, outside the canvas.
+            jest.spyOn(canvasNode(11), 'getBoundingClientRect').mockReturnValue(
+                {top: 700, bottom: 720, left: 10, right: 60} as DOMRect,
+            );
+            expect(mode).toHaveValue('page');
+
+            fireEvent.click(listItem(11));
+            expect(scrollIntoView).not.toHaveBeenCalled();
+            expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+            expect(canvasNode(11)).toHaveClass('is-selected');
+            expect(wrap.scrollTop).toBe(0);
+            fireEvent.click(listItem(11));
+
+            // Other zoom modes still reveal an element the canvas hides.
+            fireEvent.change(mode, {target: {value: 'width'}});
+            fireEvent.click(listItem(11));
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        });
+
+        it('still scrolls the browser window to an on-page element below the fold in Fit to page', async() => {
+            const scrollIntoView = jest.fn();
+            HTMLElement.prototype.scrollIntoView = scrollIntoView;
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            expect(screen.getByRole('combobox', {name: 'Zoom mode'})).toHaveValue('page');
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            // The canvas shows the whole page, but the browser window ends above the element.
+            jest.spyOn(wrap, 'getBoundingClientRect').mockReturnValue(
+                {top: 0, bottom: window.innerHeight + 500, left: 0, right: 300} as DOMRect,
+            );
+            jest.spyOn(canvasNode(11), 'getBoundingClientRect').mockReturnValue(
+                {top: window.innerHeight + 100, bottom: window.innerHeight + 120, left: 10, right: 60} as DOMRect,
+            );
+
+            fireEvent.click(listItem(11));
+
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(scrollIntoView).toHaveBeenCalledWith({block: 'nearest', inline: 'nearest'});
+            expect(canvasNode(11)).toHaveClass('is-selected');
+
+            // The canvas itself is brought back to its origin if the browser panned it.
+            Object.defineProperty(wrap, 'scrollTop', {value: 90, writable: true, configurable: true});
+            fireEvent.scroll(wrap);
+            expect(wrap.scrollTop).toBe(0);
+
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        });
+
         it('selects an element when it is dragged or nudged, keeping the list and Edit action in sync', async() => {
             HTMLElement.prototype.setPointerCapture = jest.fn();
             HTMLElement.prototype.releasePointerCapture = jest.fn();
             HTMLElement.prototype.hasPointerCapture = jest.fn(() => true);
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            const editButton = screen.getByRole('button', {name: 'Edit element'});
             const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
 
             act(() => {
@@ -2090,7 +2167,7 @@ describe('Rearrange', () => {
                 canvasNode(12).dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 90, clientY: 40}));
             });
             expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
-            expect(editButton).not.toBeDisabled();
+            expect(editButton()).not.toBeDisabled();
             act(() => {
                 canvasNode(12).dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 90, clientY: 40}));
             });
@@ -2132,17 +2209,17 @@ describe('Rearrange', () => {
             });
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            const editButton = screen.getByRole('button', {name: 'Edit element'});
-            expect(editButton).toBeDisabled();
-            expect(editButton).toHaveAccessibleDescription('No element selected.');
+            expect(editButton()).toBeDisabled();
+            expect(editButton()).toHaveAccessibleDescription('No element selected.');
 
             fireEvent.click(canvasNode(12));
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-            expect(editButton).toHaveAccessibleDescription('Selected element: Student name');
+            expect(editButton()).toHaveAccessibleDescription('Selected element: Student name');
 
-            editButton.focus();
+            const button = editButton();
+            button.focus();
             await act(async() => {
-                fireEvent.click(editButton);
+                fireEvent.click(button);
             });
 
             expect(await screen.findByRole('dialog')).toBeInTheDocument();
@@ -2158,7 +2235,7 @@ describe('Rearrange', () => {
             });
 
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-            expect(editButton).toHaveFocus();
+            expect(button).toHaveFocus();
             expect(canvasNode(12)).toHaveClass('is-selected');
         });
     });
@@ -2504,12 +2581,11 @@ describe('Rearrange', () => {
             const workspace = document.querySelector('.rearrange-workspace') as HTMLElement;
             const order = Array.from(workspace.querySelectorAll<HTMLElement>('button, input, [tabindex]'));
             const position = (node: HTMLElement) => order.indexOf(node);
-            const zoomIn = screen.getByRole('button', {name: 'Zoom in'});
 
             expect(position(listItem(12))).toBeLessThan(position(coordinate('X (mm)')));
             expect(position(coordinate('X (mm)'))).toBeLessThan(position(coordinate('Y (mm)')));
-            expect(position(coordinate('Y (mm)'))).toBeLessThan(position(zoomIn));
-            expect(position(zoomIn)).toBeLessThan(position(canvasNode(11)));
+            expect(position(coordinate('Y (mm)'))).toBeLessThan(position(editButton()));
+            expect(position(editButton())).toBeLessThan(position(canvasNode(11)));
             expect(order.every(node => node.tabIndex <= 0)).toBe(true);
         });
 
@@ -2685,6 +2761,382 @@ describe('Rearrange', () => {
         });
     });
 
+    describe('editor layout', () => {
+        beforeEach(() => {
+            mockString('canvastools', 'mod_customcert', 'Canvas tools');
+            mockString('showguides', 'mod_customcert', 'Show guides');
+            mockString('pagesize', 'mod_customcert', '210 \u{00D7} 297 mm');
+            mockString('undo', 'mod_customcert', 'Undo');
+            mockString('redo', 'mod_customcert', 'Redo');
+            mockString('position', 'mod_customcert', 'Position');
+            mockString('positionxmm', 'mod_customcert', 'X (mm)');
+            mockString('positionymm', 'mod_customcert', 'Y (mm)');
+            mockString('positionnoselection', 'mod_customcert', 'Select an element to set its position.');
+            mockString('positionreftopleft', 'mod_customcert', 'Measured to the top-left corner of the element.');
+            mockString('positionreftopcenter', 'mod_customcert', 'Measured to the centre of the top edge of the element.');
+            mockString('positionrefpoint', 'mod_customcert', 'Reference point');
+            mockString('positionpointtopleft', 'mod_customcert', 'Top left');
+            mockString('positionpointtopcenter', 'mod_customcert', 'Top centre');
+            mockString('positionhintnudge', 'mod_customcert', 'Arrow keys: move 1 mm');
+            mockString('positionhintnudgelarge', 'mod_customcert', 'Shift + arrow keys: move 5 mm');
+        });
+
+        /**
+         * Returns the Position panel.
+         *
+         * @returns Panel node.
+         */
+        function inspector(): HTMLElement {
+            return screen.getByRole('heading', {name: 'Position'}).closest('section') as HTMLElement;
+        }
+
+        it('separates the document actions from the canvas tools', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const actions = document.querySelector('.rearrange-actions') as HTMLElement;
+            const tools = screen.getByRole('toolbar', {name: 'Canvas tools'});
+
+            expect(within(actions).getAllByRole('button').map(button => button.textContent))
+                .toEqual(['Cancel', 'Save and continue', 'Save and close']);
+            expect(actions.querySelector('.rearrange-save-status')).not.toBeNull();
+            expect(within(actions).queryByRole('button', {name: 'Edit element'})).not.toBeInTheDocument();
+            expect(within(tools).getByRole('button', {name: 'Undo'})).toBeInTheDocument();
+            expect(within(tools).getByRole('button', {name: 'Redo'})).toBeInTheDocument();
+            expect(within(tools).getByRole('group', {name: 'Zoom'})).toBeInTheDocument();
+            expect(within(tools).getByRole('switch', {name: 'Show guides'})).toBeChecked();
+            expect(within(tools).queryByRole('button', {name: /^Save/u})).not.toBeInTheDocument();
+            expect(actions.closest('.rearrange-header')).toBe(tools.closest('.rearrange-header'));
+        });
+
+        it('lays out the Elements panel, the Position panel and the canvas as one workspace', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const workspace = document.querySelector('.rearrange-workspace') as HTMLElement;
+
+            expect(Array.from(workspace.children).map(child => child.className.split(' ')[0])).toEqual([
+                'rearrange-elements-panel',
+                'rearrange-position-inspector',
+                'rearrange-canvas-column',
+            ]);
+        });
+
+        it('keeps the Elements panel compact, with no selected element paragraph or permanent type picker', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const panel = screen.getByRole('heading', {name: 'Elements'}).closest('section') as HTMLElement;
+            fireEvent.click(listItem(12));
+
+            expect(within(panel).queryByRole('combobox')).not.toBeInTheDocument();
+            expect(within(panel).queryByText(/Selected element/u)).not.toBeInTheDocument();
+            expect(within(panel).getByRole('button', {name: 'Add element'})).toBeInTheDocument();
+            // The selection is still announced.
+            expect(screen.getByText('Selected element: Student name')).toHaveAttribute('aria-live', 'polite');
+        });
+
+        it('announces selection changes in one live region that stays mounted', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const status = screen.getByText('No element selected.');
+            expect(status).toHaveAttribute('aria-live', 'polite');
+
+            fireEvent.click(listItem(12));
+            // The Position panel is replaced when the selection changes, so the announcement must not be inside it.
+            expect(inspector()).not.toContainElement(status);
+            expect(status).toBeInTheDocument();
+            expect(status).toHaveTextContent('Selected element: Student name');
+            expect(screen.getByRole('button', {name: 'Edit element'})).toHaveAttribute('aria-describedby', status.id);
+
+            fireEvent.click(canvasNode(11));
+            expect(status).toBeInTheDocument();
+            expect(status).toHaveTextContent('Selected element: Title text');
+
+            fireEvent.click(listItem(11));
+            expect(status).toBeInTheDocument();
+            expect(status).toHaveTextContent('No element selected.');
+            expect(screen.getAllByText(/Selected element|No element selected/u)).toEqual([status]);
+        });
+
+        it('lets long element type names wrap inside a type list bounded by the panel', async() => {
+            const rules = (selector: string) => {
+                const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+                const match = new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`, 'u').exec(css);
+
+                return match?.[1] ?? '';
+            };
+
+            expect(rules('.rearrange-add-menu-item')).toMatch(/white-space:\s*normal/u);
+            expect(rules('.rearrange-add-menu')).toMatch(/inset-inline:\s*0/u);
+            expect(rules('.rearrange-add-menu')).toMatch(/min-width:\s*0/u);
+            render(<Rearrange {...baseProps} elementtypes={[{type: 'long', label: 'A very long element type name '.repeat(4)}]} />);
+            await screen.findByRole('list');
+            fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+
+            expect(screen.getByRole('list', {name: 'Element type'}).closest('.rearrange-panel-header')).not.toBeNull();
+        });
+
+        it('shows the selected element, its Edit element action and a compact reference point together in Position', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            expect(within(inspector()).getByText('Select an element to set its position.')).toBeInTheDocument();
+            expect(within(inspector()).getByRole('button', {name: 'Edit element'})).toBeDisabled();
+
+            fireEvent.click(listItem(12));
+            const panel = inspector();
+            expect(panel.querySelector('.rearrange-position-name')).toHaveTextContent('Student name');
+            expect(within(panel).getByRole('button', {name: 'Edit element'})).toBeEnabled();
+            expect(await within(panel).findByText('Reference point')).toBeInTheDocument();
+            expect(within(panel).getByText('Top centre', {selector: '.rearrange-position-refpoint-name'})).toBeInTheDocument();
+            // The full explanation is help text for the fields, not always-visible text.
+            const help = within(panel).getByText('Measured to the centre of the top edge of the element.');
+            expect(help).toHaveClass('visually-hidden');
+            expect(within(panel).getByRole('spinbutton', {name: 'X (mm)'})).toHaveAccessibleDescription(
+                expect.stringContaining('Measured to the centre of the top edge of the element.'),
+            );
+            expect(within(panel).getByText('Arrow keys: move 1 mm')).toBeInTheDocument();
+            expect(within(panel).getByText('Shift + arrow keys: move 5 mm')).toBeInTheDocument();
+        });
+
+        it('keeps the Position panel the same shape when nothing, or something, is selected', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const shape = () => Array.from(inspector().querySelectorAll('*')).map(node => node.tagName);
+            const none = shape();
+
+            fireEvent.click(listItem(11));
+            expect(shape()).toEqual(none);
+            fireEvent.click(listItem(11));
+            expect(shape()).toEqual(none);
+        });
+
+        it('shows an element name that is unnamed or long in full as a tooltip', async() => {
+            const name = 'A very long element name that is certainly longer than the panel is wide, to check it wraps';
+            render(<Rearrange {...baseProps} elements={[{...baseProps.elements[0], name}]} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+
+            expect(inspector().querySelector('.rearrange-position-name')).toHaveAttribute('title', name);
+        });
+
+        it('shows and hides the margin guides without changing the page or the elements', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const pdf = document.getElementById('pdf') as HTMLElement;
+            const style = pdf.style.cssText;
+            const {left, top} = canvasNode(11).style;
+            const toggle = screen.getByRole('switch', {name: 'Show guides'});
+
+            expect(document.querySelectorAll('.rearrange-margin-guide')).toHaveLength(2);
+
+            fireEvent.click(toggle);
+            expect(toggle).not.toBeChecked();
+            expect(document.querySelectorAll('.rearrange-margin-guide')).toHaveLength(0);
+            expect(pdf.style.cssText).toBe(style);
+            expect(canvasNode(11).style.left).toBe(left);
+            expect(canvasNode(11).style.top).toBe(top);
+            expect(document.querySelector('.rearrange-save-status-text')).toHaveTextContent('');
+
+            fireEvent.click(toggle);
+            expect(document.querySelectorAll('.rearrange-margin-guide')).toHaveLength(2);
+        });
+
+        it('keeps the Edit element button mounted, and focused, as the selection changes through undo', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+            fireEvent.click(listItem(12));
+            const button = editButton();
+            button.focus();
+
+            fireEvent.keyDown(button, {key: 'z', ctrlKey: true});
+
+            // The undo selects the element it moved back, but the button and its focus are not replaced.
+            expect(canvasNode(11)).toHaveClass('is-selected');
+            expect(editButton()).toBe(button);
+            expect(button).toBeEnabled();
+            expect(button).toHaveFocus();
+
+            fireEvent.click(document.getElementById('pdf') as HTMLElement);
+            expect(editButton()).toBe(button);
+            expect(button).toBeDisabled();
+        });
+
+        it('drops unconfirmed typed values when another element is selected, without replacing the panel', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            const panel = inspector();
+            const x = screen.getByRole('spinbutton', {name: 'X (mm)'}) as HTMLInputElement;
+            fireEvent.change(x, {target: {value: '77'}});
+            expect(x.value).toBe('77');
+
+            fireEvent.click(listItem(12));
+
+            expect(inspector()).toBe(panel);
+            expect(screen.getByRole('spinbutton', {name: 'X (mm)'})).toBe(x);
+            expect(x.value).toBe('40');
+        });
+
+        it('keeps X and Y editable while positions are saving, and only holds back Edit element', async() => {
+            let finish: () => void = () => undefined;
+            jest.spyOn(repository, 'savePositions').mockImplementation(() => new Promise<void>(resolve => {
+                finish = resolve;
+            }));
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            const x = screen.getByRole('spinbutton', {name: 'X (mm)'});
+            expect(x).toBeEnabled();
+            expect(screen.getByRole('spinbutton', {name: 'Y (mm)'})).toBeEnabled();
+            expect(editButton()).toBeDisabled();
+            fireEvent.change(x, {target: {value: '30'}});
+            fireEvent.keyDown(x, {key: 'Enter'});
+            expect(canvasNode(11).style.left).toBe(`${30 * 3.779527559055}px`);
+
+            await act(async() => {
+                finish();
+            });
+            expect(editButton()).toBeEnabled();
+        });
+
+        it('lets the toolbar groups and the zoom mode select shrink instead of widening the page', () => {
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const rules = (selector: string) => new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`, 'u')
+                .exec(css)?.[1] ?? '';
+
+            expect(rules('.rearrange-toolbar')).toMatch(/flex-wrap:\s*wrap/u);
+            expect(rules('.rearrange-zoom-controls')).toMatch(/flex-wrap:\s*wrap/u);
+            expect(rules('.rearrange-zoom-controls')).toMatch(/max-width:\s*100%/u);
+            expect(rules('.rearrange-zoom-controls')).toMatch(/min-width:\s*0/u);
+            expect(rules('.rearrange-zoom-mode')).toMatch(/max-width:\s*100%/u);
+            expect(rules('.rearrange-zoom-mode')).toMatch(/min-width:\s*0/u);
+        });
+
+        it('keeps previews wholly beyond the page out of the canvas tab order in Fit to page only', async() => {
+            const props = {
+                ...baseProps,
+                elements: [
+                    baseProps.elements[0],
+                    {...baseProps.elements[1], id: 13, name: 'Below the page', posx: 20, posy: 400},
+                    {...baseProps.elements[1], id: 14, name: 'Right of the page', posx: 300, posy: 20},
+                ],
+            };
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+            const mode = screen.getByRole('combobox', {name: 'Zoom mode'});
+
+            expect(canvasNode(11).tabIndex).toBe(0);
+            expect(canvasNode(13).tabIndex).toBe(-1);
+            expect(canvasNode(14).tabIndex).toBe(-1);
+            // They remain selectable from the Elements list, which is still in the tab order.
+            expect(listItem(13).tabIndex).toBe(0);
+            fireEvent.click(listItem(13));
+            expect(canvasNode(13)).toHaveClass('is-selected');
+            expect(screen.getByRole('spinbutton', {name: 'Y (mm)'})).toHaveValue(400);
+
+            fireEvent.change(mode, {target: {value: 'width'}});
+            expect(canvasNode(13).tabIndex).toBe(0);
+            expect(canvasNode(14).tabIndex).toBe(0);
+
+            fireEvent.change(mode, {target: {value: 'page'}});
+            expect(canvasNode(13).tabIndex).toBe(-1);
+            expect(canvasNode(11).tabIndex).toBe(0);
+        });
+
+        it('lets the canvas shrink below a fitted page in short windows, and unsticks the header there', () => {
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const heights = Array.from(css.matchAll(/--rearrange-canvas-height:\s*([^;]+);/gu), match => match[1]);
+            const short = /@media \(max-height:\s*32rem\)\s*\{[^{]*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
+
+            expect(heights[1]).toMatch(/^clamp\(10rem,\s*calc\(100vh - 14rem\),\s*56rem\)$/u);
+            expect(short).toMatch(/position:\s*static/u);
+        });
+
+        it('sizes the canvas from the viewport height left below the header, so Fit to page fits short windows', () => {
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const heights = Array.from(css.matchAll(/--rearrange-canvas-height:\s*([^;]+);/gu), match => match[1]);
+
+            // Narrow editors, where the header is not sticky, and wider ones, where it is.
+            expect(heights).toHaveLength(2);
+            // Both are limited by the viewport height, so Fit to page is not clipped in a short, narrow window either.
+            expect(heights[0]).toMatch(/^clamp\(10rem,\s*min\(60vh,\s*40rem\),\s*calc\(100vh - 8rem\)\)$/u);
+            expect(heights[1]).toMatch(/calc\(100vh - 14rem\)/u);
+            expect(heights[1]).not.toMatch(/75vh|22rem/u);
+        });
+
+        it('does not let the canvas trap wheel scrolling in Fit to page, and scrolls in the other zoom modes', async() => {
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const rules = (selector: string) => new RegExp(`${selector.replace(/\./gu, '\\.')}\\s*\\{([^}]*)\\}`, 'u')
+                .exec(css)?.[1] ?? '';
+            // Something placed beyond the page makes the canvas overflow.
+            render(<Rearrange {...baseProps} elements={[{...baseProps.elements[0], posy: 400}]} />);
+            await screen.findByRole('list');
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            const mode = screen.getByRole('combobox', {name: 'Zoom mode'});
+
+            expect(wrap).toHaveClass('is-fit-page');
+            expect(rules('.rearrange-canvas-wrap.is-fit-page')).toMatch(/overflow:\s*hidden/u);
+            expect(rules('.rearrange-canvas-wrap')).toMatch(/overflow:\s*auto/u);
+
+            fireEvent.change(mode, {target: {value: 'width'}});
+            expect(wrap).not.toHaveClass('is-fit-page');
+            fireEvent.change(mode, {target: {value: 'actual'}});
+            expect(wrap).not.toHaveClass('is-fit-page');
+            fireEvent.change(mode, {target: {value: 'page'}});
+            expect(wrap).toHaveClass('is-fit-page');
+        });
+
+        it('keeps the canvas at its origin in Fit to page when focus or the user pans it, but not at other zooms', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            const mode = screen.getByRole('combobox', {name: 'Zoom mode'});
+            // jsdom does not scroll, so keep the scroll position as a plain property, like a browser would.
+            Object.defineProperty(wrap, 'scrollTop', {value: 0, writable: true, configurable: true});
+            Object.defineProperty(wrap, 'scrollLeft', {value: 0, writable: true, configurable: true});
+            expect(mode).toHaveValue('page');
+
+            // The browser pans the canvas to a focused element beyond the page.
+            canvasNode(11).focus();
+            wrap.scrollTop = 175;
+            wrap.scrollLeft = 20;
+            fireEvent.scroll(wrap);
+            expect(wrap.scrollTop).toBe(0);
+            expect(wrap.scrollLeft).toBe(0);
+            expect(canvasNode(11)).toHaveFocus();
+            expect(within(screen.getByRole('group', {name: 'Zoom'})).getByText('100%')).toBeInTheDocument();
+
+            fireEvent.change(mode, {target: {value: 'actual'}});
+            wrap.scrollTop = 175;
+            fireEvent.scroll(wrap);
+            expect(wrap.scrollTop).toBe(175);
+        });
+
+        it('keeps the keyboard hints readable, with the nudge distances, if the language strings cannot be loaded', async() => {
+            jest.spyOn(stringUtils, 'getStrings').mockRejectedValue(new Error('Strings unavailable'));
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+
+            const panel = inspector();
+            expect(within(panel).getByText('Arrow keys: move 1 mm')).toBeInTheDocument();
+            expect(within(panel).getByText('Shift + arrow keys: move 5 mm')).toBeInTheDocument();
+            expect(panel).not.toHaveTextContent('{$a}');
+        });
+
+        it('shows the page size under the page', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+
+            expect(document.querySelector('.rearrange-canvas-column .rearrange-page-size'))
+                .toHaveTextContent('210 \u{00D7} 297 mm');
+        });
+    });
+
     describe('zoom', () => {
         let clientWidth: jest.SpyInstance;
 
@@ -2719,7 +3171,7 @@ describe('Rearrange', () => {
 
             // 210 mm is about 793.7 px, so the page is shown at 50%.
             expect(within(controls).getByText('50%')).toBeInTheDocument();
-            expect(within(controls).getByRole('button', {name: 'Fit to width'})).toHaveAttribute('aria-pressed', 'true');
+            expect(within(controls).getByRole('combobox', {name: 'Zoom mode'})).toHaveValue('page');
             expect(document.getElementById('pdf')).toHaveStyle({transform: 'scale(0.5)', width: '210mm', height: '297mm'});
             expect(parseFloat(sizer().style.width)).toBeCloseTo(210 * 3.779527559055 * 0.5);
             expect(parseFloat(sizer().style.height)).toBeCloseTo(297 * 3.779527559055 * 0.5);
@@ -2785,7 +3237,7 @@ describe('Rearrange', () => {
                     return style;
                 }
 
-                return {paddingLeft: '10px', paddingRight: '10px'} as CSSStyleDeclaration;
+                return {paddingLeft: '10px', paddingRight: '10px', paddingTop: '0px', paddingBottom: '0px'} as CSSStyleDeclaration;
             });
 
             try {
@@ -2798,19 +3250,21 @@ describe('Rearrange', () => {
             }
         });
 
-        it('zooms in, out, to 100% and back to fit from the controls', async() => {
+        it('zooms in, out, to actual size and back to fit from the controls', async() => {
             const controls = await renderWithWidth(400);
             const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
             const zoomIn = within(controls).getByRole('button', {name: 'Zoom in'});
             const zoomOut = within(controls).getByRole('button', {name: 'Zoom out'});
-            const fit = within(controls).getByRole('button', {name: 'Fit to width'});
+            const mode = within(controls).getByRole('combobox', {name: 'Zoom mode'});
 
             fireEvent.click(zoomIn);
             expect(level).toHaveTextContent('75%');
-            expect(fit).toHaveAttribute('aria-pressed', 'false');
+            expect(mode).toHaveValue('custom');
+            expect(within(mode).getByRole('option', {name: 'Custom'})).toBeDisabled();
 
-            fireEvent.click(within(controls).getByRole('button', {name: '100%'}));
+            fireEvent.change(mode, {target: {value: 'actual'}});
             expect(level).toHaveTextContent('100%');
+            expect(mode).toHaveValue('actual');
             expect((document.getElementById('pdf') as HTMLElement).style.transform).toBe('');
 
             fireEvent.click(zoomIn);
@@ -2830,9 +3284,98 @@ describe('Rearrange', () => {
             expect(zoomOut).toHaveAttribute('aria-disabled', 'true');
             expect(zoomIn).toHaveAttribute('aria-disabled', 'false');
 
-            fireEvent.click(fit);
+            fireEvent.change(mode, {target: {value: 'page'}});
             expect(level).toHaveTextContent('50%');
-            expect(fit).toHaveAttribute('aria-pressed', 'true');
+            expect(mode).toHaveValue('page');
+        });
+
+        it('shows the top of the page again when Fit to page is chosen after scrolling at a larger zoom', async() => {
+            const controls = await renderWithWidth(400);
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            const mode = within(controls).getByRole('combobox', {name: 'Zoom mode'});
+            // jsdom does not scroll, so keep the scroll position as a plain property, like a browser would.
+            Object.defineProperty(wrap, 'scrollTop', {value: 0, writable: true, configurable: true});
+            Object.defineProperty(wrap, 'scrollLeft', {value: 0, writable: true, configurable: true});
+
+            fireEvent.change(mode, {target: {value: 'actual'}});
+            wrap.scrollTop = 119;
+            wrap.scrollLeft = 30;
+            fireEvent.change(mode, {target: {value: 'page'}});
+
+            expect(wrap.scrollTop).toBe(0);
+            expect(wrap.scrollLeft).toBe(0);
+            expect(within(controls).getByText('50%')).toBeInTheDocument();
+        });
+
+        it('shows one zoom percentage, with Fit to page, Fit to width and Actual size as the modes', async() => {
+            const controls = await renderWithWidth(400);
+
+            expect(within(controls).getAllByText(/\d+%/u)).toHaveLength(1);
+            expect(within(controls).queryByRole('button', {name: '100%'})).not.toBeInTheDocument();
+            expect(within(within(controls).getByRole('combobox', {name: 'Zoom mode'})).getAllByRole('option')
+                .map(option => option.textContent)).toEqual(['Fit to page', 'Fit to width', 'Actual size']);
+        });
+
+        describe('with a canvas of limited height', () => {
+            let clientHeight: jest.SpyInstance;
+
+            beforeEach(() => {
+                clientHeight = jest.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(600);
+            });
+
+            afterEach(() => {
+                clientHeight.mockRestore();
+            });
+
+            it('fits the whole page, height as well as width, with Fit to page', async() => {
+                const controls = await renderWithWidth(1200);
+
+                // 297 mm is about 1122.5 px, so 600 px high gives 53%, where the width alone would give 100%.
+                expect(within(controls).getByText('53%')).toBeInTheDocument();
+                expect(parseFloat(sizer().style.height)).toBeLessThanOrEqual(600);
+            });
+
+            it('fits only the width with Fit to width, which may need vertical scrolling', async() => {
+                const controls = await renderWithWidth(1200);
+                const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
+
+                fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom mode'}), {target: {value: 'width'}});
+                expect(level).toHaveTextContent('100%');
+
+                fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom mode'}), {target: {value: 'page'}});
+                expect(level).toHaveTextContent('53%');
+            });
+
+            it('leaves the canvas padding out of the available height', async() => {
+                const original = window.getComputedStyle.bind(window);
+                const computedStyle = jest.spyOn(window, 'getComputedStyle').mockImplementation((element: Element, pseudo?: string | null) => {
+                    const style = original(element, pseudo);
+                    if (!element.classList.contains('rearrange-canvas-wrap')) {
+                        return style;
+                    }
+
+                    return {paddingLeft: '0px', paddingRight: '0px', paddingTop: '50px', paddingBottom: '50px'} as CSSStyleDeclaration;
+                });
+
+                try {
+                    const controls = await renderWithWidth(1200);
+
+                    // 500 px usable of 1122.5 px is 44%.
+                    expect(within(controls).getByText('44%')).toBeInTheDocument();
+                } finally {
+                    computedStyle.mockRestore();
+                }
+            });
+
+            it('keeps the fit while elements are selected, without changing positions', async() => {
+                const controls = await renderWithWidth(1200);
+                const {left, top} = canvasNode(11).style;
+
+                fireEvent.click(listItem(11));
+                expect(within(controls).getByText('53%')).toBeInTheDocument();
+                expect(canvasNode(11).style.left).toBe(left);
+                expect(canvasNode(11).style.top).toBe(top);
+            });
         });
 
         describe('when the canvas is resized', () => {
@@ -2911,7 +3454,7 @@ describe('Rearrange', () => {
                 resizeCanvas(250);
 
                 expect(level).toHaveTextContent('75%');
-                expect(within(controls).getByRole('button', {name: 'Fit to width'})).toHaveAttribute('aria-pressed', 'false');
+                expect(within(controls).getByRole('combobox', {name: 'Zoom mode'})).toHaveValue('custom');
                 expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
                 expect(canvasNode(12).style.left).toBe(left);
             });
@@ -2924,7 +3467,7 @@ describe('Rearrange', () => {
             const {left, top} = canvasNode(11).style;
 
             fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
-            fireEvent.click(within(controls).getByRole('button', {name: '100%'}));
+            fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom mode'}), {target: {value: 'actual'}});
             fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
             fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
             expect(canvasNode(11).style.left).toBe(left);
@@ -2993,16 +3536,14 @@ describe('Rearrange', () => {
         }
 
         /**
-         * Opens the add element form for the chosen type.
+         * Opens the add element form for the chosen type from the Add element picker.
          *
-         * @param type Element type to choose, or null to keep the default.
+         * @param type Element type to choose.
          */
-        async function openAddForm(type: string | null = null) {
-            if (type !== null) {
-                fireEvent.change(screen.getByLabelText('Element type'), {target: {value: type}});
-            }
+        async function openAddForm(type = 'studentname') {
+            fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
             await act(async() => {
-                fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+                fireEvent.click(document.querySelector(`.rearrange-add-menu-item[data-elementtype="${type}"]`) as HTMLElement);
             });
             await screen.findByRole('button', {name: 'Save'});
         }
@@ -3029,9 +3570,34 @@ describe('Rearrange', () => {
             render(<Rearrange {...baseProps} elements={[]} />);
             await screen.findByText('There are no elements on this page.');
 
-            const select = screen.getByLabelText('Element type');
-            expect(within(select).getAllByRole('option').map(option => option.textContent)).toEqual(['Student name', 'Text']);
-            expect(screen.getByRole('button', {name: 'Add element'})).toBeEnabled();
+            // The type picker is closed until Add element is used, so it takes no room in the panel.
+            expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
+            const add = screen.getByRole('button', {name: 'Add element'});
+            expect(add).toBeEnabled();
+            expect(add).toHaveAttribute('aria-expanded', 'false');
+
+            fireEvent.click(add);
+            const picker = screen.getByRole('list', {name: 'Element type'});
+            expect(add).toHaveAttribute('aria-expanded', 'true');
+            expect(within(picker).getAllByRole('button').map(item => item.textContent)).toEqual(['Student name', 'Text']);
+        });
+
+        it('closes the type picker with Escape, returning focus to Add element, and when focus leaves it', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const add = screen.getByRole('button', {name: 'Add element'});
+
+            fireEvent.click(add);
+            const item = document.querySelector('.rearrange-add-menu-item') as HTMLElement;
+            item.focus();
+            fireEvent.keyDown(item, {key: 'Escape'});
+            expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
+            expect(add).toHaveFocus();
+
+            fireEvent.click(add);
+            expect(screen.getByRole('list', {name: 'Element type'})).toBeInTheDocument();
+            fireEvent.blur(add, {relatedTarget: listItem(11)});
+            expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
         });
 
         it('cannot add an element when no element types are available', async() => {
@@ -3049,6 +3615,7 @@ describe('Rearrange', () => {
             await openAddForm('text');
 
             expect(screen.getByRole('dialog', {name: 'Add element'})).toBeInTheDocument();
+            expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
             expect(fetchOne).toHaveBeenCalledWith(expect.objectContaining({
                 methodname: 'core_get_fragment',
                 args: expect.objectContaining({

@@ -72,6 +72,8 @@ export type CertificateElementProps = {
     onDeselect: () => void;
     /** Display zoom factor applied to the page, used to convert viewport measurements to page pixels. */
     scale?: number;
+    /** Whether the preview is in the tab order; false for one the canvas does not show, which stays selectable elsewhere. */
+    focusable?: boolean;
 };
 
 type DragState = {
@@ -128,6 +130,7 @@ export default function CertificateElement({
     onDragPreview,
     onSizeChange,
     scale = 1,
+    focusable = true,
 }: CertificateElementProps) {
     const nodeRef = useRef<HTMLDivElement | null>(null);
     const dragRef = useRef<DragState | null>(null);
@@ -441,7 +444,7 @@ export default function CertificateElement({
             className={className}
             data-refpoint={element.refpoint}
             role="button"
-            tabIndex={0}
+            tabIndex={focusable ? 0 : -1}
             aria-label={label}
             aria-roledescription={draggableLabel}
             aria-pressed={selected}
