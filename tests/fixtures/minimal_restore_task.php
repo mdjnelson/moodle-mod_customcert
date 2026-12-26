@@ -48,6 +48,9 @@ final class minimal_restore_task extends restore_customcert_activity_task {
     /** @var array<string,array<int,int>> In-memory mapping store. */
     private array $map = [];
 
+    /** @var array{samesite: bool, oldcourseid: int}|null Where the backup came from, if not the default. */
+    private ?array $origin = null;
+
     /** @var element_factory|null Injected factory override, used to simulate an installed third-party element. */
     private ?element_factory $injectedfactory = null;
 
@@ -125,6 +128,31 @@ final class minimal_restore_task extends restore_customcert_activity_task {
     #[\Override]
     public function get_mappingid($itemname, $oldid, $ifnotfound = false) {
         return $this->map[$itemname][$oldid] ?? false;
+    }
+
+    /**
+     * Set where the backup came from. By default it is the same site and course the restore is into.
+     *
+     * @param bool $samesite Whether the backup is from this site.
+     * @param int $oldcourseid The course the backup is from.
+     * @return void
+     */
+    public function set_origin(bool $samesite, int $oldcourseid): void {
+        $this->origin = ['samesite' => $samesite, 'oldcourseid' => $oldcourseid];
+    }
+
+    #[\Override]
+    public function get_info() {
+        $samesite = $this->origin['samesite'] ?? true;
+        return (object)[
+            'original_site_identifier_hash' => $samesite ? md5(get_site_identifier()) : 'another site',
+            'original_course_id' => $this->origin['oldcourseid'] ?? $this->cid,
+        ];
+    }
+
+    #[\Override]
+    public function get_old_courseid() {
+        return $this->get_info()->original_course_id;
     }
 
     /**

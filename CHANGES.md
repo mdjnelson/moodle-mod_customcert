@@ -29,6 +29,19 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
   complete the usual element form to add it to the page, including an empty page, without leaving the editor.
   The new element is saved straight away and selected, unsaved position changes, zoom and scroll are kept, and
   Cancel or Undo does not remove it (#1274).
+- The Expiry element's Start date can now be the enrolment start or end date, the course start or end date, the
+  course grade date, or the grade date of an activity, grade outcome or manual grade item, as well as the
+  award and course completion dates. If the selected date is not available for a user the expiry is blank rather
+  than calculated from the award date. An expiry that starts from a grade is calculated when it is shown, so it
+  changes if the grade is later updated or recalculated. On the verification page, anyone sees an expiry that starts
+  from the award date, course completion or a course date. An expiry that starts from a grade or enrolment is shown as
+  a date only to the recipient and to users who can view their certificate in the report, and otherwise only as Valid
+  or Expired, as those dates may be private to the recipient. If a certificate has an Expiry element but its expiry
+  cannot be calculated, for example because the user has been unenrolled and their grades removed, the verification
+  page shows its expiry status as Unavailable to everyone, so it is not mistaken for a certificate that does not
+  expire. A template imported with an activity or grade item start date keeps the Expiry element with its start date
+  unavailable and a warning, as it cannot be matched in another course, and so does a restore into another course or
+  site (#1018).
 
 ### Changed
 
@@ -40,6 +53,12 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
   optional renderer arguments from `render()` and `render_html()` (#1094). Third-party elements using
   these APIs must be updated to render directly, using `element_helper` where appropriate. See
   [docs/element_migration_v2.md](docs/element_migration_v2.md).
+- The Date element's Enrolment start date now shows when the enrolment was created if the enrolment has no start
+  time, as intended, instead of showing nothing. If the user has several enrolments in the course, the Date element's
+  Enrolment start date is now the earliest, and its Enrolment end date the latest that is set, whatever their status,
+  rather than whichever the database returned first. The Date and Expiry elements now share their date source logic
+  in `mod_customcert\service\date_source_resolver`, and both bring the course's grades up to date before showing a
+  grade date in a PDF, so they show the same date whichever is rendered first (#1018).
 
 ### Deprecated
 

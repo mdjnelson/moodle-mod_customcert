@@ -233,6 +233,137 @@ final class restore_hooks_json_test extends advanced_testcase {
         $this->assertArrayHasKey('dateformat', $decoded);
     }
 
+    public function test_date_restore_updates_grade_item_and_leaves_constants(): void {
+        global $DB;
+        $pageid = $this->create_template_and_page();
+        $factory = element_factory::build_with_defaults();
+
+        $task = $this->make_restore_task('rid-' . uniqid(), 0);
+        $task->set_mapping('grade_item', 321, 777);
+        $task->set_mapping('course_module', 456, 999);
+
+        $expectations = [
+            'gradeitem:321' => 'gradeitem:777',
+            'gradeitem:322' => 'gradeitem:322',
+            '-3' => '-3',
+            '0' => '0',
+        ];
+        foreach ($expectations as $before => $after) {
+            $elementid = $this->insert_element($pageid, 'date', 'Date', ['dateitem' => (string)$before, 'dateformat' => '1']);
+            $obj = $factory->create_from_record($DB->get_record('customcert_elements', ['id' => $elementid], '*', MUST_EXIST));
+            $obj->after_restore_from_backup($task);
+
+            $decoded = json_decode($DB->get_field('customcert_elements', 'data', ['id' => $elementid]), true);
+            $this->assertSame($after, $decoded['dateitem'], (string)$before);
+            $this->assertSame('1', $decoded['dateformat']);
+        }
+    }
+
+    public function test_expiry_restore_updates_start_date_course_module_and_grade_item(): void {
+        global $DB;
+        $pageid = $this->create_template_and_page();
+        $factory = element_factory::build_with_defaults();
+
+        $task = $this->make_restore_task('rid-' . uniqid(), 0);
+        $task->set_mapping('grade_item', 321, 777);
+        $task->set_mapping('course_module', 456, 999);
+        // The ids are mapped within their own type.
+        $task->set_mapping('course_module', 321, 888);
+
+        $expectations = [
+            '456' => '999',
+            'gradeitem:321' => 'gradeitem:777',
+            '321' => '888',
+            '457' => '457',
+            'gradeitem:322' => 'gradeitem:322',
+            'award' => 'award',
+            'coursecomplete' => 'coursecomplete',
+            '0' => '0',
+            '-3' => '-3',
+            '-7' => '-7',
+        ];
+        foreach ($expectations as $before => $after) {
+            $payload = [
+                'dateitem' => '-13', 'dateformat' => 'strftimedate', 'startfrom' => (string)$before,
+                'intervalvalue' => 6, 'intervalunit' => 'months', 'font' => 'times', 'fontsize' => 12,
+            ];
+            $elementid = $this->insert_element($pageid, 'expiry', 'Expiry', $payload);
+            $obj = $factory->create_from_record($DB->get_record('customcert_elements', ['id' => $elementid], '*', MUST_EXIST));
+            $this->assertInstanceOf(restorable_element_interface::class, $obj);
+            $obj->after_restore_from_backup($task);
+
+            // Everything else in the payload is kept.
+            $decoded = json_decode($DB->get_field('customcert_elements', 'data', ['id' => $elementid]), true);
+            $this->assertSame($after, $decoded['startfrom'], (string)$before);
+            $this->assertSame(['dateitem' => '-13', 'intervalvalue' => 6, 'intervalunit' => 'months'], [
+                'dateitem' => $decoded['dateitem'],
+                'intervalvalue' => $decoded['intervalvalue'],
+                'intervalunit' => $decoded['intervalunit'],
+            ]);
+            $this->assertSame('times', $decoded['font']);
+        }
+    }
+
+    public function test_expiry_restore_makes_unrestored_start_date_unavailable_outside_original_course(): void {
+        global $DB;
+        $pageid = $this->create_template_and_page();
+        $factory = element_factory::build_with_defaults();
+
+        // Restores into the original course keep an activity or grade item that was not restored, as it still exists.
+        // Any other restore could match an unrelated item that has the same id.
+        $cases = [
+            'same course' => [true, 5, ['456' => '456', 'gradeitem:321' => 'gradeitem:321']],
+            'another course' => [true, 6, ['456' => 'gradeitem:0', 'gradeitem:321' => 'gradeitem:0']],
+            'another site' => [false, 5, ['456' => 'gradeitem:0', 'gradeitem:321' => 'gradeitem:0']],
+        ];
+        foreach ($cases as $name => [$samesite, $oldcourseid, $expectations]) {
+            $task = $this->make_restore_task('rid-' . uniqid(), 5);
+            $task->set_origin($samesite, $oldcourseid);
+
+            foreach ($expectations as $before => $after) {
+                $elementid = $this->insert_element($pageid, 'expiry', 'Expiry', [
+                    'dateitem' => '-9', 'dateformat' => 'strftimedate', 'startfrom' => (string)$before,
+                ]);
+                $obj = $factory->create_from_record($DB->get_record('customcert_elements', ['id' => $elementid], '*', MUST_EXIST));
+                $obj->after_restore_from_backup($task);
+
+                $decoded = json_decode($DB->get_field('customcert_elements', 'data', ['id' => $elementid]), true);
+                $this->assertSame($after, $decoded['startfrom'], "$name $before");
+                $this->assertSame('-9', $decoded['dateitem']);
+            }
+
+            // Start dates that are not an activity or grade item are never changed.
+            foreach (['award', 'coursecomplete', '0', '-3', '-6'] as $startfrom) {
+                $elementid = $this->insert_element($pageid, 'expiry', 'Expiry', [
+                    'dateitem' => '-9', 'dateformat' => 'strftimedate', 'startfrom' => $startfrom,
+                ]);
+                $obj = $factory->create_from_record($DB->get_record('customcert_elements', ['id' => $elementid], '*', MUST_EXIST));
+                $obj->after_restore_from_backup($task);
+
+                $decoded = json_decode($DB->get_field('customcert_elements', 'data', ['id' => $elementid]), true);
+                $this->assertSame($startfrom, $decoded['startfrom'], "$name $startfrom");
+            }
+        }
+    }
+
+    public function test_expiry_restore_keeps_legacy_grade_item_date_item_mapping(): void {
+        global $DB;
+        $pageid = $this->create_template_and_page();
+
+        $elementid = $this->insert_element($pageid, 'expiry', 'Expiry', [
+            'dateitem' => 'gradeitem:321', 'dateformat' => 'strftimedate', 'startfrom' => 'award',
+        ]);
+        $task = $this->make_restore_task('rid-' . uniqid(), 0);
+        $task->set_mapping('grade_item', 321, 777);
+
+        $legacy = $DB->get_record('customcert_elements', ['id' => $elementid], '*', MUST_EXIST);
+        element_factory::build_with_defaults()->create_from_record($legacy)->after_restore_from_backup($task);
+
+        $decoded = json_decode($DB->get_field('customcert_elements', 'data', ['id' => $elementid]), true);
+        $this->assertSame('gradeitem:777', $decoded['dateitem']);
+        $this->assertSame('award', $decoded['startfrom']);
+    }
+
     public function test_grade_restore_updates_json_with_gradeitem_prefix(): void {
         global $DB;
         $pageid = $this->create_template_and_page();

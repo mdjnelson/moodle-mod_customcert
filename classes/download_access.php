@@ -88,6 +88,31 @@ class download_access {
     }
 
     /**
+     * Returns whether the viewer may see the expiry date of a recipient's certificate when it starts from a date that
+     * is private to the recipient, such as a grade or enrolment.
+     *
+     * This is the recipient, or someone who may view the report and the recipient's certificate. Other people, such
+     * as those who can only verify a certificate, only see whether it has expired.
+     *
+     * @param stdClass $cm The course module.
+     * @param int $viewerid The user viewing the expiry, or 0 if not logged in.
+     * @param int $userid The user the certificate was issued to.
+     * @return bool
+     */
+    public static function can_view_private_expiry(stdClass $cm, int $viewerid, int $userid): bool {
+        if ($viewerid <= 0) {
+            return false;
+        }
+
+        if ($viewerid === $userid) {
+            return true;
+        }
+
+        return has_capability('mod/customcert:viewreport', context_module::instance($cm->id), $viewerid)
+            && self::can_view_user_certificate($cm, $viewerid, $userid);
+    }
+
+    /**
      * Requires that the current user may download the certificate of the given recipient.
      *
      * @param stdClass $cm The course module.

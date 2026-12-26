@@ -36,6 +36,7 @@ use mod_customcert\element\stylable_payload;
 use mod_customcert\element\validatable_element_interface;
 use mod_customcert\element_helper;
 use mod_customcert\service\certificate_repository;
+use mod_customcert\service\date_source_resolver;
 use mod_customcert\service\element_factory;
 use mod_customcert\service\element_repository;
 use mod_customcert\service\issue_repository;
@@ -98,6 +99,26 @@ class element extends base_element implements
     /** @var string Custom interval unit - years. */
     public const string UNIT_YEARS = 'years';
 
+    /** @var string Start date - the date the certificate was awarded. The default. */
+    public const string START_AWARD = 'award';
+
+    /** @var string Start date - the course completion date. */
+    public const string START_COURSE_COMPLETE = 'coursecomplete';
+
+    /** @var string A start date that matches no activity or grade item, used where the one selected was not restored. */
+    public const string START_UNAVAILABLE = 'gradeitem:0';
+
+    /**
+     * @var string[] The start dates that pages anyone can view may show an expiry from. Other dates, such as
+     * grades and enrolments, may belong to the recipient and not be visible to the person viewing the page.
+     */
+    private const array PUBLIC_START_SOURCES = [
+        date_source_resolver::ISSUE,
+        date_source_resolver::COMPLETION,
+        date_source_resolver::COURSE_START,
+        date_source_resolver::COURSE_END,
+    ];
+
     /** @var array Maximum custom interval value allowed for each unit. */
     private const array MAX_INTERVAL = [
         self::UNIT_DAYS => 36500,
@@ -116,10 +137,16 @@ class element extends base_element implements
         $dateoptions[self::EXPIRY_FIVE] = get_string('expirydatefive', 'customcertelement_expiry');
         $dateoptions[self::EXPIRY_CUSTOM] = get_string('expirydatecustom', 'customcertelement_expiry');
 
-        $startdates['award'] = get_string('awarddate', 'customcertelement_expiry');
+        $startdates = [self::START_AWARD => get_string('awarddate', 'customcertelement_expiry')];
         if ($CFG->enablecompletion && ($COURSE->id == SITEID || $COURSE->enablecompletion)) {
-            $startdates['coursecomplete'] = get_string('completiondate', 'customcertelement_expiry');
+            $startdates[self::START_COURSE_COMPLETE] = get_string('completiondate', 'customcertelement_expiry');
         }
+        $startdates[date_source_resolver::ENROLMENT_START] = get_string('enrolmentstartdate', 'customcertelement_expiry');
+        $startdates[date_source_resolver::ENROLMENT_END] = get_string('enrolmentenddate', 'customcertelement_expiry');
+        $startdates[date_source_resolver::COURSE_START] = get_string('coursestartdate', 'customcertelement_expiry');
+        $startdates[date_source_resolver::COURSE_END] = get_string('courseenddate', 'customcertelement_expiry');
+        $startdates[date_source_resolver::COURSE_GRADE] = get_string('coursegradedate', 'customcertelement_expiry');
+        $startdates = $startdates + element_helper::get_grade_items($COURSE);
 
         $mform->addElement('select', 'dateitem', get_string('dateitem', 'customcertelement_expiry'), $dateoptions);
         $mform->addHelpButton('dateitem', 'dateitem', 'customcertelement_expiry');
@@ -219,7 +246,14 @@ class element extends base_element implements
                 $mform->getElement('dateformat')->setValue($payload['dateformat']);
             }
             if (isset($payload['startfrom'])) {
-                $mform->getElement('startfrom')->setValue($payload['startfrom']);
+                $startfrom = $mform->getElement('startfrom');
+                $saved = self::get_start_option($payload['startfrom']);
+                // Keep a deleted activity or grade item selected, so saving does not change the start date to
+                // the first option.
+                if (date_source_resolver::is_course_specific($saved) && !$this->has_option($startfrom, $saved)) {
+                    $startfrom->addOption(get_string('startfromunavailable', 'customcertelement_expiry'), $saved);
+                }
+                $startfrom->setValue($saved);
             }
             if (isset($payload['intervalvalue'])) {
                 $mform->getElement('intervalvalue')->setValue($payload['intervalvalue']);
@@ -228,6 +262,23 @@ class element extends base_element implements
                 $mform->getElement('intervalunit')->setValue($payload['intervalunit']);
             }
         }
+    }
+
+    /**
+     * Whether a select element has an option.
+     *
+     * @param \HTML_QuickForm_select $select The select element.
+     * @param string $value The option value.
+     * @return bool
+     */
+    private function has_option(\HTML_QuickForm_select $select, string $value): bool {
+        foreach ($select->_options as $option) {
+            if ((string)$option['attr']['value'] === $value) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     #[\Override]
@@ -239,6 +290,10 @@ class element extends base_element implements
         $payload = $this->get_payload();
         $dateformat = $payload['dateformat'] ?? '';
         $dateitem = $payload['dateitem'] ?? '';
+        if (!$preview && ($source = self::get_start_source($payload)) !== null) {
+            // As the Date element does, so that the two show the same date whichever is rendered first.
+            date_source_resolver::refresh_grades($source, element_helper::get_courseid($this->id));
+        }
         $date = $this->expiry((int) $user->id, $preview);
 
         if (!empty($date)) {
@@ -305,10 +360,14 @@ class element extends base_element implements
     }
 
     /**
-     * Remaps a stored 'gradeitem:<id>' date item to the restored grade item.
+     * Remaps the stored start date, and any legacy 'gradeitem:<id>' date item, to the restored course module or grade item.
      *
-     * Other date items, such as the relative expiry constants and custom intervals, are not
-     * course-specific and are left unchanged. This preserves legacy payloads that reference a grade item.
+     * A start date that is an activity or grade item that was not restored is kept only if the restore is into the
+     * course it came from, as it then still refers to the original. Otherwise its id could match an unrelated
+     * item, so the start date is made unavailable and the expiry is blank until a start date is selected.
+     *
+     * Other values, such as 'award', the relative expiry constants and custom intervals, are not
+     * course-specific and are left unchanged.
      *
      * @param restore_customcert_activity_task $restore
      */
@@ -317,15 +376,38 @@ class element extends base_element implements
         global $DB;
 
         $data = $this->get_payload();
-        // Expiry element typically uses relative constants; keep legacy mapping logic if present.
-        if (!empty($data['dateitem']) && strpos((string)$data['dateitem'], 'gradeitem:') === 0) {
-            $oldid = str_replace('gradeitem:', '', (string)$data['dateitem']);
-            $newid = $restore->get_mappingid('grade_item', (int)$oldid);
-            if ($newid) {
-                $data['dateitem'] = 'gradeitem:' . $newid;
-                $DB->set_field('customcert_elements', 'data', json_encode($data), ['id' => $this->get_id()]);
+        $changed = false;
+        foreach (['startfrom', 'dateitem'] as $key) {
+            $source = (string)($data[$key] ?? '');
+            if ($source === '' || !date_source_resolver::is_course_specific($source)) {
+                continue;
+            }
+            $newsource = date_source_resolver::map_restored_source($source, $restore);
+            if ($newsource === null) {
+                $newsource = ($key === 'startfrom' && !self::is_restore_into_original_course($restore))
+                    ? self::START_UNAVAILABLE
+                    : $source;
+            }
+            if ($newsource !== $source) {
+                $data[$key] = $newsource;
+                $changed = true;
             }
         }
+
+        if ($changed) {
+            $DB->set_field('customcert_elements', 'data', json_encode($data), ['id' => $this->get_id()]);
+        }
+    }
+
+    /**
+     * Whether a restore is into the course, on the site, that the backup was taken from.
+     *
+     * @param restore_customcert_activity_task $restore
+     * @return bool
+     */
+    private static function is_restore_into_original_course(restore_customcert_activity_task $restore): bool {
+        return \backup_general_helper::backup_is_samesite($restore->get_info())
+            && (int)$restore->get_old_courseid() === (int)$restore->get_courseid();
     }
 
     /**
@@ -436,45 +518,82 @@ class element extends base_element implements
     }
 
     /**
+     * Get the start date option for a stored start date.
+     *
+     * The Date element identifiers for the award and completion dates are accepted as stored start dates, and are
+     * the same sources as the 'award' and 'coursecomplete' options.
+     *
+     * @param mixed $startfrom The stored start date.
+     * @return string The option value for the start date.
+     */
+    public static function get_start_option(mixed $startfrom): string {
+        return match ((string)$startfrom) {
+            date_source_resolver::ISSUE => self::START_AWARD,
+            date_source_resolver::COMPLETION => self::START_COURSE_COMPLETE,
+            default => (string)$startfrom,
+        };
+    }
+
+    /**
+     * Get the date source the expiry is calculated from.
+     *
+     * A missing start date is the award date, as for elements saved before the setting existed. The current
+     * date is never a valid start, as the expiry would move every time it is viewed.
+     *
+     * @param array $payload The element payload
+     * @return string|null A date_source_resolver source, or null if the start date is not supported.
+     */
+    private static function get_start_source(array $payload): ?string {
+        $startfrom = (string)($payload['startfrom'] ?? '');
+
+        return match ($startfrom) {
+            '', self::START_AWARD => date_source_resolver::ISSUE,
+            self::START_COURSE_COMPLETE => date_source_resolver::COMPLETION,
+            date_source_resolver::CURRENT_DATE => null,
+            default => $startfrom,
+        };
+    }
+
+    /**
      * Get expiry date for user.
+     *
+     * The expiry is 0 if the start date is not available for the user, for example if the course is not completed
+     * or the activity is not graded. It is never calculated from a different date.
      *
      * @param int $userid User who has been awarded certificate.
      * @param bool $preview True if it is a preview in which case calculate
      * expiry date from now, false otherwise.
+     * @param bool $public True for pages anyone can view, which have no expiry if it starts from a date that is not
+     * in PUBLIC_START_SOURCES.
      * @return int Timestamp in Unix format (number of seconds since epoch).
      */
-    private function expiry(int $userid, bool $preview = false): int {
-        global $DB;
-
+    private function expiry(int $userid, bool $preview = false, bool $public = false): int {
         $payload = $this->get_payload();
-        $startfrom = $payload['startfrom'] ?? '';
-        $starttime = null;
 
         if ($preview) {
-            $starttime = time();
-        } else if ($startfrom == 'coursecomplete') {
-            $courseid = element_helper::get_courseid($this->id);
-            $sql = "SELECT MAX(c.timecompleted) as timecompleted
-                      FROM {course_completions} c
-                     WHERE c.userid = :userid
-                       AND c.course = :courseid";
-            if ($timecompleted = $DB->get_record_sql($sql, ['userid' => $userid, 'courseid' => $courseid])) {
-                if (!empty($timecompleted->timecompleted)) {
-                    $starttime = $timecompleted->timecompleted;
-                }
-            }
-        } else {
-            // Expiry date calculated from certificate award date.
-            $customcert = (new certificate_repository())->get_by_page_id_or_fail($this->get_pageid());
-            $issue = element_helper::get_issue_for_rendering((int)$customcert->id, (int)$userid);
-            $starttime = $issue ? $issue->timecreated : null;
+            return self::calculate_expiry_time(time(), $payload);
         }
 
-        if (is_null($starttime)) {
+        $source = self::get_start_source($payload);
+        if ($source === null || ($public && !in_array($source, self::PUBLIC_START_SOURCES, true))) {
             return 0;
         }
 
-        return self::calculate_expiry_time((int) $starttime, $payload);
+        $issue = null;
+        if ($source === date_source_resolver::ISSUE) {
+            $customcert = (new certificate_repository())->get_by_page_id_or_fail($this->get_pageid());
+            $issue = element_helper::get_issue_for_rendering((int)$customcert->id, $userid);
+            $courseid = (int)$customcert->course;
+        } else {
+            $courseid = element_helper::get_courseid($this->id);
+        }
+
+        $starttime = date_source_resolver::resolve($source, $courseid, $userid, $issue);
+        if ($starttime === null) {
+            return 0;
+        }
+
+        return self::calculate_expiry_time($starttime, $payload);
     }
 
     /**
@@ -496,20 +615,42 @@ class element extends base_element implements
      * @param int $customcertid The certificate.
      * @param int $userid The user who has been awarded this certificate.
      * @param int|null $issueid The user's issue to calculate the expiry of, or null for the preferred issue.
+     * @param bool $public True for pages anyone can view. These show an expiry only if it starts from the award date,
+     * course completion or the course dates, as other dates such as grades and enrolments may be private to the
+     * recipient.
      * @return string HTML fragment, for example, '<span
      * class="customcertelement-expiry ok">Monday, 6 July 2026, 2:40 PM</span>'
      */
-    public static function get_expiry_html(int $customcertid, int $userid, ?int $issueid = null): string {
-        global $OUTPUT;
+    public static function get_expiry_html(
+        int $customcertid,
+        int $userid,
+        ?int $issueid = null,
+        bool $public = false
+    ): string {
         $element = self::find_reporting_element($customcertid);
-        $expiry = $element ? self::get_expiry_date_for_element($element, $customcertid, $userid, $issueid) : 0;
+        $expiry = $element
+            ? self::get_expiry_date_for_element($element, $customcertid, $userid, $issueid, $public)
+            : 0;
 
-        // This can happen if the 'startfrom' date is course completion and the
+        // This can happen if the 'startfrom' date is not available, for example, course completion and the
         // student hasn't completed the course but has been awarded a
         // certificate.
         if (empty($expiry)) {
             return '';
         }
+
+        return self::render_expiry_date($element, $expiry);
+    }
+
+    /**
+     * Render an expiry date wrapped in a <span>, formatted using the date format of the element.
+     *
+     * @param self $element The reporting element.
+     * @param int $expiry The expiry date as a Unix timestamp.
+     * @return string HTML fragment.
+     */
+    private static function render_expiry_date(self $element, int $expiry): string {
+        global $OUTPUT;
 
         $data = new stdClass();
         $data->date = self::format_reporting_date($expiry, (string)($element->get_payload()['dateformat'] ?? ''));
@@ -524,6 +665,73 @@ class element extends base_element implements
         }
 
         return $OUTPUT->render_from_template('customcertelement_expiry/date', $data);
+    }
+
+    /**
+     * Render the status of a certificate's expiry, without its expiry date, wrapped in a <span>.
+     *
+     * For pages that must not show the date, as it would reveal when a private date such as a grade or enrolment
+     * was. It is unavailable if there is no expiry date, which is not styled as valid or expired.
+     *
+     * @param int $expiry The expiry date as a Unix timestamp, or 0 if it is not available.
+     * @return string HTML fragment, for example, '<span class="customcertelement-expiry ok">Valid</span>'
+     */
+    private static function render_expiry_status(int $expiry): string {
+        global $OUTPUT;
+
+        $data = new stdClass();
+        if (empty($expiry)) {
+            $data->date = get_string('expirystatusunavailable', 'customcertelement_expiry');
+            $data->expiry = 'unavailable';
+        } else {
+            $expired = $expiry < time();
+            $data->date = get_string($expired ? 'expirystatusexpired' : 'expirystatusvalid', 'customcertelement_expiry');
+            $data->expiry = $expired ? 'expired' : 'ok';
+        }
+
+        return $OUTPUT->render_from_template('customcertelement_expiry/date', $data);
+    }
+
+    /**
+     * Return what to show of an issue's expiry where anyone can verify a certificate.
+     *
+     * Nothing is shown if the certificate has no Expiry element. Otherwise viewers who may see the recipient's grades
+     * and enrolments see the expiry date. Everyone else sees the date only if it starts from the award date, course
+     * completion or a course date, and otherwise only whether the certificate has expired.
+     *
+     * The start date is read as it is now, as it is not stored when the certificate is issued, so it is no longer
+     * available if, for example, the user has been unenrolled. The status is then unavailable, for every viewer
+     * and start date, rather than blank, which would look as if the certificate never expires. It is never
+     * calculated from the award date instead.
+     *
+     * @param int $customcertid The certificate.
+     * @param int $userid The user who has been awarded this certificate.
+     * @param int $issueid The user's issue.
+     * @param bool $canviewprivate Whether the viewer may see an expiry date that starts from a private date.
+     * @return string[] The 'expiry' date HTML and the 'expirystatus' HTML, either of which is empty if not shown.
+     */
+    public static function get_verification_expiry(
+        int $customcertid,
+        int $userid,
+        int $issueid,
+        bool $canviewprivate
+    ): array {
+        $element = self::find_reporting_element($customcertid);
+        if (!$element) {
+            return ['expiry' => '', 'expirystatus' => ''];
+        }
+
+        $expiry = self::get_expiry_date_for_element($element, $customcertid, $userid, $issueid, !$canviewprivate);
+        if ($expiry) {
+            return ['expiry' => self::render_expiry_date($element, $expiry), 'expirystatus' => ''];
+        }
+
+        // Either there is no date, or it is private to the recipient and only whether it has passed is shown.
+        if (!$canviewprivate) {
+            $expiry = self::get_expiry_date_for_element($element, $customcertid, $userid, $issueid);
+        }
+
+        return ['expiry' => '', 'expirystatus' => self::render_expiry_status($expiry)];
     }
 
     /**
@@ -566,11 +774,18 @@ class element extends base_element implements
      * @param int $customcertid The certificate.
      * @param int $userid The user who has been awarded this certificate.
      * @param int|null $issueid The user's issue, or null for the preferred issue.
+     * @param bool $public True for pages anyone can view, see get_expiry_html().
      * @return int Timestamp in Unix format, or 0 if unavailable.
      */
-    private static function get_expiry_date_for_element(self $element, int $customcertid, int $userid, ?int $issueid): int {
+    private static function get_expiry_date_for_element(
+        self $element,
+        int $customcertid,
+        int $userid,
+        ?int $issueid,
+        bool $public = false
+    ): int {
         if ($issueid === null) {
-            return $element->expiry($userid);
+            return $element->expiry($userid, false, $public);
         }
 
         $issue = (new issue_repository())->find_by_id_for_user_certificate($issueid, $customcertid, $userid);
@@ -578,7 +793,12 @@ class element extends base_element implements
             return 0;
         }
 
-        return element_helper::with_rendering_issue($customcertid, $userid, $issue, fn(): int => $element->expiry($userid));
+        return element_helper::with_rendering_issue(
+            $customcertid,
+            $userid,
+            $issue,
+            fn(): int => $element->expiry($userid, false, $public)
+        );
     }
 
     /**

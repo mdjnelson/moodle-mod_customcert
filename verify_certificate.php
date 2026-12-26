@@ -26,6 +26,7 @@
 // phpcs:ignore moodle.Files.RequireLogin.Missing
 require_once('../../config.php');
 
+use mod_customcert\download_access;
 use mod_customcert\helper;
 use mod_customcert\output\verify_certificate_results;
 use mod_customcert\page_helper;
@@ -121,10 +122,19 @@ if ($code) {
                 class_exists('\customcertelement_expiry\element') &&
                         \customcertelement_expiry\element::has_expiry($issue->certificateid)
             ) {
-                $issue->expiry = \customcertelement_expiry\element::get_expiry_html(
+                // Anyone can verify a certificate, so only those who may see the recipient's grades and enrolments
+                // see an expiry date that starts from one. Everyone else sees whether it has expired, and everyone
+                // sees if it is unavailable.
+                $issuecm = get_coursemodule_from_instance('customcert', $issue->certificateid, $issue->courseid, false, MUST_EXIST);
+                $canviewprivate = download_access::can_view_private_expiry($issuecm, (int)$USER->id, (int)$issue->userid);
+                [
+                    'expiry' => $issue->expiry,
+                    'expirystatus' => $issue->expirystatus,
+                ] = \customcertelement_expiry\element::get_verification_expiry(
                     (int)$issue->certificateid,
                     (int)$issue->userid,
-                    (int)$issue->id
+                    (int)$issue->id,
+                    $canviewprivate
                 );
             }
         }

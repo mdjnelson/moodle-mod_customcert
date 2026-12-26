@@ -464,4 +464,275 @@ final class element_test extends advanced_testcase {
 
         $this->assertSame(element_helper::get_date_format_string($timecreated, 'strftimedate'), $content);
     }
+
+    /**
+     * Render the element to a mocked PDF and return the content it passed to the renderer.
+     *
+     * @param element $el
+     * @param bool $preview
+     * @param stdClass $user
+     * @return string
+     */
+    private function capture_pdf_content(element $el, bool $preview, stdClass $user): string {
+        $content = null;
+        $pdf = $this->getMockBuilder(pdf::class)->onlyMethods(['writeHTMLCell'])->getMock();
+        $pdf->method('writeHTMLCell')->willReturnCallback(
+            function ($w, $h, $x, $y, $html) use (&$content) {
+                $content = $html;
+                return 0;
+            }
+        );
+        $pdf->AddPage();
+        $el->render($pdf, $preview, $user);
+
+        return (string)$content;
+    }
+
+    /**
+     * Grade a user on a grade item at a known time.
+     *
+     * @param grade_item $item
+     * @param int $userid
+     * @param int $time
+     * @param bool $overridden Whether the grade is overridden, so that a regrade keeps it.
+     */
+    private function grade_user(grade_item $item, int $userid, int $time, bool $overridden = false): void {
+        $grade = new grade_grade();
+        $grade->itemid = $item->id;
+        $grade->userid = $userid;
+        $grade->rawgrade = 50;
+        $grade->finalgrade = 50;
+        $grade->rawgrademax = 100;
+        $grade->rawgrademin = 0;
+        $grade->timecreated = $time;
+        $grade->timemodified = $time;
+        if ($overridden) {
+            // Otherwise a regrade calculates the course grade from its items, and sets when it was graded to now.
+            $grade->overridden = $time;
+        }
+        $grade->insert();
+    }
+
+    /**
+     * With several enrolments the Date element shows the earliest start and the latest end, whatever their status.
+     */
+    public function test_render_enrolment_dates_use_all_enrolments(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setTimezone('UTC', 'UTC');
+
+        [$elementid, $customcertid, $courseid] = $this->create_customcert_setup(element::DATE_ENROLMENT_START);
+        $student = $this->getDataGenerator()->create_user();
+        $rows = [
+            ['timestart' => 1600000000, 'timeend' => 1700000000, 'timecreated' => 1400000000, 'status' => ENROL_USER_ACTIVE],
+            ['timestart' => 0, 'timeend' => 0, 'timecreated' => 1500000000, 'status' => ENROL_USER_ACTIVE],
+            ['timestart' => 1550000000, 'timeend' => 1800000000, 'timecreated' => 1450000000, 'status' => ENROL_USER_SUSPENDED],
+        ];
+        foreach ($rows as $order => $row) {
+            $instanceid = $DB->insert_record('enrol', (object)[
+                'enrol' => 'self', 'courseid' => $courseid, 'status' => ENROL_INSTANCE_ENABLED,
+                'sortorder' => 100 + $order, 'timecreated' => 1, 'timemodified' => 1,
+            ]);
+            $DB->insert_record('user_enrolments', (object)($row + [
+                'enrolid' => $instanceid, 'userid' => $student->id, 'timemodified' => 1,
+            ]));
+        }
+        certificate_issue_service::create()->issue_certificate($customcertid, (int)$student->id);
+        $user = $DB->get_record('user', ['id' => $student->id]);
+
+        // The enrolment without a start time was created first, and the last enrolment to end is suspended.
+        $expected = [element::DATE_ENROLMENT_START => 1500000000, element::DATE_ENROLMENT_END => 1800000000];
+        foreach ($expected as $dateitem => $time) {
+            $DB->set_field(
+                'customcert_elements',
+                'data',
+                json_encode(['dateitem' => $dateitem, 'dateformat' => 'strftimedate']),
+                ['id' => $elementid]
+            );
+            $el = new element($DB->get_record('customcert_elements', ['id' => $elementid]));
+            $this->assertSame(
+                element_helper::get_date_format_string($time, 'strftimedate'),
+                $this->capture_pdf_content($el, false, $user),
+                "Date item $dateitem"
+            );
+        }
+    }
+
+    /**
+     * Each date source shows its own date, in the selected format.
+     */
+    public function test_render_shows_the_date_of_each_source(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setTimezone('UTC', 'UTC');
+
+        $course = $this->getDataGenerator()->create_course([
+            'enablecompletion' => 1, 'startdate' => 1500000000, 'enddate' => 1600000000,
+        ]);
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $course->id, null, 'manual', 1510000000, 1590000000);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $assignitem = grade_item::fetch([
+            'itemtype' => 'mod', 'itemmodule' => 'assign', 'iteminstance' => $assign->id, 'courseid' => $course->id,
+        ]);
+        $manual = grade_item::fetch(['id' => $this->getDataGenerator()->create_grade_item(['courseid' => $course->id])->id]);
+        $this->grade_user(grade_item::fetch_course_item($course->id), (int)$student->id, 1520000000, true);
+        $this->grade_user($assignitem, (int)$student->id, 1530000000);
+        $this->grade_user($manual, (int)$student->id, 1540000000);
+        $DB->insert_record('course_completions', (object)[
+            'userid' => $student->id, 'course' => $course->id, 'timeenrolled' => 0, 'timestarted' => 0,
+            'timecompleted' => 1550000000,
+        ]);
+
+        [$elementid, $customcertid] = $this->create_customcert_setup(element::DATE_ISSUE, $course);
+        certificate_issue_service::create()->issue_certificate($customcertid, (int)$student->id);
+        $DB->set_field('customcert_issues', 'timecreated', 1560000000, ['customcertid' => $customcertid]);
+        $user = $DB->get_record('user', ['id' => $student->id]);
+        grade_item::fetch_course_item($course->id)->force_regrading();
+
+        $expected = [
+            element::DATE_ISSUE => 1560000000,
+            element::DATE_COMPLETION => 1550000000,
+            element::DATE_ENROLMENT_START => 1510000000,
+            element::DATE_ENROLMENT_END => 1590000000,
+            element::DATE_COURSE_START => 1500000000,
+            element::DATE_COURSE_END => 1600000000,
+            element::DATE_COURSE_GRADE => 1520000000,
+            (string)$assign->cmid => 1530000000,
+            'gradeitem:' . $manual->id => 1540000000,
+        ];
+        $format = 'strftimedatetimeshort';
+        foreach ($expected as $dateitem => $time) {
+            $DB->set_field(
+                'customcert_elements',
+                'data',
+                json_encode(['dateitem' => (string)$dateitem, 'dateformat' => $format]),
+                ['id' => $elementid]
+            );
+            $el = new element($DB->get_record('customcert_elements', ['id' => $elementid]));
+            $this->assertSame(
+                element_helper::get_date_format_string($time, $format),
+                $this->capture_pdf_content($el, false, $user),
+                "Date item $dateitem"
+            );
+        }
+    }
+
+    /**
+     * The current date is the time of rendering, and a preview shows the current time whatever the date item is.
+     */
+    public function test_render_current_date_and_preview(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        [$elementid, $customcertid, $courseid] = $this->create_customcert_setup(element::DATE_CURRENT_DATE);
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $courseid);
+        certificate_issue_service::create()->issue_certificate($customcertid, (int)$student->id);
+        $user = $DB->get_record('user', ['id' => $student->id]);
+        $format = 'strftimedate';
+
+        $el = new element($DB->get_record('customcert_elements', ['id' => $elementid]));
+        $this->assertSame(
+            element_helper::get_date_format_string(time(), $format),
+            $this->capture_pdf_content($el, false, $user)
+        );
+
+        $DB->set_field(
+            'customcert_elements',
+            'data',
+            json_encode(['dateitem' => element::DATE_COURSE_END, 'dateformat' => $format]),
+            ['id' => $elementid]
+        );
+        $el = new element($DB->get_record('customcert_elements', ['id' => $elementid]));
+        $this->assertSame('', $this->capture_pdf_content($el, false, $user));
+        $this->assertSame(
+            element_helper::get_date_format_string(time(), $format),
+            $this->capture_pdf_content($el, true, $user)
+        );
+    }
+
+    /**
+     * A grade date is regraded first if the course needs it when the PDF is generated, but not in a preview or for
+     * other dates.
+     */
+    public function test_render_regrades_the_course_for_a_grade(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $course->id);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $item = grade_item::fetch([
+            'itemtype' => 'mod', 'itemmodule' => 'assign', 'iteminstance' => $assign->id, 'courseid' => $course->id,
+        ]);
+        $this->grade_user($item, (int)$student->id, 1700000000);
+        [$elementid, $customcertid] = $this->create_customcert_setup((string)$assign->cmid, $course);
+        certificate_issue_service::create()->issue_certificate($customcertid, (int)$student->id);
+        $user = $DB->get_record('user', ['id' => $student->id]);
+        $courseitem = grade_item::fetch_course_item($course->id);
+
+        $render = function (string $dateitem, bool $preview) use ($DB, $elementid, $user): string {
+            $DB->set_field(
+                'customcert_elements',
+                'data',
+                json_encode(['dateitem' => $dateitem, 'dateformat' => 'strftimedate']),
+                ['id' => $elementid]
+            );
+            $el = new element($DB->get_record('customcert_elements', ['id' => $elementid]));
+            return $this->capture_pdf_content($el, $preview, $user);
+        };
+
+        $unrefreshed = [[(string)$assign->cmid, true], [element::DATE_ISSUE, false]];
+        foreach ($unrefreshed as [$dateitem, $preview]) {
+            $courseitem->force_regrading();
+            $render($dateitem, $preview);
+            $this->assertNotEmpty(grade_needs_regrade_final_grades($course->id), $dateitem . ($preview ? ' preview' : ''));
+        }
+
+        foreach ([(string)$assign->cmid, element::DATE_COURSE_GRADE] as $dateitem) {
+            $courseitem->force_regrading();
+            $render($dateitem, false);
+            $this->assertEmpty(grade_needs_regrade_final_grades($course->id), $dateitem);
+        }
+    }
+
+    /**
+     * Nothing is shown when the source has no date for the user.
+     */
+    public function test_render_shows_nothing_without_a_date(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course(['enddate' => 0]);
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $course->id);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $manual = $this->getDataGenerator()->create_grade_item(['courseid' => $course->id]);
+
+        [$elementid, $customcertid] = $this->create_customcert_setup(element::DATE_ISSUE, $course);
+        certificate_issue_service::create()->issue_certificate($customcertid, (int)$student->id);
+        $user = $DB->get_record('user', ['id' => $student->id]);
+
+        $dateitems = [
+            element::DATE_COMPLETION, element::DATE_ENROLMENT_END, element::DATE_COURSE_END, element::DATE_COURSE_GRADE,
+            (string)$assign->cmid, 'gradeitem:' . $manual->id, 'gradeitem:999999', '999999',
+        ];
+        foreach ($dateitems as $dateitem) {
+            $DB->set_field(
+                'customcert_elements',
+                'data',
+                json_encode(['dateitem' => $dateitem, 'dateformat' => 'strftimedate']),
+                ['id' => $elementid]
+            );
+            $el = new element($DB->get_record('customcert_elements', ['id' => $elementid]));
+            $this->assertSame('', $this->capture_pdf_content($el, false, $user), "Date item $dateitem");
+        }
+    }
 }

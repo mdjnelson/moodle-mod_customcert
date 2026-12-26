@@ -32,6 +32,7 @@ use stdClass;
  */
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\download_access::class, 'can_download_for_user')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\download_access::class, 'require_download_for_user')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\download_access::class, 'can_view_private_expiry')]
 #[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\mobile_access::class, 'require_access')]
 final class download_access_test extends advanced_testcase {
     /**
@@ -334,6 +335,55 @@ final class download_access_test extends advanced_testcase {
 
         $this->expectException(\required_capability_exception::class);
         mobile_access::require_access($cm, $certificate, (int)$studenttwo->id, true);
+    }
+
+    /**
+     * A private expiry date is for the recipient and for those who may view the recipient's certificate. Someone who
+     * can only verify a certificate, or is not logged in, only sees whether it has expired.
+     */
+    public function test_private_expiry_is_only_for_the_recipient_and_report_viewers(): void {
+        $this->resetAfterTest();
+
+        [$course, $cm] = $this->create_activity(NOGROUPS);
+        $teacher = $this->create_member($course, 'editingteacher');
+        $student = $this->create_member($course, 'student');
+        $other = $this->create_member($course, 'student');
+        $outsider = $this->getDataGenerator()->create_user();
+        $studentid = (int)$student->id;
+
+        $this->assertTrue(download_access::can_view_private_expiry($cm, (int)$student->id, $studentid));
+        $this->assertTrue(download_access::can_view_private_expiry($cm, (int)$teacher->id, $studentid));
+        $this->assertFalse(download_access::can_view_private_expiry($cm, (int)$other->id, $studentid));
+        $this->assertFalse(download_access::can_view_private_expiry($cm, (int)$outsider->id, $studentid));
+        $this->assertFalse(download_access::can_view_private_expiry($cm, (int)guest_user()->id, $studentid));
+        $this->assertFalse(download_access::can_view_private_expiry($cm, 0, $studentid));
+
+        // Having the verify capability does not allow it.
+        $verifier = $this->create_member($course, 'student');
+        $roleid = $this->getDataGenerator()->create_role();
+        assign_capability('mod/customcert:verifycertificate', CAP_ALLOW, $roleid, \context_module::instance($cm->id));
+        role_assign($roleid, $verifier->id, \context_module::instance($cm->id));
+        $this->assertFalse(download_access::can_view_private_expiry($cm, (int)$verifier->id, $studentid));
+    }
+
+    /**
+     * A report viewer only sees a private expiry date for recipients in their own groups.
+     */
+    public function test_private_expiry_respects_groups(): void {
+        $this->resetAfterTest();
+
+        [$course, $cm] = $this->create_activity(SEPARATEGROUPS);
+        $groupa = $this->create_group($course);
+        $groupb = $this->create_group($course);
+        $teacher = $this->create_member($course, 'teacher', [$groupa]);
+        $studenta = $this->create_member($course, 'student', [$groupa]);
+        $studentb = $this->create_member($course, 'student', [$groupb]);
+        $manager = $this->create_member($course, 'editingteacher');
+
+        $this->assertTrue(download_access::can_view_private_expiry($cm, (int)$teacher->id, (int)$studenta->id));
+        $this->assertFalse(download_access::can_view_private_expiry($cm, (int)$teacher->id, (int)$studentb->id));
+        $this->assertTrue(download_access::can_view_private_expiry($cm, (int)$studentb->id, (int)$studentb->id));
+        $this->assertTrue(download_access::can_view_private_expiry($cm, (int)$manager->id, (int)$studentb->id));
     }
 
     /**

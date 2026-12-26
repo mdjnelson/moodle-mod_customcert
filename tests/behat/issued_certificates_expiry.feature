@@ -73,3 +73,35 @@ Feature: Viewing and exporting the expiry of issued certificates
     And I visit the issued certificates report for "Custom certificate 1" with the parameters "download=csv"
     And the "FIRST01" row "Expires on" column of the exported report should be "2021-01-15 12:00"
     And the "SECOND2" row "Expires on" column of the exported report should be "2022-01-15 12:30"
+
+  Scenario: The expiry can start from a course or grade date and is blank until that date is available
+    Given the following "activities" exist:
+      | activity | name         | course | idnumber |
+      | assign   | Assignment 1 | C1     | assign1  |
+    And I add the element "Expiry" to page "1" of the "Custom certificate 1" certificate template
+    Then the "Start date" select box should contain "Course grade date"
+    And the "Start date" select box should contain "Course end date"
+    And the "Start date" select box should contain "Enrolment start date"
+    And the "Start date" select box should contain "Activity : Assignment 1"
+    And the "Start date" select box should not contain "Current date"
+    And I set the following fields to these values:
+      | Element name             | My expiry            |
+      | Date item                | Expiry date (1 year) |
+      | Date format              | 2                    |
+      | Start date               | Course grade date    |
+      | Font                     | Helvetica            |
+      | Size                     | 20                   |
+      | Colour                   | #045ECD              |
+      | Width                    | 20                   |
+      | Reference point location | Top left             |
+    And I press "Save changes"
+    And I click on ".edit-icon" "css_element" in the "My expiry" "table_row"
+    And the field "Start date" matches value "Course grade date"
+    And I press "Save changes"
+    # The student has been awarded the certificate, but has no course grade, so it does not start from the award date.
+    And the following "mod_customcert > issues" exist:
+      | activity    | user     | code    | timecreated |
+      | customcert1 | student1 | NOGRADE | 1579089600  |
+    When I am on "Course 1" course homepage
+    And I follow "Custom certificate 1"
+    Then "//tr[td='NOGRADE']/td[count(ancestor::table//th[.='Expires on']/preceding-sibling::th) + 1][normalize-space()='']" "xpath_element" should exist
