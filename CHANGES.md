@@ -10,6 +10,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 
 - Fixed the issued certificates report download showing an epoch date such as 1970-01-01 in the expiry column when no expiry date can be calculated. The cell is now blank, as on screen (#1295).
 - Localised the Expiry element's "Valid for" text for fixed intervals of 1 to 5 years in certificate PDFs, matching the editor (#1296).
+- Fixed the Date element showing a blank date, and a PHP warning, for the enrolment start date when an enrolment has no explicit start date. It now falls back to the enrolment creation date (#1312).
 
 ## [5.2.16] - 2026-12-23
 
