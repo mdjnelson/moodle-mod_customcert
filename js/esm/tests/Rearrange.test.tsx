@@ -20,8 +20,11 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import * as Ajax from '@moodle/lms/core/ajax';
+import * as stringUtils from '@moodle/lms/core/stringUtils';
 import Rearrange from '../src/Rearrange';
 import type {RearrangeProps, SaveElementResult} from '../src/types';
 import * as repository from '../src/repository';
@@ -94,12 +97,32 @@ function listItem(id: number): HTMLElement {
 }
 
 /**
+ * Returns the Edit element button, which belongs to the position inspector and is replaced when the selection changes.
+ *
+ * @returns Edit element button.
+ */
+function editButton(): HTMLElement {
+    return screen.getByRole('button', {name: 'Edit element'});
+}
+
+/**
  * Returns the ids of the canvas nodes in DOM (stacking) order.
  *
  * @returns Element ids.
  */
 function canvasOrder(): string[] {
     return Array.from(document.querySelectorAll('#pdf .element')).map((node) => node.id);
+}
+
+/**
+ * Returns the label of the zoom select's current option, which is how the zoom is shown.
+ *
+ * @returns Option text such as "Fit to page (50%)" or "75%".
+ */
+function shownZoom(): string {
+    const select = screen.getByRole('combobox', {name: 'Zoom level'}) as HTMLSelectElement;
+
+    return select.selectedOptions[0].textContent ?? '';
 }
 
 const savedElement: SaveElementResult = {
@@ -129,10 +152,16 @@ describe('Rearrange', () => {
         mockString('noelementsonpage', 'mod_customcert', 'There are no elements on this page.');
         mockString('noelementselected', 'mod_customcert', 'No element selected.');
         mockString('selectedelement', 'mod_customcert', 'Selected element: {$a}');
+        mockString('positionxmm', 'mod_customcert', 'X (mm)');
+        mockString('positionymm', 'mod_customcert', 'Y (mm)');
+        mockString('positioninvalid', 'mod_customcert', 'Enter a whole number of millimetres.');
         mockString('zoom', 'mod_customcert', 'Zoom');
         mockString('zoomin', 'mod_customcert', 'Zoom in');
         mockString('zoomout', 'mod_customcert', 'Zoom out');
-        mockString('zoomfitwidth', 'mod_customcert', 'Fit to width');
+        mockString('zoomfitpage', 'mod_customcert', 'Fit to page ({$a}%)');
+        mockString('zoomfitwidth', 'mod_customcert', 'Fit to width ({$a}%)');
+        mockString('zoomactualsize', 'mod_customcert', '{$a}% (Actual size)');
+        mockString('zoomlevel', 'mod_customcert', 'Zoom level');
         mockString('zoompercent', 'mod_customcert', '{$a}%');
         mockString('positionsunsaved', 'mod_customcert', 'Unsaved changes');
         mockString('positionssaving', 'mod_customcert', 'Saving...');
@@ -518,7 +547,7 @@ describe('Rearrange', () => {
 
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            fireEvent.click(screen.getByRole('button', {name: '100%'}));
+            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom level'}), {target: {value: '1'}});
             fireEvent.click(listItem(12));
             nudge(12);
             expect(saveStatus()).toBe('Unsaved changes');
@@ -540,7 +569,7 @@ describe('Rearrange', () => {
             expect(saveStatus()).toBe('Saved');
             expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
             expect(canvasNode(12)).toHaveClass('is-selected');
-            expect(document.querySelector('.rearrange-zoom-level')).toHaveTextContent('100%');
+            expect(shownZoom()).toBe('100% (Actual size)');
             expect(screen.getByRole('button', {name: 'Save and continue'})).not.toHaveAttribute('aria-disabled', 'true');
             expect(leavePagePrompted()).toBe(false);
 
@@ -1128,6 +1157,7 @@ describe('Rearrange', () => {
                 ['position', 'positionxmm', 'positionymm', 'positionreftopleft', 'positionreftopcenter', 'positionreftopright',
                     'positionconstrained', 'positioninvalid', 'positionoutofbounds', 'positionnoselection',
                 ].forEach(key => mockString(key, 'mod_customcert', key));
+                mockString('positioninvalid', 'mod_customcert', 'Enter a whole number of millimetres.');
             });
 
             /**
@@ -1990,13 +2020,12 @@ describe('Rearrange', () => {
         it('deselects from the list, with Escape and by clicking empty page space', async() => {
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            const editButton = screen.getByRole('button', {name: 'Edit element'});
 
             fireEvent.click(listItem(11));
-            expect(editButton).not.toBeDisabled();
+            expect(editButton()).not.toBeDisabled();
             fireEvent.click(listItem(11));
             expect(canvasNode(11)).not.toHaveClass('is-selected');
-            expect(editButton).toBeDisabled();
+            expect(editButton()).toBeDisabled();
 
             fireEvent.click(canvasNode(11));
             fireEvent.keyDown(canvasNode(11), {key: 'Escape'});
@@ -2043,6 +2072,7 @@ describe('Rearrange', () => {
             HTMLElement.prototype.scrollIntoView = scrollIntoView;
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
+            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom level'}), {target: {value: '1'}});
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
             jest.spyOn(wrap, 'getBoundingClientRect').mockReturnValue({
                 top: 0,
@@ -2076,13 +2106,70 @@ describe('Rearrange', () => {
             Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
         });
 
+        it('does not scroll the canvas to an element beyond the page in Fit to page, so the whole page stays in view', async() => {
+            const scrollIntoView = jest.fn();
+            HTMLElement.prototype.scrollIntoView = scrollIntoView;
+            render(<Rearrange {...baseProps} elements={[{...baseProps.elements[0], posy: 400}, baseProps.elements[1]]} />);
+            await screen.findByRole('list');
+            const mode = screen.getByRole('combobox', {name: 'Zoom level'});
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            jest.spyOn(wrap, 'getBoundingClientRect').mockReturnValue({top: 0, bottom: 500, left: 0, right: 300} as DOMRect);
+            // An element placed below the page, outside the canvas.
+            jest.spyOn(canvasNode(11), 'getBoundingClientRect').mockReturnValue(
+                {top: 700, bottom: 720, left: 10, right: 60} as DOMRect,
+            );
+            expect(mode).toHaveValue('page');
+
+            fireEvent.click(listItem(11));
+            expect(scrollIntoView).not.toHaveBeenCalled();
+            expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+            expect(canvasNode(11)).toHaveClass('is-selected');
+            expect(wrap.scrollTop).toBe(0);
+            fireEvent.click(listItem(11));
+
+            // Other zoom modes still reveal an element the canvas hides.
+            fireEvent.change(mode, {target: {value: 'width'}});
+            fireEvent.click(listItem(11));
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        });
+
+        it('still scrolls the browser window to an on-page element below the fold in Fit to page', async() => {
+            const scrollIntoView = jest.fn();
+            HTMLElement.prototype.scrollIntoView = scrollIntoView;
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            expect(screen.getByRole('combobox', {name: 'Zoom level'})).toHaveValue('page');
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            // The canvas shows the whole page, but the browser window ends above the element.
+            jest.spyOn(wrap, 'getBoundingClientRect').mockReturnValue(
+                {top: 0, bottom: window.innerHeight + 500, left: 0, right: 300} as DOMRect,
+            );
+            jest.spyOn(canvasNode(11), 'getBoundingClientRect').mockReturnValue(
+                {top: window.innerHeight + 100, bottom: window.innerHeight + 120, left: 10, right: 60} as DOMRect,
+            );
+
+            fireEvent.click(listItem(11));
+
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(scrollIntoView).toHaveBeenCalledWith({block: 'nearest', inline: 'nearest'});
+            expect(canvasNode(11)).toHaveClass('is-selected');
+
+            // The canvas itself is brought back to its origin if the browser panned it.
+            Object.defineProperty(wrap, 'scrollTop', {value: 90, writable: true, configurable: true});
+            fireEvent.scroll(wrap);
+            expect(wrap.scrollTop).toBe(0);
+
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        });
+
         it('selects an element when it is dragged or nudged, keeping the list and Edit action in sync', async() => {
             HTMLElement.prototype.setPointerCapture = jest.fn();
             HTMLElement.prototype.releasePointerCapture = jest.fn();
             HTMLElement.prototype.hasPointerCapture = jest.fn(() => true);
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            const editButton = screen.getByRole('button', {name: 'Edit element'});
             const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
 
             act(() => {
@@ -2090,7 +2177,7 @@ describe('Rearrange', () => {
                 canvasNode(12).dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 90, clientY: 40}));
             });
             expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
-            expect(editButton).not.toBeDisabled();
+            expect(editButton()).not.toBeDisabled();
             act(() => {
                 canvasNode(12).dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 90, clientY: 40}));
             });
@@ -2132,17 +2219,17 @@ describe('Rearrange', () => {
             });
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            const editButton = screen.getByRole('button', {name: 'Edit element'});
-            expect(editButton).toBeDisabled();
-            expect(editButton).toHaveAccessibleDescription('No element selected.');
+            expect(editButton()).toBeDisabled();
+            expect(editButton()).toHaveAccessibleDescription('No element selected.');
 
             fireEvent.click(canvasNode(12));
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-            expect(editButton).toHaveAccessibleDescription('Selected element: Student name');
+            expect(editButton()).toHaveAccessibleDescription('Selected element: Student name');
 
-            editButton.focus();
+            const button = editButton();
+            button.focus();
             await act(async() => {
-                fireEvent.click(editButton);
+                fireEvent.click(button);
             });
 
             expect(await screen.findByRole('dialog')).toBeInTheDocument();
@@ -2158,7 +2245,7 @@ describe('Rearrange', () => {
             });
 
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-            expect(editButton).toHaveFocus();
+            expect(button).toHaveFocus();
             expect(canvasNode(12)).toHaveClass('is-selected');
         });
     });
@@ -2504,12 +2591,11 @@ describe('Rearrange', () => {
             const workspace = document.querySelector('.rearrange-workspace') as HTMLElement;
             const order = Array.from(workspace.querySelectorAll<HTMLElement>('button, input, [tabindex]'));
             const position = (node: HTMLElement) => order.indexOf(node);
-            const zoomIn = screen.getByRole('button', {name: 'Zoom in'});
 
             expect(position(listItem(12))).toBeLessThan(position(coordinate('X (mm)')));
             expect(position(coordinate('X (mm)'))).toBeLessThan(position(coordinate('Y (mm)')));
-            expect(position(coordinate('Y (mm)'))).toBeLessThan(position(zoomIn));
-            expect(position(zoomIn)).toBeLessThan(position(canvasNode(11)));
+            expect(position(coordinate('Y (mm)'))).toBeLessThan(position(editButton()));
+            expect(position(editButton())).toBeLessThan(position(canvasNode(11)));
             expect(order.every(node => node.tabIndex <= 0)).toBe(true);
         });
 
@@ -2584,7 +2670,7 @@ describe('Rearrange', () => {
             expect(screen.getByRole('status')).toHaveTextContent(strings.positionconstrained);
         });
 
-        it('discards an unconfirmed typed value when the element is dragged, so a later blur keeps the drag', async() => {
+        it('commits an unconfirmed typed value when the element is pressed, and drags from there', async() => {
             const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
             expectRedirect({url: baseProps.editurl});
             render(<Rearrange {...baseProps} />);
@@ -2596,14 +2682,17 @@ describe('Rearrange', () => {
             const node = canvasNode(11);
             const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
 
-            // The pointer press prevents default, so the input keeps focus during the drag.
+            // The press moves focus to the element, which commits the typed value before the drag begins.
             act(() => {
                 node.dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+            });
+            expect(node).toHaveFocus();
+            expect(input.value).toBe('50');
+            act(() => {
                 // About 10 mm right and 5 mm down.
                 node.dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 88, clientY: 29}));
             });
-            expect(input).toHaveFocus();
-            expect(input.value).toBe('30');
+            expect(input.value).toBe('60');
             expect(coordinate('Y (mm)').value).toBe('35');
 
             act(() => {
@@ -2611,13 +2700,13 @@ describe('Rearrange', () => {
             });
             fireEvent.blur(input);
 
-            expect(input.value).toBe('30');
+            expect(input.value).toBe('60');
             expect(coordinate('Y (mm)').value).toBe('35');
             await act(async() => {
                 fireEvent.click(screen.getByRole('button', {name: 'Save and close'}));
             });
             expect(savePositions).toHaveBeenCalledWith(7, expect.arrayContaining([
-                expect.objectContaining({id: 11, posx: 30, posy: 35}),
+                expect.objectContaining({id: 11, posx: 60, posy: 35}),
             ]));
         });
 
@@ -2683,6 +2772,1275 @@ describe('Rearrange', () => {
             });
             expect(savePositions).toHaveBeenCalledWith(7, [{id: 11, posx: 2, posy: 295}]);
         });
+
+        describe('keyboard nudging', () => {
+            /**
+             * Presses a key where focus is, returning false when the editor prevented the browser default.
+             *
+             * @param init Key event details.
+             * @param target Where focus is; the page itself by default.
+             * @returns False when the default was prevented.
+             */
+            function press(init: KeyboardEventInit, target: Element = document.body): boolean {
+                return fireEvent.keyDown(target, init);
+            }
+
+            /**
+             * The coordinates of an element, selecting it from the list if needed.
+             *
+             * @param id Element id.
+             * @returns X and Y in mm.
+             */
+            function position(id: number): number[] {
+                if (listItem(id).getAttribute('aria-pressed') !== 'true') {
+                    fireEvent.click(listItem(id));
+                }
+
+                return [Number(coordinate('X (mm)').value), Number(coordinate('Y (mm)').value)];
+            }
+
+            /**
+             * Adds an element to the page outside the editor, as a Moodle modal or the site navigation is.
+             *
+             * @param tag Tag name.
+             * @param parent Where to add it.
+             * @returns The element.
+             */
+            function addOutside<T extends HTMLElement>(tag: string, parent: HTMLElement = document.body): T {
+                const node = document.createElement(tag) as T;
+                parent.appendChild(node);
+                cleanupNodes.push(node);
+
+                return node;
+            }
+
+            const cleanupNodes: HTMLElement[] = [];
+
+            afterEach(() => {
+                cleanupNodes.splice(0).forEach(node => {
+                    node.remove();
+                });
+            });
+
+            it('moves the element selected on the canvas when focus is not on it', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(canvasNode(11));
+
+                // Focus stays on the page, or on the canvas, as a click that does not focus the element leaves it.
+                expect(press({key: 'ArrowRight'})).toBe(false);
+                expect(press({key: 'ArrowDown'}, document.querySelector('.rearrange-canvas-wrap') as Element)).toBe(false);
+                expect(press({key: 'ArrowDown'}, document.getElementById('pdf') as Element)).toBe(false);
+                expect(press({key: 'ArrowUp'})).toBe(false);
+
+                expect(position(11)).toEqual([21, 31]);
+                expect(position(12)).toEqual([40, 60]);
+            });
+
+            it('moves the element selected from the Elements list, whether focus is on the list or the page', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(12));
+
+                expect(press({key: 'ArrowLeft'}, listItem(12))).toBe(false);
+                expect(press({key: 'ArrowDown'}, listItem(11))).toBe(false);
+                expect(press({key: 'ArrowDown'})).toBe(false);
+
+                expect(position(12)).toEqual([39, 62]);
+                expect(position(11)).toEqual([20, 30]);
+            });
+
+            const opposite: Record<string, string> = {
+                ArrowRight: 'ArrowLeft',
+                ArrowLeft: 'ArrowRight',
+                ArrowDown: 'ArrowUp',
+                ArrowUp: 'ArrowDown',
+            };
+
+            it.each([
+                ['ArrowRight', [105, 100]],
+                ['ArrowLeft', [95, 100]],
+                ['ArrowDown', [100, 105]],
+                ['ArrowUp', [100, 95]],
+            ])('moves 5 mm with Shift and %s, and 1 mm without it, for each reference point', async(key, shifted) => {
+                for (const refpoint of [0, 1, 2]) {
+                    const {unmount} = render(<Rearrange
+                        {...baseProps}
+                        elements={[{...baseProps.elements[0], refpoint, posx: 100, posy: 100}]}
+                    />);
+                    await screen.findByRole('list');
+                    fireEvent.click(listItem(11));
+
+                    press({key, shiftKey: true});
+                    expect([Number(coordinate('X (mm)').value), Number(coordinate('Y (mm)').value)]).toEqual(shifted);
+
+                    press({key: opposite[key], shiftKey: true});
+                    press({key});
+                    expect([Number(coordinate('X (mm)').value), Number(coordinate('Y (mm)').value)])
+                        .toEqual(shifted.map(value => 100 + ((value - 100) / 5)));
+                    unmount();
+                }
+            });
+
+            it('moves nothing, and leaves the keys to the browser, when no element is selected', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+
+                expect(press({key: 'ArrowRight'})).toBe(true);
+                expect(press({key: 'ArrowDown', shiftKey: true}, document.getElementById('pdf') as Element)).toBe(true);
+                expect(press({key: 'ArrowLeft'}, screen.getByRole('button', {name: 'Add element'}))).toBe(true);
+                fireEvent.click(canvasNode(11));
+                fireEvent.keyDown(canvasNode(11), {key: 'Escape'});
+                expect(press({key: 'ArrowRight'})).toBe(true);
+
+                expect(position(11)).toEqual([20, 30]);
+                expect(position(12)).toEqual([40, 60]);
+            });
+
+            it('stops at the page margins and reports the limit', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
+
+                press({key: 'ArrowLeft', shiftKey: true});
+                press({key: 'ArrowLeft', shiftKey: true});
+                expect(coordinate('X (mm)').value).toBe('10');
+                expect(screen.getByRole('status')).not.toHaveTextContent(strings.positionconstrained);
+
+                press({key: 'ArrowLeft', shiftKey: true});
+                expect(coordinate('X (mm)').value).toBe('10');
+                expect(screen.getByRole('status')).toHaveTextContent(strings.positionconstrained);
+            });
+
+            it('lets an element beyond the margins move back towards the page but not further out', async() => {
+                render(<Rearrange {...baseProps} elements={[{...baseProps.elements[0], posx: 5, posy: 295}]} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
+
+                press({key: 'ArrowLeft'});
+                press({key: 'ArrowDown'});
+                expect([coordinate('X (mm)').value, coordinate('Y (mm)').value]).toEqual(['5', '295']);
+                expect(screen.getByRole('status')).toHaveTextContent(strings.positionconstrained);
+
+                press({key: 'ArrowRight'});
+                expect(coordinate('X (mm)').value).toBe('6');
+            });
+
+            it('moves whole millimetres at any zoom', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.change(screen.getByRole('combobox', {name: 'Zoom level'}), {target: {value: '1.5'}});
+                fireEvent.click(listItem(11));
+
+                press({key: 'ArrowRight'});
+
+                expect(coordinate('X (mm)').value).toBe('21');
+            });
+
+            it('records one history entry for each nudge, whichever way it arrives', async() => {
+                mockString('undo', 'mod_customcert', 'Undo');
+                mockString('redo', 'mod_customcert', 'Redo');
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
+
+                press({key: 'ArrowRight'});
+                press({key: 'ArrowRight', shiftKey: true}, listItem(11));
+                fireEvent.keyDown(canvasNode(11), {key: 'ArrowDown'});
+                expect(position(11)).toEqual([26, 31]);
+
+                fireEvent.click(screen.getByRole('button', {name: 'Undo'}));
+                expect(position(11)).toEqual([26, 30]);
+                fireEvent.click(screen.getByRole('button', {name: 'Undo'}));
+                expect(position(11)).toEqual([21, 30]);
+                fireEvent.click(screen.getByRole('button', {name: 'Redo'}));
+                expect(position(11)).toEqual([26, 30]);
+                fireEvent.click(screen.getByRole('button', {name: 'Undo'}));
+                fireEvent.click(screen.getByRole('button', {name: 'Undo'}));
+                expect(position(11)).toEqual([20, 30]);
+                expect(screen.getByRole('button', {name: 'Undo'})).toHaveAttribute('aria-disabled', 'true');
+            });
+
+            it('moves an element that has focus once, and selects it', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(12));
+
+                expect(press({key: 'ArrowRight'}, canvasNode(11))).toBe(false);
+
+                expect(position(11)).toEqual([21, 30]);
+                expect(position(12)).toEqual([40, 60]);
+            });
+
+            it('keeps the arrow keys for fields, menus, other controls and dialogs', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
+                fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+                const item = document.querySelector('.rearrange-add-menu-item') as HTMLElement;
+                const dialogue = addOutside('div');
+                dialogue.setAttribute('role', 'dialog');
+                const dialogueButton = addOutside('button', dialogue);
+                const field = addOutside<HTMLInputElement>('input', dialogue);
+                const editable = addOutside('div', dialogue);
+                editable.setAttribute('contenteditable', 'true');
+
+                [
+                    coordinate('X (mm)'),
+                    coordinate('Y (mm)'),
+                    screen.getByRole('combobox', {name: 'Zoom level'}),
+                    screen.getByRole('button', {name: 'Zoom in'}),
+                    screen.getByRole('button', {name: 'Add element'}),
+                    dialogueButton,
+                    field,
+                    editable,
+                ].forEach(target => {
+                    ['ArrowRight', 'ArrowUp'].forEach(key => {
+                        expect(press({key}, target)).toBe(true);
+                        expect(press({key, shiftKey: true}, target)).toBe(true);
+                    });
+                });
+                // The menu moves its own focus with the arrow keys.
+                press({key: 'ArrowDown'}, item);
+                press({key: 'ArrowRight'}, item);
+
+                expect(position(11)).toEqual([20, 30]);
+            });
+
+            it('ignores keys from outside the editor', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
+                const outside = addOutside('button');
+                const link = addOutside('a');
+                link.setAttribute('href', '#');
+
+                expect(press({key: 'ArrowRight'}, outside)).toBe(true);
+                expect(press({key: 'ArrowDown'}, link)).toBe(true);
+
+                expect(position(11)).toEqual([20, 30]);
+            });
+
+            it('ignores modified keys, composition and keys that were already handled', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
+
+                expect(press({key: 'ArrowRight', ctrlKey: true})).toBe(true);
+                expect(press({key: 'ArrowRight', metaKey: true})).toBe(true);
+                expect(press({key: 'ArrowRight', altKey: true})).toBe(true);
+                expect(press({key: 'ArrowRight', isComposing: true})).toBe(true);
+                const handled = new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true, cancelable: true});
+                handled.preventDefault();
+                document.body.dispatchEvent(handled);
+                expect(press({key: 'Home'})).toBe(true);
+
+                expect(position(11)).toEqual([20, 30]);
+            });
+
+            it('leaves the arrow keys alone while the Edit element form is open', async() => {
+                jest.spyOn(Ajax, 'fetchOne').mockImplementation(async(request) => {
+                    if (request.methodname === 'core_get_fragment') {
+                        return {html: '<form id="editelementform"><input name="name" value="x" /></form>', javascript: ''};
+                    }
+                    throw new Error(`Unexpected fetch request to method: ${request.methodname}`);
+                });
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Edit element'}));
+                });
+                await screen.findByRole('dialog');
+
+                expect(press({key: 'ArrowRight'})).toBe(true);
+                expect(press({key: 'ArrowRight'}, screen.getByRole('dialog'))).toBe(true);
+
+                expect(canvasNode(11).style.left).toBe(`${20 * 3.779527559055}px`);
+            });
+
+            describe('with real focus and pointer sequences', () => {
+                const mmPx = 3.779527559055;
+                const pointer = {bubbles: true, cancelable: true, pointerId: 1, button: 0};
+                const props = {...baseProps, elements: baseProps.elements.map(element => ({...element, refpoint: 0}))};
+
+                beforeEach(() => {
+                    HTMLElement.prototype.setPointerCapture = jest.fn();
+                    HTMLElement.prototype.releasePointerCapture = jest.fn();
+                    HTMLElement.prototype.hasPointerCapture = jest.fn(() => true);
+                });
+
+                /**
+                 * A canvas element's position in mm, read from the canvas so the selection is not changed.
+                 *
+                 * @param id Element id.
+                 * @returns X and Y in mm.
+                 */
+                function at(id: number): number[] {
+                    const {left, top} = canvasNode(id).style;
+
+                    return [Math.round(parseFloat(left) / mmPx), Math.round(parseFloat(top) / mmPx)];
+                }
+
+                /**
+                 * Clicks as a browser does: the press moves focus unless it is prevented, and a click on an area
+                 * that cannot take focus leaves focus on the page.
+                 *
+                 * @param target Where the press lands.
+                 */
+                function click(target: HTMLElement) {
+                    act(() => {
+                        if (target.dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}))) {
+                            if (target.matches('button, input, select, [tabindex]')) {
+                                target.focus();
+                            } else {
+                                (document.activeElement as HTMLElement | null)?.blur();
+                            }
+                        }
+                        target.dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 50, clientY: 10}));
+                        target.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+                    });
+                }
+
+                /**
+                 * Presses a key where focus is now, as the browser sends it.
+                 *
+                 * @param key Key name.
+                 * @param shiftKey Whether Shift is held.
+                 * @returns False when the default was prevented.
+                 */
+                function pressFocused(key: string, shiftKey = false): boolean {
+                    return fireEvent.keyDown(document.activeElement ?? document.body, {key, shiftKey});
+                }
+
+                /**
+                 * Starts a drag on a canvas element, moving past the click threshold.
+                 *
+                 * @param id Element id.
+                 */
+                function startDrag(id: number) {
+                    act(() => {
+                        canvasNode(id).dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                        canvasNode(id).dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 88, clientY: 29}));
+                    });
+                }
+
+                it('focuses the element pressed on the canvas without scrolling, so arrows move it', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    const focus = jest.spyOn(canvasNode(11), 'focus');
+
+                    click(canvasNode(11));
+
+                    expect(focus).toHaveBeenCalledWith({preventScroll: true, focusVisible: false});
+                    expect(canvasNode(11)).toHaveFocus();
+                    expect(pressFocused('ArrowRight')).toBe(false);
+                    expect(pressFocused('ArrowDown', true)).toBe(false);
+                    expect(at(11)).toEqual([21, 35]);
+                    expect(at(12)).toEqual([40, 60]);
+                });
+
+                it('moves the element clicked last when another was selected on the canvas first', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+
+                    click(canvasNode(11));
+                    click(canvasNode(12));
+                    pressFocused('ArrowLeft');
+
+                    expect(at(11)).toEqual([20, 30]);
+                    expect(at(12)).toEqual([39, 60]);
+                });
+
+                it('moves the canvas element clicked after one was picked from the Elements list', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+
+                    click(listItem(11));
+                    expect(listItem(11)).toHaveFocus();
+                    expect(pressFocused('ArrowDown')).toBe(false);
+                    click(canvasNode(12));
+                    pressFocused('ArrowDown');
+
+                    expect(at(11)).toEqual([20, 31]);
+                    expect(at(12)).toEqual([40, 61]);
+                });
+
+                it('keeps the keys for the toolbar control that has focus, and moves the element again once focus is back', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+
+                    click(screen.getByRole('button', {name: 'Zoom in'}));
+                    expect(screen.getByRole('button', {name: 'Zoom in'})).toHaveFocus();
+                    expect(pressFocused('ArrowRight')).toBe(true);
+                    expect(at(11)).toEqual([20, 30]);
+
+                    // Where a browser does not focus a clicked button, focus is on the page and the selection still moves.
+                    (document.activeElement as HTMLElement).blur();
+                    expect(pressFocused('ArrowRight')).toBe(false);
+                    expect(at(11)).toEqual([21, 30]);
+
+                    click(screen.getByRole('combobox', {name: 'Zoom level'}));
+                    expect(pressFocused('ArrowDown')).toBe(true);
+                    click(canvasNode(11));
+                    pressFocused('ArrowDown');
+                    expect(at(11)).toEqual([21, 31]);
+                });
+
+                it('moves the selected element from its committed position after a coordinate was edited', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    click(canvasNode(12));
+                    const field = screen.getByRole('spinbutton', {name: 'X (mm)'}) as HTMLInputElement;
+
+                    click(field);
+                    fireEvent.change(field, {target: {value: '60'}});
+                    expect(pressFocused('ArrowRight')).toBe(true);
+                    fireEvent.keyDown(field, {key: 'Enter'});
+                    expect(at(12)).toEqual([60, 60]);
+                    field.blur();
+                    expect(pressFocused('ArrowRight')).toBe(false);
+
+                    expect(at(12)).toEqual([61, 60]);
+                    expect(at(11)).toEqual([20, 30]);
+                    expect((screen.getByRole('spinbutton', {name: 'X (mm)'}) as HTMLInputElement).value).toBe('61');
+                });
+
+                /**
+                 * Types a value into a coordinate field of the selected element, leaving it focused and unconfirmed.
+                 *
+                 * @param name Field name.
+                 * @param value Typed value.
+                 * @returns The field.
+                 */
+                function typeInto(name: 'X (mm)' | 'Y (mm)', value: string): HTMLInputElement {
+                    const field = screen.getByRole('spinbutton', {name}) as HTMLInputElement;
+                    field.focus();
+                    fireEvent.change(field, {target: {value}});
+
+                    return field;
+                }
+
+                it('commits a typed coordinate for the previous element when another is pressed, and arrows then move the pressed one', async() => {
+                    mockString('undo', 'mod_customcert', 'Undo');
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    const field = typeInto('X (mm)', '50');
+
+                    click(canvasNode(12));
+
+                    expect(at(11)).toEqual([50, 30]);
+                    expect(at(12)).toEqual([40, 60]);
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'false');
+                    expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
+                    expect(canvasNode(12)).toHaveFocus();
+                    expect(document.activeElement).not.toBe(field);
+                    expect(field.value).toBe('40');
+
+                    expect(pressFocused('ArrowRight')).toBe(false);
+
+                    expect(at(12)).toEqual([41, 60]);
+                    expect(at(11)).toEqual([50, 30]);
+                    expect(field.value).toBe('41');
+
+                    // The typed value and the nudge are one history entry each, in that order.
+                    fireEvent.click(screen.getByRole('button', {name: 'Undo'}));
+                    expect(at(12)).toEqual([40, 60]);
+                    fireEvent.click(screen.getByRole('button', {name: 'Undo'}));
+                    expect(at(11)).toEqual([20, 30]);
+                    expect(screen.getByRole('button', {name: 'Undo'})).toHaveAttribute('aria-disabled', 'true');
+                });
+
+                it('reports a rejected typed coordinate as blur does when another element is pressed, without moving anything', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    const field = typeInto('X (mm)', '12.5');
+
+                    click(canvasNode(12));
+
+                    expect(at(11)).toEqual([20, 30]);
+                    expect(at(12)).toEqual([40, 60]);
+                    expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
+                    expect(canvasNode(12)).toHaveFocus();
+                    // The rejected value belonged to the previous element, so it is dropped with its error.
+                    expect(field.value).toBe('40');
+                    expect(field).not.toHaveAttribute('aria-invalid');
+                    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+                    expect(pressFocused('ArrowDown')).toBe(false);
+
+                    expect(at(12)).toEqual([40, 61]);
+                    expect(at(11)).toEqual([20, 30]);
+                    expect(field.value).toBe('40');
+                });
+
+                it('focuses the pressed element after a field was edited, and applies the typed value to it', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    const field = typeInto('Y (mm)', '45');
+
+                    click(canvasNode(11));
+
+                    expect(canvasNode(11)).toHaveFocus();
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+                    expect(at(11)).toEqual([20, 45]);
+                    expect(field.value).toBe('45');
+
+                    expect(pressFocused('ArrowRight')).toBe(false);
+
+                    expect(at(11)).toEqual([21, 45]);
+                    expect(field.value).toBe('45');
+                });
+
+                it('commits a typed coordinate before a drag that starts from another element', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    typeInto('X (mm)', '50');
+
+                    startDrag(12);
+
+                    expect(at(11)).toEqual([50, 30]);
+                    expect(canvasNode(12)).toHaveFocus();
+                    expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
+
+                    act(() => {
+                        canvasNode(12).dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 88, clientY: 29}));
+                    });
+                    expect(at(12)).toEqual([50, 65]);
+                    expect(at(11)).toEqual([50, 30]);
+                });
+
+                it('keeps the pressed element where the typed coordinate put it until it is dragged', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    typeInto('X (mm)', '50');
+
+                    act(() => {
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointerdown', {...pointer, clientX: 50, clientY: 10}));
+                    });
+                    expect(at(11)).toEqual([50, 30]);
+                    act(() => {
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointermove', {...pointer, clientX: 51, clientY: 10}));
+                    });
+                    expect(at(11)).toEqual([50, 30]);
+                });
+
+                it.each([
+                    ['the page', () => document.body, true],
+                    ['the canvas', () => document.querySelector('.rearrange-canvas-wrap') as HTMLElement, true],
+                    ['the page of the certificate', () => document.getElementById('pdf') as HTMLElement, true],
+                    ['an Elements list button', () => listItem(12), false],
+                    ['the selected element', () => canvasNode(11), false],
+                ])('clears the selection with Escape on %s, and the arrow keys then scroll the page', async(_name, target, passed) => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+
+                    expect(fireEvent.keyDown(target(), {key: 'Escape'})).toBe(passed);
+
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'false');
+                    expect(fireEvent.keyDown(document.body, {key: 'ArrowRight'})).toBe(true);
+                    expect(at(11)).toEqual([20, 30]);
+                });
+
+                it('leaves the arrow keys to the browser after Escape, with focus kept on the element', async() => {
+                    mockString('undo', 'mod_customcert', 'Undo');
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    expect(fireEvent.keyDown(document.activeElement as Element, {key: 'Escape'})).toBe(false);
+
+                    expect(canvasNode(11)).toHaveFocus();
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'false');
+                    expect(canvasNode(11)).not.toHaveClass('is-selected');
+                    expect(screen.getByRole('spinbutton', {name: 'X (mm)'})).toBeDisabled();
+                    ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].forEach(key => {
+                        expect(fireEvent.keyDown(document.activeElement as Element, {key})).toBe(true);
+                        expect(fireEvent.keyDown(document.activeElement as Element, {key, shiftKey: true})).toBe(true);
+                    });
+
+                    expect(canvasNode(11)).toHaveFocus();
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'false');
+                    expect(canvasNode(11)).not.toHaveClass('is-selected');
+                    expect(screen.getByRole('spinbutton', {name: 'X (mm)'})).toBeDisabled();
+                    expect(at(11)).toEqual([20, 30]);
+                    expect(screen.getByRole('button', {name: 'Undo'})).toHaveAttribute('aria-disabled', 'true');
+                });
+
+                it.each([
+                    ['Enter', 'Enter'],
+                    ['Space', ' '],
+                ])('reselects the focused element with %s after Escape, and arrows move it again', async(_name, key) => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    fireEvent.keyDown(canvasNode(11), {key: 'Escape'});
+                    expect(fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'})).toBe(true);
+
+                    fireEvent.keyDown(canvasNode(11), {key});
+
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+                    expect(canvasNode(11)).toHaveFocus();
+                    expect(pressFocused('ArrowRight')).toBe(false);
+                    expect(at(11)).toEqual([21, 30]);
+                });
+
+                it('reselects the focused element with a pointer click after Escape, and arrows move it again', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    fireEvent.keyDown(canvasNode(11), {key: 'Escape'});
+                    expect(pressFocused('ArrowDown')).toBe(true);
+
+                    click(canvasNode(11));
+
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+                    expect(canvasNode(11)).toHaveFocus();
+                    expect(pressFocused('ArrowDown')).toBe(false);
+                    expect(at(11)).toEqual([20, 31]);
+                });
+
+                it('moves a focused element that was reached by focus alone, after Escape was used elsewhere', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    fireEvent.keyDown(canvasNode(11), {key: 'Escape'});
+
+                    // Focus moving to an element, as Tab does, is not the selection being cleared under it.
+                    canvasNode(12).focus();
+
+                    expect(pressFocused('ArrowRight')).toBe(false);
+                    expect(at(12)).toEqual([41, 60]);
+                    expect(at(11)).toEqual([20, 30]);
+                });
+
+                it('does not clear the selection when Escape closes the Add element menu', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+
+                    click(screen.getByRole('button', {name: 'Add element'}));
+                    const item = document.querySelector('.rearrange-add-menu-item') as HTMLElement;
+                    item.focus();
+                    fireEvent.keyDown(item, {key: 'Escape'});
+                    expect(document.querySelector('.rearrange-add-menu')).toBeNull();
+                    expect(screen.getByRole('button', {name: 'Add element'})).toHaveFocus();
+
+                    // Where a click leaves focus on the page, the menu is closed from there and keeps the selection too.
+                    fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+                    (document.activeElement as HTMLElement).blur();
+                    expect(fireEvent.keyDown(document.body, {key: 'ArrowRight'})).toBe(true);
+                    fireEvent.keyDown(document.body, {key: 'Escape'});
+                    expect(document.querySelector('.rearrange-add-menu')).toBeNull();
+
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+                    expect(at(11)).toEqual([20, 30]);
+                });
+
+                it('does not clear the selection when Escape is pressed in a field, a menu, a dialogue or a handled key', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    const dialogue = document.createElement('div');
+                    dialogue.setAttribute('role', 'dialog');
+                    const outsideButton = document.createElement('button');
+                    dialogue.appendChild(outsideButton);
+                    const outsideField = document.createElement('input');
+                    document.body.append(dialogue, outsideField);
+
+                    [
+                        screen.getByRole('spinbutton', {name: 'X (mm)'}),
+                        screen.getByRole('combobox', {name: 'Zoom level'}),
+                        screen.getByRole('button', {name: 'Zoom in'}),
+                        outsideButton,
+                        outsideField,
+                    ].forEach(target => {
+                        fireEvent.keyDown(target, {key: 'Escape'});
+                    });
+                    const handled = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true});
+                    handled.preventDefault();
+                    document.body.dispatchEvent(handled);
+                    fireEvent.keyDown(document.body, {key: 'Escape', shiftKey: true, ctrlKey: true});
+                    dialogue.remove();
+                    outsideField.remove();
+
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+                });
+
+                it('does not clear the selection when Escape closes the Edit element form', async() => {
+                    jest.spyOn(Ajax, 'fetchOne').mockResolvedValue({html: '<form id="editelementform"></form>', javascript: ''});
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    await act(async() => {
+                        fireEvent.click(screen.getByRole('button', {name: 'Edit element'}));
+                    });
+                    await screen.findByRole('dialog');
+
+                    fireEvent.keyDown(screen.getByRole('dialog'), {key: 'Escape'});
+
+                    await waitFor(() => {
+                        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                    });
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+                });
+
+                it('does nothing with arrow keys or Escape during a drag, and works again once it ends or is cancelled', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+
+                    startDrag(11);
+                    expect(canvasNode(11)).toHaveFocus();
+                    expect(pressFocused('ArrowRight')).toBe(true);
+                    expect(fireEvent.keyDown(document.body, {key: 'ArrowDown'})).toBe(true);
+                    fireEvent.keyDown(document.body, {key: 'Escape'});
+                    fireEvent.keyDown(canvasNode(11), {key: 'Escape'});
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+
+                    act(() => {
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 88, clientY: 29}));
+                    });
+                    expect(at(11)).toEqual([30, 35]);
+                    expect(pressFocused('ArrowRight')).toBe(false);
+                    expect(at(11)).toEqual([31, 35]);
+
+                    startDrag(11);
+                    act(() => {
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointercancel', pointer));
+                    });
+                    expect(at(11)).toEqual([31, 35]);
+                    expect(pressFocused('ArrowDown')).toBe(false);
+                    expect(at(11)).toEqual([31, 36]);
+                });
+
+                it('keeps the page keys once the user has left the editor, until they return to it', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    const blank = document.createElement('div');
+                    const outsideInput = document.createElement('input');
+                    document.body.append(blank, outsideInput);
+
+                    // Clicking blank page space outside the editor leaves focus on the page.
+                    click(blank);
+                    expect(document.body).toHaveFocus();
+                    expect(pressFocused('ArrowRight')).toBe(true);
+                    fireEvent.keyDown(document.body, {key: 'Escape'});
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+
+                    // Unrelated controls on the page keep their keys, and a return to the editor restores them.
+                    click(outsideInput);
+                    expect(pressFocused('ArrowRight')).toBe(true);
+                    outsideInput.blur();
+                    expect(pressFocused('ArrowRight')).toBe(true);
+                    listItem(12).focus();
+                    (document.activeElement as HTMLElement).blur();
+                    expect(pressFocused('ArrowRight')).toBe(false);
+                    expect(at(11)).toEqual([21, 30]);
+
+                    // Tabbing out to the page and blurring to it behaves as clicking out does.
+                    outsideInput.focus();
+                    outsideInput.blur();
+                    expect(pressFocused('ArrowRight')).toBe(true);
+                    expect(at(11)).toEqual([21, 30]);
+                    blank.remove();
+                    outsideInput.remove();
+                });
+            });
+        });
+    });
+
+    describe('editor layout', () => {
+        beforeEach(() => {
+            mockString('canvastools', 'mod_customcert', 'Canvas tools');
+            mockString('showmarginguides', 'mod_customcert', 'Show margin guides');
+            mockString('pagesize', 'mod_customcert', '210 \u{00D7} 297 mm');
+            mockString('undo', 'mod_customcert', 'Undo');
+            mockString('redo', 'mod_customcert', 'Redo');
+            mockString('position', 'mod_customcert', 'Position');
+            mockString('positionxmm', 'mod_customcert', 'X (mm)');
+            mockString('positionymm', 'mod_customcert', 'Y (mm)');
+            mockString('positionnoselection', 'mod_customcert', 'Select an element to set its position.');
+            mockString('positionreftopleft', 'mod_customcert', 'Measured to the top-left corner of the element.');
+            mockString('positionreftopcenter', 'mod_customcert', 'Measured to the centre of the top edge of the element.');
+            mockString('positionrefpoint', 'mod_customcert', 'Reference point');
+            mockString('positionpointtopleft', 'mod_customcert', 'Top left');
+            mockString('positionpointtopcenter', 'mod_customcert', 'Top centre');
+            mockString('positionhintnudge', 'mod_customcert', 'Arrow keys: move 1 mm');
+            mockString('positionhintnudgelarge', 'mod_customcert', 'Shift + arrow keys: move 5 mm');
+        });
+
+        /**
+         * Returns the Position panel.
+         *
+         * @returns Panel node.
+         */
+        function inspector(): HTMLElement {
+            return screen.getByRole('heading', {name: 'Position'}).closest('section') as HTMLElement;
+        }
+
+        it('separates the document actions from the canvas tools', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const actions = document.querySelector('.rearrange-actions') as HTMLElement;
+            const tools = screen.getByRole('toolbar', {name: 'Canvas tools'});
+
+            expect(within(actions).getAllByRole('button').map(button => button.textContent))
+                .toEqual(['Cancel', 'Save and continue', 'Save and close']);
+            expect(actions.querySelector('.rearrange-save-status')).not.toBeNull();
+            expect(within(actions).queryByRole('button', {name: 'Edit element'})).not.toBeInTheDocument();
+            expect(within(tools).getByRole('button', {name: 'Undo'})).toBeInTheDocument();
+            expect(within(tools).getByRole('button', {name: 'Redo'})).toBeInTheDocument();
+            expect(within(tools).getByRole('group', {name: 'Zoom'})).toBeInTheDocument();
+            expect(within(tools).getByRole('switch', {name: 'Show margin guides'})).toBeChecked();
+            expect(within(tools).queryByRole('button', {name: /^Save/u})).not.toBeInTheDocument();
+            expect(actions.closest('.rearrange-header')).toBe(tools.closest('.rearrange-header'));
+        });
+
+        it('lays out the Elements panel, the Position panel and the canvas as one workspace', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const workspace = document.querySelector('.rearrange-workspace') as HTMLElement;
+
+            expect(Array.from(workspace.children).map(child => child.className.split(' ')[0])).toEqual([
+                'rearrange-elements-panel',
+                'rearrange-position-inspector',
+                'rearrange-canvas-column',
+            ]);
+        });
+
+        it('keeps the Elements panel compact, with no selected element paragraph or permanent type picker', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const panel = screen.getByRole('heading', {name: 'Elements'}).closest('section') as HTMLElement;
+            fireEvent.click(listItem(12));
+
+            expect(within(panel).queryByRole('combobox')).not.toBeInTheDocument();
+            expect(within(panel).queryByText(/Selected element/u)).not.toBeInTheDocument();
+            expect(within(panel).getByRole('button', {name: 'Add element'})).toBeInTheDocument();
+            // The selection is still announced.
+            expect(screen.getByText('Selected element: Student name')).toHaveAttribute('aria-live', 'polite');
+        });
+
+        it('announces selection changes in one live region that stays mounted', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const status = screen.getByText('No element selected.');
+            expect(status).toHaveAttribute('aria-live', 'polite');
+
+            fireEvent.click(listItem(12));
+            // The Position panel is replaced when the selection changes, so the announcement must not be inside it.
+            expect(inspector()).not.toContainElement(status);
+            expect(status).toBeInTheDocument();
+            expect(status).toHaveTextContent('Selected element: Student name');
+            expect(screen.getByRole('button', {name: 'Edit element'})).toHaveAttribute('aria-describedby', status.id);
+
+            fireEvent.click(canvasNode(11));
+            expect(status).toBeInTheDocument();
+            expect(status).toHaveTextContent('Selected element: Title text');
+
+            fireEvent.click(listItem(11));
+            expect(status).toBeInTheDocument();
+            expect(status).toHaveTextContent('No element selected.');
+            expect(screen.getAllByText(/Selected element|No element selected/u)).toEqual([status]);
+        });
+
+        it('lets long element type names wrap inside a type list bounded by the panel', async() => {
+            const rules = (selector: string) => {
+                const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+                const match = new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`, 'u').exec(css);
+
+                return match?.[1] ?? '';
+            };
+
+            expect(rules('.rearrange-add-menu-item')).toMatch(/white-space:\s*normal/u);
+            expect(rules('.rearrange-add-menu')).toMatch(/inset-inline:\s*0/u);
+            expect(rules('.rearrange-add-menu')).toMatch(/min-width:\s*0/u);
+            render(<Rearrange {...baseProps} elementtypes={[{type: 'long', label: 'A very long element type name '.repeat(4)}]} />);
+            await screen.findByRole('list');
+            fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+
+            expect(screen.getByRole('list', {name: 'Element type'}).closest('.rearrange-panel-header')).not.toBeNull();
+        });
+
+        it('explains in visible text how X and Y are measured, and keeps the full help for assistive technology', async() => {
+            mockString('positionmeasured', 'mod_customcert', 'X and Y are measured in mm from the top-left corner of the page to the reference point.');
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(12));
+            const note = await within(inspector()).findByText(/measured in mm from the top-left corner of the page/u);
+
+            expect(note).not.toHaveClass('visually-hidden');
+            expect(note).toBeVisible();
+            for (const name of ['X (mm)', 'Y (mm)']) {
+                const field = within(inspector()).getByRole('spinbutton', {name});
+                expect(field).toHaveAccessibleDescription(expect.stringContaining('measured in mm from the top-left corner of the page'));
+                expect(field).toHaveAccessibleDescription(expect.stringContaining('Measured to the centre of the top edge of the element.'));
+            }
+        });
+
+        it.each([
+            [0, '3'],
+            [1, '12'],
+            [2, '21'],
+        ])('marks reference point %i on a decorative page diagram', async(refpoint, pointX) => {
+            render(<Rearrange {...baseProps} elements={[{...baseProps.elements[0], refpoint}]} />);
+            await screen.findByRole('list');
+            const icon = () => inspector().querySelector('.rearrange-refpoint-icon') as SVGElement;
+
+            // The panel keeps its size while nothing is selected, but shows no point.
+            expect(icon()).toHaveClass('is-hidden');
+
+            fireEvent.click(listItem(11));
+            expect(icon()).not.toHaveClass('is-hidden');
+            expect(icon()).toHaveAttribute('aria-hidden', 'true');
+            expect(icon().querySelector('.rearrange-refpoint-dot')).toHaveAttribute('cx', pointX);
+        });
+
+        it('draws the reference point diagram with Moodle design tokens, as a physical page diagram', () => {
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+
+            expect(css).toMatch(/\.rearrange-refpoint-dot\s*\{[^}]*var\(--bs-primary/u);
+            expect(css).toMatch(/\.rearrange-refpoint-page\s*\{[^}]*var\(--bs-border-color/u);
+            expect(css).toMatch(/\.rearrange-refpoint-icon\.is-hidden\s*\{[^}]*visibility:\s*hidden/u);
+        });
+
+        it('shows the selected element, its Edit element action and a compact reference point together in Position', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            expect(within(inspector()).getByText('Select an element to set its position.')).toBeInTheDocument();
+            expect(within(inspector()).getByRole('button', {name: 'Edit element'})).toBeDisabled();
+
+            fireEvent.click(listItem(12));
+            const panel = inspector();
+            expect(panel.querySelector('.rearrange-position-name')).toHaveTextContent('Student name');
+            expect(within(panel).getByRole('button', {name: 'Edit element'})).toBeEnabled();
+            expect(await within(panel).findByText('Reference point')).toBeInTheDocument();
+            expect(within(panel).getByText('Top centre', {selector: '.rearrange-position-refpoint-name'})).toBeInTheDocument();
+            // The full explanation is help text for the fields, not always-visible text.
+            const help = within(panel).getByText('Measured to the centre of the top edge of the element.');
+            expect(help).toHaveClass('visually-hidden');
+            expect(within(panel).getByRole('spinbutton', {name: 'X (mm)'})).toHaveAccessibleDescription(
+                expect.stringContaining('Measured to the centre of the top edge of the element.'),
+            );
+            expect(within(panel).getByText('Arrow keys: move 1 mm')).toBeInTheDocument();
+            expect(within(panel).getByText('Shift + arrow keys: move 5 mm')).toBeInTheDocument();
+        });
+
+        it('keeps the Position panel the same shape when nothing, or something, is selected', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const shape = () => Array.from(inspector().querySelectorAll('*')).map(node => node.tagName);
+            const none = shape();
+
+            fireEvent.click(listItem(11));
+            expect(shape()).toEqual(none);
+            fireEvent.click(listItem(11));
+            expect(shape()).toEqual(none);
+        });
+
+        it('shows an element name that is unnamed or long in full as a tooltip', async() => {
+            const name = 'A very long element name that is certainly longer than the panel is wide, to check it wraps';
+            render(<Rearrange {...baseProps} elements={[{...baseProps.elements[0], name}]} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+
+            expect(inspector().querySelector('.rearrange-position-name')).toHaveAttribute('title', name);
+        });
+
+        it('shows and hides the margin guides without changing the page or the elements', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const pdf = document.getElementById('pdf') as HTMLElement;
+            const style = pdf.style.cssText;
+            const {left, top} = canvasNode(11).style;
+            const toggle = screen.getByRole('switch', {name: 'Show margin guides'});
+
+            expect(document.querySelectorAll('.rearrange-margin-guide')).toHaveLength(2);
+
+            fireEvent.click(toggle);
+            expect(toggle).not.toBeChecked();
+            expect(document.querySelectorAll('.rearrange-margin-guide')).toHaveLength(0);
+            expect(pdf.style.cssText).toBe(style);
+            expect(canvasNode(11).style.left).toBe(left);
+            expect(canvasNode(11).style.top).toBe(top);
+            expect(document.querySelector('.rearrange-save-status-text')).toHaveTextContent('');
+
+            fireEvent.click(toggle);
+            expect(document.querySelectorAll('.rearrange-margin-guide')).toHaveLength(2);
+        });
+
+        it.each([
+            ['a left margin only', {leftmargin: 10, rightmargin: 0}, 1],
+            ['a right margin only', {leftmargin: 0, rightmargin: 10}, 1],
+            ['both margins', {leftmargin: 10, rightmargin: 10}, 2],
+        ])('offers the margin guides toggle with %s', async(_name, margins, guides) => {
+            render(<Rearrange {...baseProps} page={{...baseProps.page, ...margins}} />);
+            await screen.findByRole('list');
+            const toggle = within(screen.getByRole('toolbar', {name: 'Canvas tools'}))
+                .getByRole('switch', {name: 'Show margin guides'});
+
+            expect(toggle).toBeChecked();
+            expect(document.querySelectorAll('.rearrange-margin-guide')).toHaveLength(guides);
+            expect(document.querySelector('label[for="' + toggle.id + '"]')).toHaveTextContent('Show margin guides');
+
+            fireEvent.click(toggle);
+            expect(document.querySelectorAll('.rearrange-margin-guide')).toHaveLength(0);
+            fireEvent.click(toggle);
+            expect(document.querySelectorAll('.rearrange-margin-guide')).toHaveLength(guides);
+        });
+
+        it.each([
+            ['zero', {leftmargin: 0, rightmargin: 0}],
+            ['missing', {}],
+        ])('hides the margin guides toggle when both margins are %s', async(_name, margins) => {
+            const page = {width: baseProps.page.width, height: baseProps.page.height, ...margins} as RearrangeProps['page'];
+            render(<Rearrange {...baseProps} page={page} />);
+            await screen.findByRole('list');
+            const tools = screen.getByRole('toolbar', {name: 'Canvas tools'});
+
+            expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+            expect(document.querySelector('.rearrange-guides-toggle')).toBeNull();
+            expect(document.querySelectorAll('.rearrange-margin-guide')).toHaveLength(0);
+            expect(within(tools).getByRole('group', {name: 'Zoom'})).toBeInTheDocument();
+        });
+
+        it('keeps the Edit element button mounted, and focused, as the selection changes through undo', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+            fireEvent.click(listItem(12));
+            const button = editButton();
+            button.focus();
+
+            fireEvent.keyDown(button, {key: 'z', ctrlKey: true});
+
+            // The undo selects the element it moved back, but the button and its focus are not replaced.
+            expect(canvasNode(11)).toHaveClass('is-selected');
+            expect(editButton()).toBe(button);
+            expect(button).toBeEnabled();
+            expect(button).toHaveFocus();
+
+            fireEvent.click(document.getElementById('pdf') as HTMLElement);
+            expect(editButton()).toBe(button);
+            expect(button).toBeDisabled();
+        });
+
+        it('drops unconfirmed typed values when another element is selected, without replacing the panel', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            const panel = inspector();
+            const x = screen.getByRole('spinbutton', {name: 'X (mm)'}) as HTMLInputElement;
+            fireEvent.change(x, {target: {value: '77'}});
+            expect(x.value).toBe('77');
+
+            fireEvent.click(listItem(12));
+
+            expect(inspector()).toBe(panel);
+            expect(screen.getByRole('spinbutton', {name: 'X (mm)'})).toBe(x);
+            expect(x.value).toBe('40');
+        });
+
+        it('keeps X and Y editable while positions are saving, and only holds back Edit element', async() => {
+            let finish: () => void = () => undefined;
+            jest.spyOn(repository, 'savePositions').mockImplementation(() => new Promise<void>(resolve => {
+                finish = resolve;
+            }));
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(11));
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            const x = screen.getByRole('spinbutton', {name: 'X (mm)'});
+            expect(x).toBeEnabled();
+            expect(screen.getByRole('spinbutton', {name: 'Y (mm)'})).toBeEnabled();
+            expect(editButton()).toBeDisabled();
+            fireEvent.change(x, {target: {value: '30'}});
+            fireEvent.keyDown(x, {key: 'Enter'});
+            expect(canvasNode(11).style.left).toBe(`${30 * 3.779527559055}px`);
+
+            await act(async() => {
+                finish();
+            });
+            expect(editButton()).toBeEnabled();
+        });
+
+        it('keeps the save actions at the end, Cancel first and the primary Save and close last, even when they wrap', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const actions = document.querySelector('.rearrange-actions') as HTMLElement;
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const rule = /\.rearrange-actions\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
+
+            expect(Array.from(actions.querySelectorAll('button')).map(button => button.textContent)).toEqual([
+                'Cancel', 'Save and continue', 'Save and close',
+            ]);
+            expect(within(actions).getByRole('button', {name: 'Cancel'})).toHaveClass('btn-link');
+            expect(within(actions).getByRole('button', {name: 'Save and continue'})).toHaveClass('btn-secondary');
+            expect(within(actions).getByRole('button', {name: 'Save and close'})).toHaveClass('btn-primary');
+            expect(rule).toMatch(/flex-wrap:\s*wrap/u);
+            expect(rule).toMatch(/justify-content:\s*flex-end/u);
+        });
+
+        it('lets the toolbar groups and the zoom select shrink instead of widening the page', () => {
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const rules = (selector: string) => new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`, 'u')
+                .exec(css)?.[1] ?? '';
+
+            expect(rules('.rearrange-toolbar')).toMatch(/flex-wrap:\s*wrap/u);
+            expect(rules('.rearrange-zoom-controls')).toMatch(/flex-wrap:\s*wrap/u);
+            expect(rules('.rearrange-zoom-controls')).toMatch(/max-width:\s*100%/u);
+            expect(rules('.rearrange-zoom-controls')).toMatch(/min-width:\s*0/u);
+            expect(rules('.rearrange-zoom-select')).toMatch(/max-width:\s*100%/u);
+            expect(rules('.rearrange-zoom-select')).toMatch(/min-width:\s*0/u);
+        });
+
+        it('keeps previews wholly beyond the page out of the canvas tab order in Fit to page only', async() => {
+            const props = {
+                ...baseProps,
+                elements: [
+                    baseProps.elements[0],
+                    {...baseProps.elements[1], id: 13, name: 'Below the page', posx: 20, posy: 400},
+                    {...baseProps.elements[1], id: 14, name: 'Right of the page', posx: 300, posy: 20},
+                ],
+            };
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+            const mode = screen.getByRole('combobox', {name: 'Zoom level'});
+
+            expect(canvasNode(11).tabIndex).toBe(0);
+            expect(canvasNode(13).tabIndex).toBe(-1);
+            expect(canvasNode(14).tabIndex).toBe(-1);
+            // They remain selectable from the Elements list, which is still in the tab order.
+            expect(listItem(13).tabIndex).toBe(0);
+            fireEvent.click(listItem(13));
+            expect(canvasNode(13)).toHaveClass('is-selected');
+            expect(screen.getByRole('spinbutton', {name: 'Y (mm)'})).toHaveValue(400);
+
+            fireEvent.change(mode, {target: {value: 'width'}});
+            expect(canvasNode(13).tabIndex).toBe(0);
+            expect(canvasNode(14).tabIndex).toBe(0);
+
+            fireEvent.change(mode, {target: {value: 'page'}});
+            expect(canvasNode(13).tabIndex).toBe(-1);
+            expect(canvasNode(11).tabIndex).toBe(0);
+        });
+
+        it('lets the canvas shrink below a fitted page in short windows, and unsticks the header there', () => {
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const heights = Array.from(css.matchAll(/--rearrange-canvas-height:\s*([^;]+);/gu), match => match[1]);
+            const short = /@media \(max-height:\s*32rem\)\s*\{[^{]*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
+
+            expect(heights[1]).toMatch(/^clamp\(10rem,\s*calc\(100vh - 14rem\),\s*56rem\)$/u);
+            expect(short).toMatch(/position:\s*static/u);
+        });
+
+        it('sizes the canvas from the viewport height left below the header, so Fit to page fits short windows', () => {
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const heights = Array.from(css.matchAll(/--rearrange-canvas-height:\s*([^;]+);/gu), match => match[1]);
+
+            // Narrow editors, where the header is not sticky, and wider ones, where it is.
+            expect(heights).toHaveLength(2);
+            // Both are limited by the viewport height, so Fit to page is not clipped in a short, narrow window either.
+            expect(heights[0]).toMatch(/^clamp\(10rem,\s*min\(60vh,\s*40rem\),\s*calc\(100vh - 8rem\)\)$/u);
+            expect(heights[1]).toMatch(/calc\(100vh - 14rem\)/u);
+            expect(heights[1]).not.toMatch(/75vh|22rem/u);
+        });
+
+        it('does not let the canvas trap wheel scrolling in Fit to page, and scrolls in the other zoom modes', async() => {
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const rules = (selector: string) => new RegExp(`${selector.replace(/\./gu, '\\.')}\\s*\\{([^}]*)\\}`, 'u')
+                .exec(css)?.[1] ?? '';
+            // Something placed beyond the page makes the canvas overflow.
+            render(<Rearrange {...baseProps} elements={[{...baseProps.elements[0], posy: 400}]} />);
+            await screen.findByRole('list');
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            const mode = screen.getByRole('combobox', {name: 'Zoom level'});
+
+            expect(wrap).toHaveClass('is-fit-page');
+            expect(rules('.rearrange-canvas-wrap.is-fit-page')).toMatch(/overflow:\s*hidden/u);
+            expect(rules('.rearrange-canvas-wrap')).toMatch(/overflow:\s*auto/u);
+
+            fireEvent.change(mode, {target: {value: 'width'}});
+            expect(wrap).not.toHaveClass('is-fit-page');
+            fireEvent.change(mode, {target: {value: '1'}});
+            expect(wrap).not.toHaveClass('is-fit-page');
+            fireEvent.change(mode, {target: {value: 'page'}});
+            expect(wrap).toHaveClass('is-fit-page');
+        });
+
+        it('reserves the scrollbar gutter outside Fit to page, so a scrollbar appearing does not resize a fitted page', () => {
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const rules = (selector: string) => new RegExp(`${selector.replace(/\./gu, '\\.')}\\s*\\{([^}]*)\\}`, 'u')
+                .exec(css)?.[1] ?? '';
+
+            expect(rules('.rearrange-canvas-wrap')).toMatch(/scrollbar-gutter:\s*stable/u);
+            // Fit to page hides its overflow, so it has no scrollbar to reserve room for.
+            expect(rules('.rearrange-canvas-wrap.is-fit-page')).toMatch(/scrollbar-gutter:\s*auto/u);
+        });
+
+        it('keeps the canvas at its origin in Fit to page when focus or the user pans it, but not at other zooms', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            const mode = screen.getByRole('combobox', {name: 'Zoom level'});
+            // jsdom does not scroll, so keep the scroll position as a plain property, like a browser would.
+            Object.defineProperty(wrap, 'scrollTop', {value: 0, writable: true, configurable: true});
+            Object.defineProperty(wrap, 'scrollLeft', {value: 0, writable: true, configurable: true});
+            expect(mode).toHaveValue('page');
+
+            // The browser pans the canvas to a focused element beyond the page.
+            canvasNode(11).focus();
+            wrap.scrollTop = 175;
+            wrap.scrollLeft = 20;
+            fireEvent.scroll(wrap);
+            expect(wrap.scrollTop).toBe(0);
+            expect(wrap.scrollLeft).toBe(0);
+            expect(canvasNode(11)).toHaveFocus();
+            expect(shownZoom()).toBe('Fit to page (100%)');
+
+            fireEvent.change(mode, {target: {value: '1'}});
+            wrap.scrollTop = 175;
+            fireEvent.scroll(wrap);
+            expect(wrap.scrollTop).toBe(175);
+        });
+
+        it('keeps the keyboard hints readable, with the nudge distances, if the language strings cannot be loaded', async() => {
+            // Restored afterwards, so the tests that follow load their strings.
+            const getStrings = jest.spyOn(stringUtils, 'getStrings').mockRejectedValue(new Error('Strings unavailable'));
+            try {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
+
+                const panel = inspector();
+                expect(within(panel).getByText('Arrow keys: move 1 mm')).toBeInTheDocument();
+                expect(within(panel).getByText('Shift + arrow keys: move 5 mm')).toBeInTheDocument();
+                expect(panel).not.toHaveTextContent('{$a}');
+            } finally {
+                getStrings.mockRestore();
+            }
+        });
+
+        it('shows the page size under the page', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+
+            expect(document.querySelector('.rearrange-canvas-column .rearrange-page-size'))
+                .toHaveTextContent('210 \u{00D7} 297 mm');
+        });
     });
 
     describe('zoom', () => {
@@ -2718,8 +4076,8 @@ describe('Rearrange', () => {
             const controls = await renderWithWidth(400);
 
             // 210 mm is about 793.7 px, so the page is shown at 50%.
-            expect(within(controls).getByText('50%')).toBeInTheDocument();
-            expect(within(controls).getByRole('button', {name: 'Fit to width'})).toHaveAttribute('aria-pressed', 'true');
+            expect(shownZoom()).toBe('Fit to page (50%)');
+            expect(within(controls).getByRole('combobox', {name: 'Zoom level'})).toHaveValue('page');
             expect(document.getElementById('pdf')).toHaveStyle({transform: 'scale(0.5)', width: '210mm', height: '297mm'});
             expect(parseFloat(sizer().style.width)).toBeCloseTo(210 * 3.779527559055 * 0.5);
             expect(parseFloat(sizer().style.height)).toBeCloseTo(297 * 3.779527559055 * 0.5);
@@ -2728,7 +4086,7 @@ describe('Rearrange', () => {
         it('shows a page that already fits at its actual size', async() => {
             const controls = await renderWithWidth(1200);
 
-            expect(within(controls).getByText('100%', {selector: '.rearrange-zoom-level'})).toBeInTheDocument();
+            expect(shownZoom()).toBe('Fit to page (100%)');
             expect((document.getElementById('pdf') as HTMLElement).style.transform).toBe('');
         });
 
@@ -2736,17 +4094,16 @@ describe('Rearrange', () => {
             ['25%', 0.25], ['50%', 0.5], ['75%', 0.75], ['100%', 1], ['125%', 1.25], ['150%', 1.5], ['200%', 2],
         ])('sizes the scrollable area to the scaled page at %s', async(label, scale) => {
             const controls = await renderWithWidth(1200);
-            const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
             const pdf = document.getElementById('pdf') as HTMLElement;
-            const stepTo = (name: string, direction: 'Zoom in' | 'Zoom out') => {
-                for (let i = 0; i < 10 && level.textContent !== name; i++) {
-                    fireEvent.click(within(controls).getByRole('button', {name: direction}));
-                }
-            };
+            const shown = label === '100%' ? '100% (Actual size)' : label;
+            // The page already fits at 100%, which is a fit until the 100% option is chosen.
+            fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom level'}), {target: {value: '1'}});
+            const direction = scale < 1 ? 'Zoom out' : 'Zoom in';
+            for (let i = 0; i < 10 && shownZoom() !== shown; i++) {
+                fireEvent.click(within(controls).getByRole('button', {name: direction}));
+            }
 
-            stepTo(label, scale < 1 ? 'Zoom out' : 'Zoom in');
-
-            expect(level).toHaveTextContent(label);
+            expect(shownZoom()).toBe(shown);
             // The page keeps its real size and is scaled from its top-left corner into a box of the scaled size,
             // so zooming out leaves no blank scrollable space and zooming in only scrolls the scaled page.
             expect(parseFloat(sizer().style.width)).toBeCloseTo(210 * 3.779527559055 * scale);
@@ -2785,54 +4142,210 @@ describe('Rearrange', () => {
                     return style;
                 }
 
-                return {paddingLeft: '10px', paddingRight: '10px'} as CSSStyleDeclaration;
+                return {paddingLeft: '10px', paddingRight: '10px', paddingTop: '0px', paddingBottom: '0px'} as CSSStyleDeclaration;
             });
 
             try {
-                const controls = await renderWithWidth(400);
+                await renderWithWidth(400);
 
                 // 380 px usable of 793.7 px is 47%, where 400 px would have been 50%.
-                expect(within(controls).getByText('47%')).toBeInTheDocument();
+                expect(shownZoom()).toBe('Fit to page (47%)');
             } finally {
                 computedStyle.mockRestore();
             }
         });
 
-        it('zooms in, out, to 100% and back to fit from the controls', async() => {
+        it('zooms in, out, to actual size and back to fit from the controls', async() => {
             const controls = await renderWithWidth(400);
-            const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
             const zoomIn = within(controls).getByRole('button', {name: 'Zoom in'});
             const zoomOut = within(controls).getByRole('button', {name: 'Zoom out'});
-            const fit = within(controls).getByRole('button', {name: 'Fit to width'});
+            const mode = within(controls).getByRole('combobox', {name: 'Zoom level'});
 
+            // From a fit, the buttons step from the fitted scale to the next step, which the select then shows.
             fireEvent.click(zoomIn);
-            expect(level).toHaveTextContent('75%');
-            expect(fit).toHaveAttribute('aria-pressed', 'false');
+            expect(shownZoom()).toBe('75%');
+            expect(mode).toHaveValue('0.75');
 
-            fireEvent.click(within(controls).getByRole('button', {name: '100%'}));
-            expect(level).toHaveTextContent('100%');
+            fireEvent.change(mode, {target: {value: '1'}});
+            expect(shownZoom()).toBe('100% (Actual size)');
+            expect(mode).toHaveValue('1');
             expect((document.getElementById('pdf') as HTMLElement).style.transform).toBe('');
 
             fireEvent.click(zoomIn);
             fireEvent.click(zoomIn);
             fireEvent.click(zoomIn);
-            expect(level).toHaveTextContent('200%');
+            expect(shownZoom()).toBe('200%');
             expect(zoomIn).toHaveAttribute('aria-disabled', 'true');
             zoomIn.focus();
             fireEvent.click(zoomIn);
-            expect(level).toHaveTextContent('200%');
+            expect(shownZoom()).toBe('200%');
             expect(zoomIn).toHaveFocus();
 
             for (let i = 0; i < 7; i++) {
                 fireEvent.click(zoomOut);
             }
-            expect(level).toHaveTextContent('25%');
+            expect(shownZoom()).toBe('25%');
             expect(zoomOut).toHaveAttribute('aria-disabled', 'true');
             expect(zoomIn).toHaveAttribute('aria-disabled', 'false');
 
-            fireEvent.click(fit);
-            expect(level).toHaveTextContent('50%');
-            expect(fit).toHaveAttribute('aria-pressed', 'true');
+            fireEvent.change(mode, {target: {value: 'page'}});
+            expect(shownZoom()).toBe('Fit to page (50%)');
+            expect(mode).toHaveValue('page');
+        });
+
+        it('shows the top of the page again when Fit to page is chosen after scrolling at a larger zoom', async() => {
+            const controls = await renderWithWidth(400);
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            const mode = within(controls).getByRole('combobox', {name: 'Zoom level'});
+            // jsdom does not scroll, so keep the scroll position as a plain property, like a browser would.
+            Object.defineProperty(wrap, 'scrollTop', {value: 0, writable: true, configurable: true});
+            Object.defineProperty(wrap, 'scrollLeft', {value: 0, writable: true, configurable: true});
+
+            fireEvent.change(mode, {target: {value: '1'}});
+            wrap.scrollTop = 119;
+            wrap.scrollLeft = 30;
+            fireEvent.change(mode, {target: {value: 'page'}});
+
+            expect(wrap.scrollTop).toBe(0);
+            expect(wrap.scrollLeft).toBe(0);
+            expect(shownZoom()).toBe('Fit to page (50%)');
+        });
+
+        it('has one zoom dropdown between the zoom buttons, with no separate percentage or mode selector', async() => {
+            const controls = await renderWithWidth(400);
+            const select = within(controls).getByRole('combobox', {name: 'Zoom level'});
+
+            expect(within(controls).getAllByRole('combobox')).toHaveLength(1);
+            expect(controls.querySelector('.rearrange-zoom-level')).toBeNull();
+            expect(Array.from(controls.querySelectorAll('button, select')).map(node => node.tagName.toLowerCase()
+                + (node.getAttribute('aria-label') ?? ''))).toEqual(['buttonZoom out', 'selectZoom level', 'buttonZoom in']);
+            expect(within(select).getAllByRole('option').map(option => option.textContent)).toEqual([
+                'Fit to page (50%)',
+                'Fit to width (50%)',
+                '25%',
+                '50%',
+                '75%',
+                '100% (Actual size)',
+                '125%',
+                '150%',
+                '200%',
+            ]);
+        });
+
+        it('appends the percentage to a Fit or Actual size translation that has no placeholder for it', async() => {
+            mockString('zoomfitwidth', 'mod_customcert', 'Fit to width');
+            mockString('zoomfitpage', 'mod_customcert', 'Fit to page');
+            mockString('zoomactualsize', 'mod_customcert', 'Actual size');
+            const controls = await renderWithWidth(400);
+            const select = within(controls).getByRole('combobox', {name: 'Zoom level'});
+            const status = controls.querySelector('[aria-live="polite"]');
+            // The strings load after the first render, which shows the English fallbacks.
+            const options = () => Array.from(select.querySelectorAll('option')).map(option => option.textContent);
+
+            await waitFor(() => {
+                expect(options()).toEqual([
+                    'Fit to page (50%)', 'Fit to width (50%)', '25%', '50%', '75%', 'Actual size (100%)', '125%', '150%', '200%',
+                ]);
+            });
+            expect(status).toHaveTextContent('Fit to page (50%)');
+            fireEvent.change(select, {target: {value: 'width'}});
+            expect(status).toHaveTextContent('Fit to width (50%)');
+            fireEvent.change(select, {target: {value: '1'}});
+            expect(shownZoom()).toBe('Actual size (100%)');
+            expect(status).toHaveTextContent('Actual size (100%)');
+        });
+
+        it('keeps the dropdown in step with the zoom when fitting, stepping and choosing an option', async() => {
+            const controls = await renderWithWidth(400);
+            const select = within(controls).getByRole('combobox', {name: 'Zoom level'}) as HTMLSelectElement;
+
+            expect(select).toHaveValue('page');
+            fireEvent.change(select, {target: {value: 'width'}});
+            expect(select).toHaveValue('width');
+            expect(shownZoom()).toBe('Fit to width (50%)');
+
+            // Zooming out from a fit of 50% goes to the step below it, never to a blank or unlisted value.
+            fireEvent.click(within(controls).getByRole('button', {name: 'Zoom out'}));
+            expect(select).toHaveValue('0.25');
+            expect(select.selectedIndex).toBeGreaterThanOrEqual(0);
+
+            fireEvent.change(select, {target: {value: '1.5'}});
+            expect(select).toHaveValue('1.5');
+            expect(document.getElementById('pdf')).toHaveStyle({transform: 'scale(1.5)'});
+
+            // An unknown value leaves the zoom as it was.
+            fireEvent.change(select, {target: {value: 'bogus'}});
+            expect(document.getElementById('pdf')).toHaveStyle({transform: 'scale(1.5)'});
+        });
+
+        it('announces the new zoom when the buttons change it', async() => {
+            const controls = await renderWithWidth(400);
+            const status = controls.querySelector('[aria-live="polite"]') as HTMLElement;
+
+            expect(status).toHaveTextContent('Fit to page (50%)');
+            fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
+            expect(status).toHaveTextContent('75%');
+        });
+
+        describe('with a canvas of limited height', () => {
+            let clientHeight: jest.SpyInstance;
+
+            beforeEach(() => {
+                clientHeight = jest.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(600);
+            });
+
+            afterEach(() => {
+                clientHeight.mockRestore();
+            });
+
+            it('fits the whole page, height as well as width, with Fit to page', async() => {
+                await renderWithWidth(1200);
+
+                // 297 mm is about 1122.5 px, so 600 px high gives 53%, where the width alone would give 100%.
+                expect(shownZoom()).toBe('Fit to page (53%)');
+                expect(parseFloat(sizer().style.height)).toBeLessThanOrEqual(600);
+            });
+
+            it('fits only the width with Fit to width, which may need vertical scrolling', async() => {
+                const controls = await renderWithWidth(1200);
+
+                fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom level'}), {target: {value: 'width'}});
+                expect(shownZoom()).toBe('Fit to width (100%)');
+
+                fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom level'}), {target: {value: 'page'}});
+                expect(shownZoom()).toBe('Fit to page (53%)');
+            });
+
+            it('leaves the canvas padding out of the available height', async() => {
+                const original = window.getComputedStyle.bind(window);
+                const computedStyle = jest.spyOn(window, 'getComputedStyle').mockImplementation((element: Element, pseudo?: string | null) => {
+                    const style = original(element, pseudo);
+                    if (!element.classList.contains('rearrange-canvas-wrap')) {
+                        return style;
+                    }
+
+                    return {paddingLeft: '0px', paddingRight: '0px', paddingTop: '50px', paddingBottom: '50px'} as CSSStyleDeclaration;
+                });
+
+                try {
+                    await renderWithWidth(1200);
+
+                    // 500 px usable of 1122.5 px is 44%.
+                    expect(shownZoom()).toBe('Fit to page (44%)');
+                } finally {
+                    computedStyle.mockRestore();
+                }
+            });
+
+            it('keeps the fit while elements are selected, without changing positions', async() => {
+                await renderWithWidth(1200);
+                const {left, top} = canvasNode(11).style;
+
+                fireEvent.click(listItem(11));
+                expect(shownZoom()).toBe('Fit to page (53%)');
+                expect(canvasNode(11).style.left).toBe(left);
+                expect(canvasNode(11).style.top).toBe(top);
+            });
         });
 
         describe('when the canvas is resized', () => {
@@ -2875,16 +4388,15 @@ describe('Rearrange', () => {
             it('refits the page while in fit mode without changing positions', async() => {
                 const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
                 expectRedirect({url: baseProps.editurl});
-                const controls = await renderWithWidth(400);
-                const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
+                await renderWithWidth(400);
                 const {left, top} = canvasNode(11).style;
                 fireEvent.click(listItem(11));
-                expect(level).toHaveTextContent('50%');
+                expect(shownZoom()).toBe('Fit to page (50%)');
 
                 resizeCanvas(1200);
-                expect(level).toHaveTextContent('100%');
+                expect(shownZoom()).toBe('Fit to page (100%)');
                 resizeCanvas(300);
-                expect(level).toHaveTextContent('37%');
+                expect(shownZoom()).toBe('Fit to page (37%)');
 
                 expect(canvasNode(11).style.left).toBe(left);
                 expect(canvasNode(11).style.top).toBe(top);
@@ -2901,17 +4413,16 @@ describe('Rearrange', () => {
 
             it('keeps a manual zoom when the canvas is resized', async() => {
                 const controls = await renderWithWidth(400);
-                const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
                 const left = canvasNode(12).style.left;
                 fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
                 fireEvent.click(listItem(12));
-                expect(level).toHaveTextContent('75%');
+                expect(shownZoom()).toBe('75%');
 
                 resizeCanvas(1200);
                 resizeCanvas(250);
 
-                expect(level).toHaveTextContent('75%');
-                expect(within(controls).getByRole('button', {name: 'Fit to width'})).toHaveAttribute('aria-pressed', 'false');
+                expect(shownZoom()).toBe('75%');
+                expect(within(controls).getByRole('combobox', {name: 'Zoom level'})).toHaveValue('0.75');
                 expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
                 expect(canvasNode(12).style.left).toBe(left);
             });
@@ -2924,7 +4435,7 @@ describe('Rearrange', () => {
             const {left, top} = canvasNode(11).style;
 
             fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
-            fireEvent.click(within(controls).getByRole('button', {name: '100%'}));
+            fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom level'}), {target: {value: '1'}});
             fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
             fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
             expect(canvasNode(11).style.left).toBe(left);
@@ -2993,16 +4504,14 @@ describe('Rearrange', () => {
         }
 
         /**
-         * Opens the add element form for the chosen type.
+         * Opens the add element form for the chosen type from the Add element picker.
          *
-         * @param type Element type to choose, or null to keep the default.
+         * @param type Element type to choose.
          */
-        async function openAddForm(type: string | null = null) {
-            if (type !== null) {
-                fireEvent.change(screen.getByLabelText('Element type'), {target: {value: type}});
-            }
+        async function openAddForm(type = 'studentname') {
+            fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
             await act(async() => {
-                fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+                fireEvent.click(document.querySelector(`.rearrange-add-menu-item[data-elementtype="${type}"]`) as HTMLElement);
             });
             await screen.findByRole('button', {name: 'Save'});
         }
@@ -3025,13 +4534,94 @@ describe('Rearrange', () => {
             return document.querySelector('.rearrange-save-status-text')?.textContent ?? '';
         }
 
+        it('labels the add button with visible text and a decorative plus, with no icon-only name', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const add = screen.getByRole('button', {name: 'Add element'});
+
+            expect(add).toHaveTextContent('+ Add element');
+            expect(add.querySelector('[aria-hidden="true"]')).toHaveTextContent('+');
+            expect(add).not.toHaveAttribute('aria-label');
+            expect(add).not.toHaveAttribute('title');
+            expect(add).toHaveClass('btn-sm');
+            expect(add).toHaveAttribute('aria-expanded', 'false');
+        });
+
         it('offers the available element types and Add element, also on an empty page', async() => {
             render(<Rearrange {...baseProps} elements={[]} />);
             await screen.findByText('There are no elements on this page.');
 
-            const select = screen.getByLabelText('Element type');
-            expect(within(select).getAllByRole('option').map(option => option.textContent)).toEqual(['Student name', 'Text']);
-            expect(screen.getByRole('button', {name: 'Add element'})).toBeEnabled();
+            // The type picker is closed until Add element is used, so it takes no room in the panel.
+            expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
+            const add = screen.getByRole('button', {name: 'Add element'});
+            expect(add).toBeEnabled();
+            expect(add).toHaveAttribute('aria-expanded', 'false');
+
+            fireEvent.click(add);
+            const picker = screen.getByRole('list', {name: 'Element type'});
+            expect(add).toHaveAttribute('aria-expanded', 'true');
+            expect(within(picker).getAllByRole('button').map(item => item.textContent)).toEqual(['Student name', 'Text']);
+        });
+
+        it('closes the type picker with Escape, returning focus to Add element, and when focus leaves it', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const add = screen.getByRole('button', {name: 'Add element'});
+
+            fireEvent.click(add);
+            const item = document.querySelector('.rearrange-add-menu-item') as HTMLElement;
+            item.focus();
+            fireEvent.keyDown(item, {key: 'Escape'});
+            expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
+            expect(add).toHaveFocus();
+
+            fireEvent.click(add);
+            expect(screen.getByRole('list', {name: 'Element type'})).toBeInTheDocument();
+            fireEvent.blur(add, {relatedTarget: listItem(11)});
+            expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
+        });
+
+        it('keeps the type picker open when focus leaves with no known destination, so a click on a type still lands', async() => {
+            const fetchOne = mockAdd();
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+
+            fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+            const [first, second] = Array.from(document.querySelectorAll<HTMLElement>('.rearrange-add-menu-item'));
+            first.focus();
+            // As in Safari, which reports no relatedTarget before the click on another type reaches it.
+            fireEvent.blur(first, {relatedTarget: null});
+            expect(screen.getByRole('list', {name: 'Element type'})).toBeInTheDocument();
+
+            fireEvent.click(second);
+            expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
+            await waitFor(() => {
+                expect(fetchOne).toHaveBeenCalled();
+            });
+        });
+
+        it('closes the type picker on a press or Escape outside it, as in Safari where a click does not focus it', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const add = screen.getByRole('button', {name: 'Add element'});
+            const picker = () => screen.queryByRole('list', {name: 'Element type'});
+
+            fireEvent.click(add);
+            // Presses inside the picker and on its button do not close it.
+            fireEvent.pointerDown(add);
+            fireEvent.pointerDown(document.querySelector('.rearrange-add-menu-item') as HTMLElement);
+            expect(picker()).toBeInTheDocument();
+            fireEvent.pointerDown(document.body);
+            expect(picker()).not.toBeInTheDocument();
+
+            fireEvent.click(add);
+            expect(picker()).toBeInTheDocument();
+            fireEvent.keyDown(document.body, {key: 'Escape'});
+            expect(picker()).not.toBeInTheDocument();
+
+            fireEvent.click(add);
+            fireEvent.keyDown(document.body, {key: 'Enter'});
+            expect(picker()).toBeInTheDocument();
         });
 
         it('cannot add an element when no element types are available', async() => {
@@ -3049,6 +4639,7 @@ describe('Rearrange', () => {
             await openAddForm('text');
 
             expect(screen.getByRole('dialog', {name: 'Add element'})).toBeInTheDocument();
+            expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
             expect(fetchOne).toHaveBeenCalledWith(expect.objectContaining({
                 methodname: 'core_get_fragment',
                 args: expect.objectContaining({
@@ -3142,7 +4733,7 @@ describe('Rearrange', () => {
             await screen.findByRole('list');
             fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
             fireEvent.click(screen.getByRole('button', {name: 'Zoom in'}));
-            const zoomLevel = document.querySelector('.rearrange-zoom-level')?.textContent;
+            const zoomLevel = shownZoom();
             const left = canvasNode(11).style.left;
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
             wrap.scrollLeft = 30;
@@ -3157,7 +4748,7 @@ describe('Rearrange', () => {
             // The move of element 11 is still unsaved and keeps its position.
             expect(saveStatus()).toBe('Unsaved changes');
             expect(canvasNode(11).style.left).toBe(left);
-            expect(document.querySelector('.rearrange-zoom-level')?.textContent).toBe(zoomLevel);
+            expect(shownZoom()).toBe(zoomLevel);
             expect(wrap.scrollLeft).toBe(30);
             expect(wrap.scrollTop).toBe(40);
 
@@ -3291,7 +4882,7 @@ describe('Rearrange', () => {
             fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
             fireEvent.click(listItem(12));
             fireEvent.click(screen.getByRole('button', {name: 'Zoom in'}));
-            const zoomLevel = document.querySelector('.rearrange-zoom-level')?.textContent;
+            const zoomLevel = shownZoom();
             const left = canvasNode(11).style.left;
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
             wrap.scrollLeft = 30;
@@ -3301,7 +4892,7 @@ describe('Rearrange', () => {
                 expect(canvasNode(12)).toHaveClass('is-selected');
                 expect(canvasNode(11).style.left).toBe(left);
                 expect(saveStatus()).toBe('Unsaved changes');
-                expect(document.querySelector('.rearrange-zoom-level')?.textContent).toBe(zoomLevel);
+                expect(shownZoom()).toBe(zoomLevel);
                 expect(wrap.scrollLeft).toBe(30);
                 expect(wrap.scrollTop).toBe(40);
                 expect(document.querySelectorAll('#pdf .element')).toHaveLength(2);
@@ -3373,6 +4964,316 @@ describe('Rearrange', () => {
             await waitFor(() => {
                 expect(screen.getByRole('button', {name: 'Add element'})).toBeEnabled();
             });
+        });
+    });
+
+    describe('page border', () => {
+        const borderHtml = (colour: string, width: number) => '<div style="font-family: times; '
+            + `color: ${colour}; font-size: 12pt; width: ${width}mm"></div>`;
+        const border = {
+            id: 31,
+            type: 'border',
+            name: 'Border',
+            posx: 0,
+            posy: 0,
+            width: 4,
+            refpoint: 0,
+            alignment: 'L',
+            html: borderHtml('#ff0000', 4),
+        };
+        const props = {...baseProps, elements: [...baseProps.elements, border]};
+
+        beforeEach(() => {
+            mockString('undo', 'mod_customcert', 'Undo');
+            mockString('redo', 'mod_customcert', 'Redo');
+            mockString('showmarginguides', 'mod_customcert', 'Show margin guides');
+        });
+
+        /**
+         * Returns the border overlays drawn on the page.
+         *
+         * @returns Overlay nodes.
+         */
+        function overlays(): HTMLElement[] {
+            return Array.from(document.querySelectorAll<HTMLElement>('#pdf .rearrange-page-border'));
+        }
+
+        /**
+         * Reads the inset line an overlay draws.
+         *
+         * @param overlay Overlay node.
+         * @returns The width of the line in unscaled page pixels and its colour.
+         */
+        function line(overlay: HTMLElement): {px: number; colour: string} {
+            const match = /inset 0(?:px)? 0(?:px)? 0(?:px)? ([\d.]+)px (.+)$/u.exec(overlay.style.boxShadow);
+            if (match === null) {
+                throw new Error(`Not an inset line: ${overlay.style.boxShadow}`);
+            }
+
+            return {px: Number(match[1]), colour: match[2]};
+        }
+
+        it('draws the border element as a decorative overlay in its colour, half its width as the PDF shows it', async() => {
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+
+            expect(overlays()).toHaveLength(1);
+            const [overlay] = overlays();
+            expect(overlay).toHaveAttribute('aria-hidden', 'true');
+            expect(overlay).toHaveTextContent('');
+            // Half of 4 mm, in pixels at 96 per inch.
+            expect(line(overlay)).toEqual({px: 2 * 3.779527559055, colour: '#ff0000'});
+            // A page decoration, so it is neither an element nor a tab stop.
+            expect(overlay).not.toHaveClass('element');
+            expect(overlay.closest('.element')).toBeNull();
+            expect(overlay.querySelector('[tabindex]')).toBeNull();
+        });
+
+        it('is drawn after the elements before it, below the selection layer, and never takes the pointer', async() => {
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+            const pdf = document.getElementById('pdf') as HTMLElement;
+            const children = Array.from(pdf.children);
+
+            expect(children.indexOf(overlays()[0])).toBeGreaterThan(children.indexOf(canvasNode(12)));
+            expect(children.indexOf(overlays()[0])).toBeLessThan(children.indexOf(
+                document.querySelector('.rearrange-selection-layer') as HTMLElement,
+            ));
+
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const rule = /\.rearrange-page-border\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
+            expect(rule).toMatch(/pointer-events:\s*none/u);
+            expect(rule).toMatch(/position:\s*absolute/u);
+            expect(rule).not.toMatch(/border-style/u);
+            expect(rule).toMatch(/top:\s*0/u);
+            expect(rule).toMatch(/bottom:\s*0/u);
+        });
+
+        it('is drawn below the elements after it, as the PDF draws them in sequence', async() => {
+            const [first, second] = baseProps.elements;
+            render(<Rearrange {...baseProps} elements={[first, border, second]} />);
+            await screen.findByRole('list');
+            const children = Array.from((document.getElementById('pdf') as HTMLElement).children);
+            const overlayIndex = children.indexOf(overlays()[0]);
+
+            expect(overlayIndex).toBeGreaterThan(children.indexOf(canvasNode(first.id)));
+            expect(overlayIndex).toBeLessThan(children.indexOf(canvasNode(second.id)));
+        });
+
+        it('leaves the page size, element positions, order and selection as they were without it', async() => {
+            const {unmount} = render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const sizerBefore = (document.getElementById('pdf')?.parentElement as HTMLElement).style.cssText;
+            const pageBefore = (document.getElementById('pdf') as HTMLElement).style.cssText;
+            const positions = (ids: number[]) => ids.map(id => [canvasNode(id).style.left, canvasNode(id).style.top]);
+            const before = positions([11, 12]);
+            unmount();
+
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+
+            expect((document.getElementById('pdf')?.parentElement as HTMLElement).style.cssText).toBe(sizerBefore);
+            expect((document.getElementById('pdf') as HTMLElement).style.cssText).toBe(pageBefore);
+            expect(positions([11, 12])).toEqual(before);
+            expect(canvasOrder()).toEqual(['element-11', 'element-12', 'element-31']);
+
+            // It is still an element in the list and can be selected there, which does not draw a second border.
+            fireEvent.click(listItem(31));
+            expect(listItem(31)).toHaveAttribute('aria-pressed', 'true');
+            expect(overlays()).toHaveLength(1);
+
+            fireEvent.click(document.getElementById('pdf') as HTMLElement);
+            expect(listItem(31)).toHaveAttribute('aria-pressed', 'false');
+        });
+
+        it.each([
+            ['#336699', '#336699'],
+            ['#369', '#369'],
+            ['#ABC', '#abc'],
+            [' #336699 ', '#336699'],
+            // The Border element supplies the colour the PDF draws as hex. Anything else, which a browser might
+            // accept but the PDF would not, is shown in the PDF's fallback gray.
+            ['336699', '#808080'],
+            ['369', '#808080'],
+            ['', '#808080'],
+            ['#12', '#808080'],
+            ['#12345', '#808080'],
+            ['#gggggg', '#808080'],
+            ['red', '#808080'],
+            ['rgb(255, 0, 0)', '#808080'],
+            ['url(x)', '#808080'],
+        ])('draws the preview colour %j as the PDF does', async(colour, drawn) => {
+            render(<Rearrange {...baseProps} elements={[{...border, html: borderHtml(colour, 4)}]} />);
+            await screen.findByRole('list');
+
+            expect(line(overlays()[0]).colour).toBe(drawn);
+        });
+
+        it('gives forced colours a border of the same width in the text colour, which takes no space', async() => {
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const block = /@media \(forced-colors: active\)\s*\{(?<rules>(?:[^{}]|\{[^}]*\})*)\}/u.exec(css)?.groups?.rules ?? '';
+            const rule = /\.rearrange-page-border\s*\{(?<body>[^}]*)\}/u.exec(block)?.groups?.body ?? '';
+
+            expect(overlays()[0].style.getPropertyValue('--rearrange-border-width')).toBe(`${2 * 3.779527559055}px`);
+            expect(rule).toMatch(/border:\s*var\(--rearrange-border-width,\s*1px\)\s+solid\s+CanvasText/u);
+            expect(rule).toMatch(/box-sizing:\s*border-box/u);
+            // The border comes from the same rule as the overlay's position, so it stays out of the layout and the pointer.
+            expect(rule).not.toMatch(/position|pointer-events|display/u);
+        });
+
+        it('does not take the colour from other style properties of the preview', async() => {
+            const html = '<div style="background-color: #ff0000; border-color: #00ff00; font-size: 12pt"></div>';
+            render(<Rearrange {...baseProps} elements={[{...border, html}]} />);
+            await screen.findByRole('list');
+
+            expect(line(overlays()[0]).colour).toBe('#808080');
+        });
+
+        it.each([
+            [1, 0.5 * 3.779527559055],
+            [2, 1 * 3.779527559055],
+            [3, 1.5 * 3.779527559055],
+            [0, 1],
+        ])('draws a %i mm border with the visible half of the stroke at its fractional pixel width', async(width, px) => {
+            render(<Rearrange {...baseProps} elements={[{...border, width, html: borderHtml('#000000', width)}]} />);
+            await screen.findByRole('list');
+
+            // Not snapped to a whole pixel, which a CSS border would be; a zero width is a single pixel.
+            expect(line(overlays()[0]).px).toBeCloseTo(px, 5);
+        });
+
+        it.each(['0.25', '0.5', '1', '1.5', '2'])('keeps a zero width border one display pixel at %s zoom', async(zoom) => {
+            render(<Rearrange {...baseProps} elements={[{...border, width: 0, html: borderHtml('#000000', 0)}]} />);
+            await screen.findByRole('list');
+            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom level'}), {target: {value: zoom}});
+            const [overlay] = overlays();
+
+            // The page is scaled by the zoom, so the unscaled line is a whole pixel on screen.
+            expect(line(overlay).px * Number(zoom)).toBeCloseTo(1, 5);
+            expect(overlay.style.getPropertyValue('--rearrange-border-width')).toBe(`${1 / Number(zoom)}px`);
+        });
+
+        it.each(['0.25', '1', '2'])('scales a border with a width with the page at %s zoom', async(zoom) => {
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom level'}), {target: {value: zoom}});
+
+            // Half of 4 mm, which the page scale then multiplies, as it does the rest of the page.
+            expect(line(overlays()[0]).px).toBeCloseTo(2 * 3.779527559055, 5);
+        });
+
+        it('keeps a zero width border visible, in the PDF fallback gray when its preview names no colour', async() => {
+            render(<Rearrange {...baseProps} elements={[{...border, width: 0, html: ''}]} />);
+            await screen.findByRole('list');
+
+            expect(line(overlays()[0])).toEqual({px: 1, colour: '#808080'});
+        });
+
+        it('draws only border elements, one overlay for each', async() => {
+            const elements = [
+                {...baseProps.elements[0], type: 'text'},
+                {...baseProps.elements[1], type: 'unknown_thirdparty'},
+                border,
+                {...border, id: 32, html: borderHtml('#0000ff', 2), width: 2},
+            ];
+            render(<Rearrange {...baseProps} elements={elements} />);
+            await screen.findByRole('list');
+
+            expect(overlays().map(overlay => line(overlay).colour)).toEqual(['#ff0000', '#0000ff']);
+        });
+
+        it('shows nothing for elements from a payload without types', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+
+            expect(overlays()).toHaveLength(0);
+        });
+
+        it('does not change when the guides are hidden or the zoom changes', async() => {
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+
+            fireEvent.click(screen.getByRole('switch', {name: 'Show margin guides'}));
+            fireEvent.click(screen.getByRole('button', {name: 'Zoom in'}));
+
+            expect(overlays()).toHaveLength(1);
+            expect(canvasNode(11).style.left).toBe(`${20 * 3.779527559055}px`);
+        });
+
+        it('follows the colour and width saved from the Edit element form', async() => {
+            jest.spyOn(Ajax, 'fetchOne').mockImplementation(async(request) => {
+                if (request.methodname === 'core_get_fragment') {
+                    return {
+                        html: '<form id="editelementform"><input type="hidden" name="name" value="Border" />'
+                            + '<button type="submit" id="id_savechanges">Save</button></form>',
+                        javascript: '',
+                    };
+                }
+                if (request.methodname === 'mod_customcert_save_element') {
+                    return {...border, width: 10, html: borderHtml('#00ff00', 10)};
+                }
+                throw new Error(`Unexpected fetch request to method: ${request.methodname}`);
+            });
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+
+            fireEvent.click(listItem(31));
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Edit element'}));
+            });
+            await act(async() => {
+                fireEvent.click(await screen.findByRole('button', {name: 'Save'}));
+            });
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+
+            expect(overlays()).toHaveLength(1);
+            expect(line(overlays()[0])).toEqual({px: 5 * 3.779527559055, colour: '#00ff00'});
+        });
+
+        it('draws a border as soon as one is added', async() => {
+            jest.spyOn(Ajax, 'fetchOne').mockImplementation(async(request) => {
+                if (request.methodname === 'core_get_fragment') {
+                    return {
+                        html: '<form id="editelementform"><input type="hidden" name="name" value="Border" />'
+                            + '<button type="submit" id="id_savechanges">Save</button></form>',
+                        javascript: '',
+                    };
+                }
+                if (request.methodname === 'mod_customcert_add_element') {
+                    return {
+                        id: 41,
+                        name: 'Border',
+                        posx: 0,
+                        posy: 0,
+                        width: 2,
+                        refpoint: 0,
+                        alignment: 'L',
+                        html: borderHtml('#336699', 2),
+                    };
+                }
+                throw new Error(`Unexpected fetch request to method: ${request.methodname}`);
+            });
+            render(<Rearrange {...baseProps} elementtypes={[{type: 'border', label: 'Border'}]} />);
+            await screen.findByRole('list');
+            expect(overlays()).toHaveLength(0);
+
+            fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+            await act(async() => {
+                fireEvent.click(document.querySelector('.rearrange-add-menu-item[data-elementtype="border"]') as HTMLElement);
+            });
+            await act(async() => {
+                fireEvent.click(await screen.findByRole('button', {name: 'Save'}));
+            });
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+
+            expect(overlays()).toHaveLength(1);
+            expect(line(overlays()[0]).colour).toBe('#336699');
         });
     });
 });

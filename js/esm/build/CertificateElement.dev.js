@@ -17,11 +17,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { getString } from "@moodle/lms/core/stringUtils";
-import {
-  DRAG_THRESHOLD_PX,
-  KEYBOARD_NUDGE_MM,
-  KEYBOARD_NUDGE_MM_LARGE
-} from "./constants";
+import { DRAG_THRESHOLD_PX } from "./constants";
 import {
   alignmentClassName,
   clientToPagePoint,
@@ -51,7 +47,8 @@ function CertificateElement({
   onDeselect,
   onDragPreview,
   onSizeChange,
-  scale = 1
+  scale = 1,
+  focusable = true
 }) {
   const nodeRef = useRef(null);
   const dragRef = useRef(null);
@@ -112,8 +109,8 @@ function CertificateElement({
   const widthPx = effectiveNodeWidthPx(nodeSize.width, element.width);
   const baseLeft = leftPxFromPosxMm(element.posx, element.refpoint, widthPx || nodeSize.width);
   const baseTop = topPxFromPosyMm(element.posy);
-  const left = dragOffset ? dragOffset.left : baseLeft;
-  const top = dragOffset ? dragOffset.top : baseTop;
+  const left = dragOffset?.left ?? baseLeft;
+  const top = dragOffset?.top ?? baseTop;
   const dragTarget = useCallback((drag, clientX, clientY) => {
     if (!drag.started && Math.abs(clientX - drag.startClientX) <= DRAG_THRESHOLD_PX && Math.abs(clientY - drag.startClientY) <= DRAG_THRESHOLD_PX) {
       return null;
@@ -149,6 +146,7 @@ function CertificateElement({
       return;
     }
     event.preventDefault();
+    node.focus({ preventScroll: true, focusVisible: false });
     node.setPointerCapture(event.pointerId);
     const rect = node.getBoundingClientRect();
     const start = pagePoint(node, event.clientX, event.clientY, scale);
@@ -160,15 +158,13 @@ function CertificateElement({
       startPageY: start.y,
       startScale: scale,
       started: false,
-      originLeft: left,
-      originTop: top,
       width: effectiveNodeWidthPx(clientToPagePx(rect.width, scale), element.width),
       height: clientToPagePx(rect.height, scale)
     };
     skipClickRef.current = true;
-    setDragOffset({ left, top });
+    setDragOffset({});
     onSelect(element.id);
-  }, [element.id, element.width, left, onSelect, scale, top]);
+  }, [element.id, element.width, onSelect, scale]);
   const handlePointerMove = useCallback((event) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) {
@@ -176,7 +172,7 @@ function CertificateElement({
     }
     const target = dragTarget(drag, event.clientX, event.clientY);
     if (!target) {
-      setDragOffset({ left: drag.originLeft, top: drag.originTop });
+      setDragOffset({});
       onDragPreview?.(element.id, null);
       return;
     }
@@ -230,61 +226,12 @@ function CertificateElement({
       onSelect(element.id);
       return;
     }
-    if (event.key === "Escape" && selected) {
+    if (event.key === "Escape" && selected && !dragRef.current) {
       event.preventDefault();
       onDeselect();
       return;
     }
-    const nudgeMm = event.shiftKey ? KEYBOARD_NUDGE_MM_LARGE : KEYBOARD_NUDGE_MM;
-    let { posx, posy } = element;
-    let handled = false;
-    switch (event.key) {
-      case "ArrowLeft":
-        posx -= nudgeMm;
-        handled = true;
-        break;
-      case "ArrowRight":
-        posx += nudgeMm;
-        handled = true;
-        break;
-      case "ArrowUp":
-        posy -= nudgeMm;
-        handled = true;
-        break;
-      case "ArrowDown":
-        posy += nudgeMm;
-        handled = true;
-        break;
-      default:
-        break;
-    }
-    if (!handled) {
-      return;
-    }
-    event.preventDefault();
-    onSelect(element.id);
-    const target = constrainPosition(
-      { posx, posy },
-      { posx: element.posx, posy: element.posy },
-      element.refpoint,
-      widthPx,
-      nodeSize.height,
-      page
-    );
-    onPositionChange(element.id, target.posx, target.posy, target.constrained);
-  }, [
-    element.id,
-    element.posx,
-    element.posy,
-    element.refpoint,
-    nodeSize.height,
-    onDeselect,
-    onPositionChange,
-    onSelect,
-    page,
-    selected,
-    widthPx
-  ]);
+  }, [element.id, onDeselect, onSelect, selected]);
   const className = [
     "element",
     refpointClassName(element.refpoint),
@@ -310,7 +257,7 @@ function CertificateElement({
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-        lineNumber: 423,
+        lineNumber: 370,
         columnNumber: 13
       },
       this
@@ -325,7 +272,7 @@ function CertificateElement({
       className,
       "data-refpoint": element.refpoint,
       role: "button",
-      tabIndex: 0,
+      tabIndex: focusable ? 0 : -1,
       "aria-label": label,
       "aria-roledescription": draggableLabel,
       "aria-pressed": selected,
@@ -351,7 +298,7 @@ function CertificateElement({
     false,
     {
       fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-      lineNumber: 438,
+      lineNumber: 385,
       columnNumber: 9
     },
     this
@@ -361,7 +308,7 @@ function CertificateElement({
     indicator
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-    lineNumber: 475,
+    lineNumber: 422,
     columnNumber: 9
   }, this);
 }
