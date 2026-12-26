@@ -160,7 +160,7 @@ class element extends base_element implements
                     }
                 }
             } else if ($dateitem == self::DATE_ENROLMENT_START) {
-                $sql = "SELECT ue.timestart FROM {enrol} e JOIN {user_enrolments} ue ON ue.enrolid = e.id
+                $sql = "SELECT ue.timestart, ue.timecreated FROM {enrol} e JOIN {user_enrolments} ue ON ue.enrolid = e.id
                          WHERE e.courseid = :courseid
                            AND ue.userid = :userid";
                 if ($timestart = $DB->get_record_sql($sql, ['userid' => $issue->userid, 'courseid' => $courseid])) {

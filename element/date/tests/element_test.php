@@ -404,4 +404,64 @@ final class element_test extends advanced_testcase {
         $el->render($pdf, false, $user);
         $this->assertTrue(true);
     }
+
+    /**
+     * Renders the enrolment start date element for a student whose enrolment has the given times.
+     *
+     * @param int $timestart The user_enrolments timestart value.
+     * @param int $timecreated The user_enrolments timecreated value.
+     * @return string|null The rendered content, or null if nothing was rendered.
+     */
+    private function render_enrolment_start(int $timestart, int $timecreated): ?string {
+        global $DB;
+
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $course->id);
+        $DB->set_field('user_enrolments', 'timestart', $timestart, ['userid' => $student->id]);
+        $DB->set_field('user_enrolments', 'timecreated', $timecreated, ['userid' => $student->id]);
+
+        [$elementid, $customcertid] = $this->create_customcert_setup(element::DATE_ENROLMENT_START, $course);
+        certificate_issue_service::create()->issue_certificate($customcertid, (int)$student->id);
+
+        $el = new element($DB->get_record('customcert_elements', ['id' => $elementid]));
+        $user = $DB->get_record('user', ['id' => $student->id]);
+
+        $content = null;
+        $pdf = $this->getMockBuilder(pdf::class)->onlyMethods(['writeHTMLCell'])->getMock();
+        $pdf->method('writeHTMLCell')->willReturnCallback(function (...$args) use (&$content) {
+            $content = $args[4];
+            return 0;
+        });
+        $pdf->AddPage();
+        $el->render($pdf, false, $user);
+
+        return $content;
+    }
+
+    /**
+     * Test render() uses the explicit enrolment start time when one is set.
+     */
+    public function test_render_enrolment_start_uses_timestart(): void {
+        $this->resetAfterTest();
+
+        $timestart = 1600000000;
+        $timecreated = 1500000000;
+        $content = $this->render_enrolment_start($timestart, $timecreated);
+
+        $this->assertSame(element_helper::get_date_format_string($timestart, 'strftimedate'), $content);
+        $this->assertNotSame(element_helper::get_date_format_string($timecreated, 'strftimedate'), $content);
+    }
+
+    /**
+     * Test render() falls back to the enrolment creation time when timestart is 0.
+     */
+    public function test_render_enrolment_start_falls_back_to_timecreated(): void {
+        $this->resetAfterTest();
+
+        $timecreated = 1500000000;
+        $content = $this->render_enrolment_start(0, $timecreated);
+
+        $this->assertSame(element_helper::get_date_format_string($timecreated, 'strftimedate'), $content);
+    }
 }
