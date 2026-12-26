@@ -75,6 +75,30 @@ class element_helper {
     private static ?array $rendering = null;
 
     /**
+     * Resolve a stored colour to the array that TCPDF's colour methods accept.
+     *
+     * TCPDF looks a spot colour up under the name it is given and fails unless that is its own spelling,
+     * so spot colour names are converted to it first. Web colour names such as green stay RGB. The spot colour
+     * None prints no ink, which would make the element invisible, so it is treated as no colour.
+     *
+     * @param mixed $colour The stored colour, such as '#336699', 'green' or 'Key'. Anything but a string is no colour.
+     * @return array RGB, grey or CMYK values (plus the name of a spot colour), or TCPDF's default grey if the
+     *               colour is empty, none, transparent or not recognised.
+     */
+    public static function get_tcpdf_colour(mixed $colour): array {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+
+        $colour = is_string($colour) ? $colour : '';
+        $spotname = TCPDF_COLORS::$spotcolor[strtolower(preg_replace('/\s*/', '', $colour))][4] ?? $colour;
+        $spotname = $spotname === 'None' ? '' : $spotname;
+        $spotcolours = [];
+        $grey = ['R' => 128, 'G' => 128, 'B' => 128];
+        // TCPDF returns no colour for transparent, and then keeps whatever colour was set before.
+        return TCPDF_COLORS::convertHTMLColorToDec($spotname, $spotcolours, $grey) ?: $grey;
+    }
+
+    /**
      * Common behaviour for rendering specified content on the pdf.
      *
      * @param pdf $pdf the pdf object
@@ -91,8 +115,7 @@ class element_helper {
         [$font, $attr] = self::get_font($element);
         $pdf->setFont($font, $attr, $element->get_fontsize());
         $colour = $element->get_colour() ?? '#000000';
-        $fontcolour = TCPDF_COLORS::convertHTMLColorToDec($colour, $fontcolour);
-        $pdf->SetTextColor($fontcolour['R'], $fontcolour['G'], $fontcolour['B']);
+        $pdf->setTextColorArray(self::get_tcpdf_colour($colour));
 
         $x = $layoutelement->get_posx();
         $y = $layoutelement->get_posy();

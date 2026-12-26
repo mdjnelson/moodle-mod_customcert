@@ -11,6 +11,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Localised the Expiry element's "Valid for" text for fixed intervals of 1 to 5 years in certificate PDFs, matching the editor (#1296).
 - Fixed the issued certificates report download showing an epoch date in the expiry column when no expiry date is available. The cell is now left blank, as on the report page (#1295).
 - Fixed the Date element showing a blank date, and a PHP warning, for the enrolment start date when an enrolment has no explicit start date. It now falls back to the enrolment creation date (#1312).
+- Fixed PDF generation failing when a colour is a TCPDF spot colour name such as key. A colour of none is now drawn in grey, and rgb(), rgba() and cmyk() text colours now render in the intended colour (#1307).
 
 ## [5.3.7] - 2026-12-23
 

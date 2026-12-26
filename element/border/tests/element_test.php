@@ -32,6 +32,7 @@ use mod_customcert\element\form_element_interface;
 use mod_customcert\element\persistable_element_interface;
 use mod_customcert\element\renderable_element_interface;
 use mod_customcert\element\validatable_element_interface;
+use pdf;
 use stdClass;
 
 /**
@@ -126,6 +127,75 @@ final class element_test extends advanced_testcase {
         $el = new element($this->make_record());
         $html = $el->render_html();
         $this->assertIsString($html);
+    }
+
+    /**
+     * Data provider for the line colour the PDF is drawn with.
+     *
+     * Each case is the stored colour, the PDF operator that draws the lines in it, and the spot colour
+     * definition (name and CMYK values) that the PDF must contain, or null when it is not a spot colour.
+     *
+     * @return array
+     */
+    public static function render_colour_provider(): array {
+        $key = ['Key', [0, 0, 0, 100]];
+        $all = ['All', [100, 100, 100, 100]];
+        $rgb = '0.200000 0.400000 0.600000 RG';
+        return [
+            'spot colour' => ['Key', '/CS1 CS 1.000000 SCN', $key],
+            'spot colour in lower case' => ['key', '/CS1 CS 1.000000 SCN', $key],
+            'spot colour with spaces' => [' KEY ', '/CS1 CS 1.000000 SCN', $key],
+            'spot colour none' => ['none', '0.501961 0.501961 0.501961 RG', null],
+            'spot colour all' => ['all', '/CS1 CS 1.000000 SCN', $all],
+            'six digit hex' => ['#336699', $rgb, null],
+            'three digit hex' => ['#369', $rgb, null],
+            'css colour name' => ['green', '0.000000 0.501961 0.000000 RG', null],
+            'css colour name with capital' => ['Green', '0.000000 0.501961 0.000000 RG', null],
+            'rgb function' => ['rgb(51,102,153)', $rgb, null],
+            'rgba function' => ['rgba(51,102,153,1)', $rgb, null],
+            'cmyk function' => ['cmyk(0,0,0,100)', '0.000000 0.000000 0.000000 1.000000 K', null],
+            'unknown colour name' => ['notacolour', '0.501961 0.501961 0.501961 RG', null],
+            'transparent' => ['color.transparent', '0.501961 0.501961 0.501961 RG', null],
+            'empty string' => ['', '0.501961 0.501961 0.501961 RG', null],
+            'no colour' => [null, '0.501961 0.501961 0.501961 RG', null],
+        ];
+    }
+
+    /**
+     * Test that render() draws the page border in the stored colour, including a TCPDF spot colour.
+     *
+     * @param string|null $colour Stored colour.
+     * @param string $expected PDF operator that draws the border in that colour.
+     * @param array|null $spot Name and CMYK values of the spot colour the PDF must define, if any.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_colour_provider')]
+    public function test_render_draws_the_border_in_the_stored_colour(?string $colour, string $expected, ?array $spot): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+
+        $data = ['width' => 1];
+        if ($colour !== null) {
+            $data['colour'] = $colour;
+        }
+        $el = new element($this->make_record(['data' => json_encode($data)]));
+        $pdf = new pdf();
+        $pdf->setCompression(false);
+        $pdf->AddPage();
+        $el->render($pdf, false, new stdClass());
+
+        $spots = $pdf->getAllSpotColors();
+        $content = $pdf->getPDFData();
+        $line = preg_quote($expected, '/') . '\s+[\d.]+ [\d.]+ m\s+[\d.]+ [\d.]+ l\s+S';
+        $this->assertMatchesRegularExpression('/' . $line . '/', $content);
+        if ($spot === null) {
+            $this->assertSame([], $spots);
+            $this->assertStringNotContainsString('/Separation', $content);
+        } else {
+            [$name, $cmyk] = $spot;
+            $this->assertSame([$name], array_keys($spots));
+            $this->assertEquals($cmyk, [$spots[$name]['C'], $spots[$name]['M'], $spots[$name]['Y'], $spots[$name]['K']]);
+            $this->assertStringContainsString('/Separation /' . $name . ' /DeviceCMYK', $content);
+        }
     }
 
     /**
