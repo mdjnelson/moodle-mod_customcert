@@ -477,6 +477,24 @@
     z-index: 11;
 }
 
+/* The Border element's line as the PDF draws it, above the other elements and never a target for the pointer. */
+#page-mod-customcert-rearrange .rearrange-page-border {
+    bottom: 0;
+    left: 0;
+    pointer-events: none;
+    position: absolute;
+    right: 0;
+    top: 0;
+}
+
+/* Forced colours do not draw shadows, so the line is a border in the text colour, which takes no space. */
+@media (forced-colors: active) {
+    #page-mod-customcert-rearrange .rearrange-page-border {
+        border: var(--rearrange-border-width, 1px) solid CanvasText;
+        box-sizing: border-box;
+    }
+}
+
 #page-mod-customcert-rearrange .rearrange-selection-indicator {
     outline: 2px dashed var(--bs-primary, #0f6cbf);
     outline-offset: 3px;

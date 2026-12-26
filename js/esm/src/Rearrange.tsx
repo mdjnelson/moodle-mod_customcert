@@ -124,6 +124,48 @@ function isBeyondPage(element: CertificateElementData, size: {width: number; hei
     return left >= mmToPx(page.width) || left + size.width < 0 || top >= mmToPx(page.height) || top + size.height < 0;
 }
 
+/** What the PDF draws when a border has no usable colour. */
+const PDF_FALLBACK_COLOUR = '#808080';
+
+/**
+ * The colour of a Border element as the PDF draws it.
+ *
+ * The Border element puts the colour the PDF uses, as #rrggbb, in its preview HTML, so it follows an edit. It is
+ * read from the style attribute as written, because a browser would accept values that the PDF does not.
+ *
+ * @param html Preview HTML of the border element.
+ * @returns A CSS hex colour.
+ */
+function pdfBorderColour(html: string): string {
+    const preview = new DOMParser().parseFromString(html, 'text/html').body.firstElementChild;
+    const declared = /(?:^|;)\s*color\s*:(?<value>[^;]*)/iu.exec(preview?.getAttribute('style') ?? '')?.groups?.value ?? '';
+    const colour = declared.trim().toLowerCase();
+
+    return /^#(?:[\da-f]{3}){1,2}$/u.test(colour) ? colour : PDF_FALLBACK_COLOUR;
+}
+
+/**
+ * Display style of a Border element, which the PDF draws as a line of its width along each page edge.
+ *
+ * The line is centred on the edge and the page cuts off its outer half, so half the width shows. An inset shadow
+ * draws it, as a border would be rounded to whole pixels and a thin line would come out too narrow. Forced
+ * colours do not draw shadows, so the width is also given to the border that styles.css uses there.
+ *
+ * @param element Element of the border type.
+ * @param zoom Scale the page is displayed at, which the overlay is drawn inside.
+ * @returns Shadow style for the page overlay.
+ */
+function pageBorderStyle(element: CertificateElementData, zoom: number) {
+    // A zero width is the thinnest line the PDF can draw, one edge pixel at any scale, so it is one display pixel
+    // however far the page is scaled.
+    const widthPx = (element.width ?? 0) > 0 ? mmToPx((element.width ?? 0) / 2) : 1 / zoom;
+
+    return {
+        boxShadow: `inset 0 0 0 ${widthPx}px ${pdfBorderColour(element.html)}`,
+        '--rearrange-border-width': `${widthPx}px`,
+    };
+}
+
 type SavedPositions = Record<number, {posx: number; posy: number}>;
 
 /**
@@ -836,14 +878,15 @@ export default function Rearrange(props: RearrangeProps) {
 
     // The element is already persisted, so it is not an unsaved change and cannot be undone from here. Its
     // persisted position becomes its saved position, and other elements' unsaved moves are untouched.
-    const handleAdded = useCallback((added: CertificateElementData) => {
+    const handleAdded = useCallback((result: CertificateElementData) => {
+        const added = {...result, type: addingType ?? undefined};
         elementsReference.current = [...elementsReference.current.filter(element => element.id !== added.id), added];
         setElements(elementsReference.current);
         setSavedPositions(current => ({...current, [added.id]: {posx: added.posx, posy: added.posy}}));
         setPositionFeedback(null);
         setSelectedId(added.id);
         setAddingType(null);
-    }, []);
+    }, [addingType]);
 
     const handleSaved = useCallback((update: Partial<CertificateElementData> & {id: number}) => {
         setElements((current) => current.map((element) => (
@@ -1260,6 +1303,15 @@ export default function Rearrange(props: RearrangeProps) {
                                         onSizeChange={handleSizeChange}
                                         scale={zoom}
                                         focusable={isCanvasFocusable(element)}
+                                    />
+                                ))}
+                                {/* Page decoration drawn by the PDF, not an element: no space and no pointer events. */}
+                                {elements.filter(element => element.type === 'border').map(element => (
+                                    <div
+                                        key={element.id}
+                                        className='rearrange-page-border'
+                                        style={pageBorderStyle(element, zoom)}
+                                        aria-hidden='true'
                                     />
                                 ))}
                                 <div ref={setSelectionLayer} className='rearrange-selection-layer' aria-hidden='true'/>

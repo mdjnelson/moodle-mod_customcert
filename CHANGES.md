@@ -38,7 +38,8 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
   Undo, Redo, zoom and a Show guides switch are in a toolbar separate from the save actions. Zoom is one dropdown
   between the zoom out and zoom in buttons, with Fit to page, Fit to width and fixed zoom levels. The Position panel
   explains how X and Y are measured and shows the reference point on a small page diagram. The reference point
-  marker of an element shows when it is selected, hovered or focused (#1304).
+  marker of an element shows when it is selected, hovered or focused. The page preview now shows the Border
+  element, in its colour and width as the PDF draws it (#1304).
 - The verification page and the issued certificates report now show the expiry date in the date format
   selected on the Expiry element. The `validfor` format and missing or unsupported formats keep Moodle's
   default date format, and downloads are unchanged. With several Expiry elements, the first by page and

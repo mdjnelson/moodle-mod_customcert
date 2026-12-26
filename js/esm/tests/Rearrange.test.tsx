@@ -4091,4 +4091,303 @@ describe('Rearrange', () => {
             });
         });
     });
+
+    describe('page border', () => {
+        const borderHtml = (colour: string, width: number) => '<div style="font-family: times; '
+            + `color: ${colour}; font-size: 12pt; width: ${width}mm"></div>`;
+        const border = {
+            id: 31,
+            type: 'border',
+            name: 'Border',
+            posx: 0,
+            posy: 0,
+            width: 4,
+            refpoint: 0,
+            alignment: 'L',
+            html: borderHtml('#ff0000', 4),
+        };
+        const props = {...baseProps, elements: [...baseProps.elements, border]};
+
+        beforeEach(() => {
+            mockString('undo', 'mod_customcert', 'Undo');
+            mockString('redo', 'mod_customcert', 'Redo');
+            mockString('showguides', 'mod_customcert', 'Show guides');
+        });
+
+        /**
+         * Returns the border overlays drawn on the page.
+         *
+         * @returns Overlay nodes.
+         */
+        function overlays(): HTMLElement[] {
+            return Array.from(document.querySelectorAll<HTMLElement>('#pdf .rearrange-page-border'));
+        }
+
+        /**
+         * Reads the inset line an overlay draws.
+         *
+         * @param overlay Overlay node.
+         * @returns The width of the line in unscaled page pixels and its colour.
+         */
+        function line(overlay: HTMLElement): {px: number; colour: string} {
+            const match = /inset 0(?:px)? 0(?:px)? 0(?:px)? ([\d.]+)px (.+)$/u.exec(overlay.style.boxShadow);
+            if (match === null) {
+                throw new Error(`Not an inset line: ${overlay.style.boxShadow}`);
+            }
+
+            return {px: Number(match[1]), colour: match[2]};
+        }
+
+        it('draws the border element as a decorative overlay in its colour, half its width as the PDF shows it', async() => {
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+
+            expect(overlays()).toHaveLength(1);
+            const [overlay] = overlays();
+            expect(overlay).toHaveAttribute('aria-hidden', 'true');
+            expect(overlay).toHaveTextContent('');
+            // Half of 4 mm, in pixels at 96 per inch.
+            expect(line(overlay)).toEqual({px: 2 * 3.779527559055, colour: '#ff0000'});
+            // A page decoration, so it is neither an element nor a tab stop.
+            expect(overlay).not.toHaveClass('element');
+            expect(overlay.closest('.element')).toBeNull();
+            expect(overlay.querySelector('[tabindex]')).toBeNull();
+        });
+
+        it('is drawn above the elements and below the selection layer, and never takes the pointer', async() => {
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+            const pdf = document.getElementById('pdf') as HTMLElement;
+            const children = Array.from(pdf.children);
+
+            expect(children.indexOf(overlays()[0])).toBeGreaterThan(children.indexOf(canvasNode(12)));
+            expect(children.indexOf(overlays()[0])).toBeLessThan(children.indexOf(
+                document.querySelector('.rearrange-selection-layer') as HTMLElement,
+            ));
+
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const rule = /\.rearrange-page-border\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
+            expect(rule).toMatch(/pointer-events:\s*none/u);
+            expect(rule).toMatch(/position:\s*absolute/u);
+            expect(rule).not.toMatch(/border-style/u);
+            expect(rule).toMatch(/top:\s*0/u);
+            expect(rule).toMatch(/bottom:\s*0/u);
+        });
+
+        it('leaves the page size, element positions, order and selection as they were without it', async() => {
+            const {unmount} = render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const sizerBefore = (document.getElementById('pdf')?.parentElement as HTMLElement).style.cssText;
+            const pageBefore = (document.getElementById('pdf') as HTMLElement).style.cssText;
+            const positions = (ids: number[]) => ids.map(id => [canvasNode(id).style.left, canvasNode(id).style.top]);
+            const before = positions([11, 12]);
+            unmount();
+
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+
+            expect((document.getElementById('pdf')?.parentElement as HTMLElement).style.cssText).toBe(sizerBefore);
+            expect((document.getElementById('pdf') as HTMLElement).style.cssText).toBe(pageBefore);
+            expect(positions([11, 12])).toEqual(before);
+            expect(canvasOrder()).toEqual(['element-11', 'element-12', 'element-31']);
+
+            // It is still an element in the list and can be selected there, which does not draw a second border.
+            fireEvent.click(listItem(31));
+            expect(listItem(31)).toHaveAttribute('aria-pressed', 'true');
+            expect(overlays()).toHaveLength(1);
+
+            fireEvent.click(document.getElementById('pdf') as HTMLElement);
+            expect(listItem(31)).toHaveAttribute('aria-pressed', 'false');
+        });
+
+        it.each([
+            ['#336699', '#336699'],
+            ['#369', '#369'],
+            ['#ABC', '#abc'],
+            [' #336699 ', '#336699'],
+            // The Border element supplies the colour the PDF draws as hex. Anything else, which a browser might
+            // accept but the PDF would not, is shown in the PDF's fallback gray.
+            ['336699', '#808080'],
+            ['369', '#808080'],
+            ['', '#808080'],
+            ['#12', '#808080'],
+            ['#12345', '#808080'],
+            ['#gggggg', '#808080'],
+            ['red', '#808080'],
+            ['rgb(255, 0, 0)', '#808080'],
+            ['url(x)', '#808080'],
+        ])('draws the preview colour %j as the PDF does', async(colour, drawn) => {
+            render(<Rearrange {...baseProps} elements={[{...border, html: borderHtml(colour, 4)}]} />);
+            await screen.findByRole('list');
+
+            expect(line(overlays()[0]).colour).toBe(drawn);
+        });
+
+        it('gives forced colours a border of the same width in the text colour, which takes no space', async() => {
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const block = /@media \(forced-colors: active\)\s*\{(?<rules>(?:[^{}]|\{[^}]*\})*)\}/u.exec(css)?.groups?.rules ?? '';
+            const rule = /\.rearrange-page-border\s*\{(?<body>[^}]*)\}/u.exec(block)?.groups?.body ?? '';
+
+            expect(overlays()[0].style.getPropertyValue('--rearrange-border-width')).toBe(`${2 * 3.779527559055}px`);
+            expect(rule).toMatch(/border:\s*var\(--rearrange-border-width,\s*1px\)\s+solid\s+CanvasText/u);
+            expect(rule).toMatch(/box-sizing:\s*border-box/u);
+            // The border comes from the same rule as the overlay's position, so it stays out of the layout and the pointer.
+            expect(rule).not.toMatch(/position|pointer-events|display/u);
+        });
+
+        it('does not take the colour from other style properties of the preview', async() => {
+            const html = '<div style="background-color: #ff0000; border-color: #00ff00; font-size: 12pt"></div>';
+            render(<Rearrange {...baseProps} elements={[{...border, html}]} />);
+            await screen.findByRole('list');
+
+            expect(line(overlays()[0]).colour).toBe('#808080');
+        });
+
+        it.each([
+            [1, 0.5 * 3.779527559055],
+            [2, 1 * 3.779527559055],
+            [3, 1.5 * 3.779527559055],
+            [0, 1],
+        ])('draws a %i mm border with the visible half of the stroke at its fractional pixel width', async(width, px) => {
+            render(<Rearrange {...baseProps} elements={[{...border, width, html: borderHtml('#000000', width)}]} />);
+            await screen.findByRole('list');
+
+            // Not snapped to a whole pixel, which a CSS border would be; a zero width is a single pixel.
+            expect(line(overlays()[0]).px).toBeCloseTo(px, 5);
+        });
+
+        it.each(['0.25', '0.5', '1', '1.5', '2'])('keeps a zero width border one display pixel at %s zoom', async(zoom) => {
+            render(<Rearrange {...baseProps} elements={[{...border, width: 0, html: borderHtml('#000000', 0)}]} />);
+            await screen.findByRole('list');
+            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom level'}), {target: {value: zoom}});
+            const [overlay] = overlays();
+
+            // The page is scaled by the zoom, so the unscaled line is a whole pixel on screen.
+            expect(line(overlay).px * Number(zoom)).toBeCloseTo(1, 5);
+            expect(overlay.style.getPropertyValue('--rearrange-border-width')).toBe(`${1 / Number(zoom)}px`);
+        });
+
+        it.each(['0.25', '1', '2'])('scales a border with a width with the page at %s zoom', async(zoom) => {
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom level'}), {target: {value: zoom}});
+
+            // Half of 4 mm, which the page scale then multiplies, as it does the rest of the page.
+            expect(line(overlays()[0]).px).toBeCloseTo(2 * 3.779527559055, 5);
+        });
+
+        it('keeps a zero width border visible, in the PDF fallback gray when its preview names no colour', async() => {
+            render(<Rearrange {...baseProps} elements={[{...border, width: 0, html: ''}]} />);
+            await screen.findByRole('list');
+
+            expect(line(overlays()[0])).toEqual({px: 1, colour: '#808080'});
+        });
+
+        it('draws only border elements, one overlay for each', async() => {
+            const elements = [
+                {...baseProps.elements[0], type: 'text'},
+                {...baseProps.elements[1], type: 'unknown_thirdparty'},
+                border,
+                {...border, id: 32, html: borderHtml('#0000ff', 2), width: 2},
+            ];
+            render(<Rearrange {...baseProps} elements={elements} />);
+            await screen.findByRole('list');
+
+            expect(overlays().map(overlay => line(overlay).colour)).toEqual(['#ff0000', '#0000ff']);
+        });
+
+        it('shows nothing for elements from a payload without types', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+
+            expect(overlays()).toHaveLength(0);
+        });
+
+        it('does not change when the guides are hidden or the zoom changes', async() => {
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+
+            fireEvent.click(screen.getByRole('switch', {name: 'Show guides'}));
+            fireEvent.click(screen.getByRole('button', {name: 'Zoom in'}));
+
+            expect(overlays()).toHaveLength(1);
+            expect(canvasNode(11).style.left).toBe(`${20 * 3.779527559055}px`);
+        });
+
+        it('follows the colour and width saved from the Edit element form', async() => {
+            jest.spyOn(Ajax, 'fetchOne').mockImplementation(async(request) => {
+                if (request.methodname === 'core_get_fragment') {
+                    return {
+                        html: '<form id="editelementform"><input type="hidden" name="name" value="Border" />'
+                            + '<button type="submit" id="id_savechanges">Save</button></form>',
+                        javascript: '',
+                    };
+                }
+                if (request.methodname === 'mod_customcert_save_element') {
+                    return {...border, width: 10, html: borderHtml('#00ff00', 10)};
+                }
+                throw new Error(`Unexpected fetch request to method: ${request.methodname}`);
+            });
+            render(<Rearrange {...props} />);
+            await screen.findByRole('list');
+
+            fireEvent.click(listItem(31));
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Edit element'}));
+            });
+            await act(async() => {
+                fireEvent.click(await screen.findByRole('button', {name: 'Save'}));
+            });
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+
+            expect(overlays()).toHaveLength(1);
+            expect(line(overlays()[0])).toEqual({px: 5 * 3.779527559055, colour: '#00ff00'});
+        });
+
+        it('draws a border as soon as one is added', async() => {
+            jest.spyOn(Ajax, 'fetchOne').mockImplementation(async(request) => {
+                if (request.methodname === 'core_get_fragment') {
+                    return {
+                        html: '<form id="editelementform"><input type="hidden" name="name" value="Border" />'
+                            + '<button type="submit" id="id_savechanges">Save</button></form>',
+                        javascript: '',
+                    };
+                }
+                if (request.methodname === 'mod_customcert_add_element') {
+                    return {
+                        id: 41,
+                        name: 'Border',
+                        posx: 0,
+                        posy: 0,
+                        width: 2,
+                        refpoint: 0,
+                        alignment: 'L',
+                        html: borderHtml('#336699', 2),
+                    };
+                }
+                throw new Error(`Unexpected fetch request to method: ${request.methodname}`);
+            });
+            render(<Rearrange {...baseProps} elementtypes={[{type: 'border', label: 'Border'}]} />);
+            await screen.findByRole('list');
+            expect(overlays()).toHaveLength(0);
+
+            fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+            await act(async() => {
+                fireEvent.click(document.querySelector('.rearrange-add-menu-item[data-elementtype="border"]') as HTMLElement);
+            });
+            await act(async() => {
+                fireEvent.click(await screen.findByRole('button', {name: 'Save'}));
+            });
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+
+            expect(overlays()).toHaveLength(1);
+            expect(line(overlays()[0]).colour).toBe('#336699');
+        });
+    });
 });
