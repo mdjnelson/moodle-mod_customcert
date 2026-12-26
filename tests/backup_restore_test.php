@@ -253,4 +253,87 @@ final class backup_restore_test extends restore_date_testcase {
 
         $this->assertEquals(0, (int)$restore('nsrestore2')->notifystudents);
     }
+
+    /**
+     * The activity or grade item an Expiry or Date element uses as its date source is remapped to the restored
+     * activity or grade item, and dates that are not tied to an activity are unchanged.
+     */
+    public function test_backup_restore_remaps_date_sources(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $manual = $this->getDataGenerator()->create_grade_item(['courseid' => $course->id, 'itemname' => 'Manual item']);
+        $customcert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+
+        $template = $DB->get_record('customcert_templates', [
+            'contextid' => \context_module::instance($customcert->cmid)->id,
+        ]);
+        $pageid = (int)$DB->insert_record('customcert_pages', (object)[
+            'templateid' => $template->id, 'width' => 210, 'height' => 297, 'leftmargin' => 0, 'rightmargin' => 0,
+            'sequence' => 1, 'timecreated' => time(), 'timemodified' => time(),
+        ]);
+        $payloads = [
+            'Expiry activity' => ['expiry', ['dateitem' => '-9', 'startfrom' => (string)$assign->cmid]],
+            'Expiry manual' => ['expiry', ['dateitem' => '-13', 'startfrom' => 'gradeitem:' . $manual->id,
+                'intervalvalue' => 6, 'intervalunit' => 'months']],
+            'Expiry course grade' => ['expiry', ['dateitem' => '-9', 'startfrom' => '0']],
+            'Expiry award' => ['expiry', ['dateitem' => '-9', 'startfrom' => 'award']],
+            'Expiry completion' => ['expiry', ['dateitem' => '-9', 'startfrom' => 'coursecomplete']],
+            'Date activity' => ['date', ['dateitem' => (string)$assign->cmid]],
+            'Date manual' => ['date', ['dateitem' => 'gradeitem:' . $manual->id]],
+            'Date course end' => ['date', ['dateitem' => '-4']],
+        ];
+        $sequence = 1;
+        foreach ($payloads as $name => [$type, $data]) {
+            $DB->insert_record('customcert_elements', (object)[
+                'pageid' => $pageid, 'name' => $name, 'element' => $type,
+                'data' => json_encode($data + ['dateformat' => 'strftimedate']),
+                'posx' => 0, 'posy' => 0, 'refpoint' => 1, 'alignment' => 'L', 'sequence' => $sequence++,
+                'timecreated' => time(), 'timemodified' => time(),
+            ]);
+        }
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $newassign = $DB->get_record('assign', ['course' => $newcourseid], '*', MUST_EXIST);
+        $newcm = get_coursemodule_from_instance('assign', $newassign->id, $newcourseid, false, MUST_EXIST);
+        $newmanual = $DB->get_record('grade_items', ['courseid' => $newcourseid, 'itemtype' => 'manual'], '*', MUST_EXIST);
+        $this->assertNotEquals($assign->cmid, $newcm->id);
+        $this->assertNotEquals($manual->id, $newmanual->id);
+
+        $newcustomcert = $DB->get_record('customcert', ['course' => $newcourseid], '*', MUST_EXIST);
+        $elements = $DB->get_records_sql(
+            "SELECT e.name, e.data
+               FROM {customcert_elements} e
+               JOIN {customcert_pages} p ON p.id = e.pageid
+              WHERE p.templateid = :templateid",
+            ['templateid' => $newcustomcert->templateid]
+        );
+
+        $expected = [
+            'Expiry activity' => ['startfrom', (string)$newcm->id],
+            'Expiry manual' => ['startfrom', 'gradeitem:' . $newmanual->id],
+            'Expiry course grade' => ['startfrom', '0'],
+            'Expiry award' => ['startfrom', 'award'],
+            'Expiry completion' => ['startfrom', 'coursecomplete'],
+            'Date activity' => ['dateitem', (string)$newcm->id],
+            'Date manual' => ['dateitem', 'gradeitem:' . $newmanual->id],
+            'Date course end' => ['dateitem', '-4'],
+        ];
+        $this->assertCount(count($expected), $elements);
+        foreach ($expected as $name => [$key, $value]) {
+            $data = json_decode($elements[$name]->data, true);
+            $this->assertSame($value, $data[$key], $name);
+        }
+
+        // The rest of the expiry configuration is kept.
+        $data = json_decode($elements['Expiry manual']->data, true);
+        $this->assertSame('-13', $data['dateitem']);
+        $this->assertSame(6, $data['intervalvalue']);
+        $this->assertSame('months', $data['intervalunit']);
+    }
 }

@@ -32,6 +32,9 @@
     * coursefullname The full name of the course
     * certificatename The name of the certificate
     * timeissuecreated The time the issue was created
+    * expiry Optional. The expiry date
+    * expirystatus Optional. Whether the certificate is valid or has expired where the expiry date is private, or that
+      it is unavailable where it cannot be calculated
 
     Example context (json):
     {
@@ -50,5 +53,8 @@
     {{#expiry}}
         <li><strong>{{#str}}expireson, customcertelement_expiry{{/str}}:</strong> {{{.}}}</li>
     {{/expiry}}
+    {{#expirystatus}}
+        <li><strong>{{#str}}expirystatus, customcertelement_expiry{{/str}}:</strong> {{{.}}}</li>
+    {{/expirystatus}}
     <li><strong>{{#str}}receiveddate, customcert{{/str}}:</strong> {{#userdate}} {{timeissuecreated}}, {{#str}} strftimedate, core_langconfig {{/str}} {{/userdate}}</li>
 </ul>

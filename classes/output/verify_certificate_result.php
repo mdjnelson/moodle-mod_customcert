@@ -70,6 +70,11 @@ class verify_certificate_result implements renderable, templatable {
     public ?string $expiry;
 
     /**
+     * @var string|null Whether the certificate has expired, shown instead of the expiry date where that is private.
+     */
+    public ?string $expirystatus;
+
+    /**
      * @var int The certificate's issue date.
      */
     public int $timeissuecreated;
@@ -96,6 +101,8 @@ class verify_certificate_result implements renderable, templatable {
         } else {
             $this->expiry = null;
         }
+
+        $this->expirystatus = $result->expirystatus ?? null;
     }
 
     #[\Override]
@@ -110,6 +117,10 @@ class verify_certificate_result implements renderable, templatable {
 
         if (!empty($this->expiry)) {
             $result->expiry = $this->expiry;
+        }
+
+        if (!empty($this->expirystatus)) {
+            $result->expirystatus = $this->expirystatus;
         }
 
         return $result;

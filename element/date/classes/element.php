@@ -33,16 +33,12 @@ use mod_customcert\element\renderable_element_interface;
 use mod_customcert\element\stylable_payload;
 use mod_customcert\element_helper;
 use mod_customcert\service\certificate_repository;
+use mod_customcert\service\date_source_resolver;
 use MoodleQuickForm;
 use pdf;
 use restore_customcert_activity_task;
 use stdClass;
 use mod_customcert\element\restorable_element_interface;
-
-defined('MOODLE_INTERNAL') || die();
-
-global $CFG;
-require_once($CFG->dirroot . '/lib/grade/constants.php');
 
 /**
  * The customcert element date's core interaction API.
@@ -58,28 +54,28 @@ class element extends base_element implements
     restorable_element_interface
 {
     /** @var string Course grade date identifier. */
-    public const string DATE_COURSE_GRADE = '0';
+    public const string DATE_COURSE_GRADE = date_source_resolver::COURSE_GRADE;
 
     /** @var string Issue date identifier. */
-    public const string DATE_ISSUE = '-1';
+    public const string DATE_ISSUE = date_source_resolver::ISSUE;
 
     /** @var string Completion date identifier. */
-    public const string DATE_COMPLETION = '-2';
+    public const string DATE_COMPLETION = date_source_resolver::COMPLETION;
 
     /** @var string Course start date identifier. */
-    public const string DATE_COURSE_START = '-3';
+    public const string DATE_COURSE_START = date_source_resolver::COURSE_START;
 
     /** @var string Course end date identifier. */
-    public const string DATE_COURSE_END = '-4';
+    public const string DATE_COURSE_END = date_source_resolver::COURSE_END;
 
     /** @var string Current date identifier. */
-    public const string DATE_CURRENT_DATE = '-5';
+    public const string DATE_CURRENT_DATE = date_source_resolver::CURRENT_DATE;
 
     /** @var string Enrolment start date identifier. */
-    public const string DATE_ENROLMENT_START = '-6';
+    public const string DATE_ENROLMENT_START = date_source_resolver::ENROLMENT_START;
 
     /** @var string Enrolment end date identifier. */
-    public const string DATE_ENROLMENT_END = '-7';
+    public const string DATE_ENROLMENT_END = date_source_resolver::ENROLMENT_END;
 
     #[\Override]
     public function build_form(MoodleQuickForm $mform): void {
@@ -126,16 +122,11 @@ class element extends base_element implements
 
     #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
-        global $DB;
-
         if (empty($this->get_data())) {
             return;
         }
 
-        $courseid = element_helper::get_courseid($this->id);
-
         $dateinfo = json_decode($this->get_data());
-        $dateitem = $dateinfo->dateitem;
         $dateformat = $dateinfo->dateformat;
 
         // If we are previewing this certificate then just show a demonstration date.
@@ -144,73 +135,11 @@ class element extends base_element implements
         } else {
             $customcert = (new certificate_repository())->get_by_page_id_or_fail($this->get_pageid());
             $issue = element_helper::get_issue_for_rendering((int)$customcert->id, (int)$user->id);
-
-            if ($dateitem == self::DATE_ISSUE) {
-                $date = $issue->timecreated;
-            } else if ($dateitem == self::DATE_CURRENT_DATE) {
-                $date = time();
-            } else if ($dateitem == self::DATE_COMPLETION) {
-                $sql = "SELECT MAX(c.timecompleted) as timecompleted
-                          FROM {course_completions} c
-                         WHERE c.userid = :userid
-                           AND c.course = :courseid";
-                if ($timecompleted = $DB->get_record_sql($sql, ['userid' => $issue->userid, 'courseid' => $courseid])) {
-                    if (!empty($timecompleted->timecompleted)) {
-                        $date = $timecompleted->timecompleted;
-                    }
-                }
-            } else if ($dateitem == self::DATE_ENROLMENT_START) {
-                $sql = "SELECT ue.timestart, ue.timecreated FROM {enrol} e JOIN {user_enrolments} ue ON ue.enrolid = e.id
-                         WHERE e.courseid = :courseid
-                           AND ue.userid = :userid";
-                if ($timestart = $DB->get_record_sql($sql, ['userid' => $issue->userid, 'courseid' => $courseid])) {
-                    if (!empty($timestart->timestart)) {
-                        $date = $timestart->timestart;
-                    } else {
-                        $date = $timestart->timecreated;
-                    }
-                }
-            } else if ($dateitem == self::DATE_ENROLMENT_END) {
-                $sql = "SELECT ue.timeend FROM {enrol} e JOIN {user_enrolments} ue ON ue.enrolid = e.id
-                         WHERE e.courseid = :courseid
-                           AND ue.userid = :userid";
-                if ($timeend = $DB->get_record_sql($sql, ['userid' => $issue->userid, 'courseid' => $courseid])) {
-                    if (!empty($timeend->timeend)) {
-                        $date = $timeend->timeend;
-                    }
-                }
-            } else if ($dateitem == self::DATE_COURSE_START) {
-                $date = $DB->get_field('course', 'startdate', ['id' => $courseid]);
-            } else if ($dateitem == self::DATE_COURSE_END) {
-                $date = $DB->get_field('course', 'enddate', ['id' => $courseid]);
-            } else {
-                if ($dateitem == self::DATE_COURSE_GRADE) {
-                    $grade = element_helper::get_course_grade_info(
-                        $courseid,
-                        GRADE_DISPLAY_TYPE_DEFAULT,
-                        (int)$user->id
-                    );
-                } else if (strpos($dateitem, 'gradeitem:') === 0) {
-                    $gradeitemid = (int)substr($dateitem, 10);
-                    $grade = element_helper::get_grade_item_info(
-                        $gradeitemid,
-                        GRADE_DISPLAY_TYPE_DEFAULT,
-                        (int)$user->id,
-                        $courseid
-                    );
-                } else {
-                    $grade = element_helper::get_mod_grade_info(
-                        (int)$dateitem,
-                        GRADE_DISPLAY_TYPE_DEFAULT,
-                        (int)$user->id,
-                        $courseid
-                    );
-                }
-
-                if ($grade && !empty($grade->get_dategraded())) {
-                    $date = $grade->get_dategraded();
-                }
-            }
+            $courseid = element_helper::get_courseid($this->id);
+            // Grades are brought up to date before they are read, as the Expiry element does, so that the two show the
+            // same date whichever is rendered first.
+            date_source_resolver::refresh_grades((string)$dateinfo->dateitem, $courseid);
+            $date = date_source_resolver::resolve((string)$dateinfo->dateitem, $courseid, (int)$user->id, $issue);
         }
 
         if (!empty($date)) {
@@ -250,7 +179,6 @@ class element extends base_element implements
     /**
      * Remaps the stored date item to the restored course module or grade item.
      *
-     * A 'gradeitem:<id>' value is mapped as a grade item and any other value as a course module id.
      * Values with no mapping, such as the negative date constants, are left unchanged.
      *
      * @param restore_customcert_activity_task $restore
@@ -264,18 +192,9 @@ class element extends base_element implements
             return;
         }
 
-        $isgradeitem = false;
-        $oldid = $data['dateitem'];
-        if (str_starts_with($data['dateitem'], 'gradeitem:')) {
-            $isgradeitem = true;
-            $oldid = str_replace('gradeitem:', '', $data['dateitem']);
-        }
-
-        $itemname = $isgradeitem ? 'grade_item' : 'course_module';
-        // Use the restore task mapping API instead of restore_dbops to allow unit testing without temp tables.
-        $newid = $restore->get_mappingid($itemname, (int)$oldid);
-        if ($newid) {
-            $data['dateitem'] = ($isgradeitem ? 'gradeitem:' : '') . $newid;
+        $newitem = date_source_resolver::map_restored_source((string)$data['dateitem'], $restore);
+        if ($newitem !== null && $newitem !== (string)$data['dateitem']) {
+            $data['dateitem'] = $newitem;
             $DB->set_field('customcert_elements', 'data', json_encode($data), ['id' => $this->get_id()]);
         }
     }
