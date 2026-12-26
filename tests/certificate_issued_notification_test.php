@@ -237,6 +237,43 @@ final class certificate_issued_notification_test extends advanced_testcase {
     }
 
     /**
+     * A previous forced language that the site does not offer is put back after the notification.
+     */
+    public function test_previous_forced_language_not_offered_restored(): void {
+        global $CFG, $SESSION;
+
+        [$course, $customcert] = $this->setup_certificate(['notifystudents' => 1]);
+        $this->install_fake_languages('xx', 'yy', 'ww');
+        $user = $this->create_student_with_lang($course, 'xx');
+        force_current_language('ww');
+        $originallanglist = $CFG->langlist ?? null;
+        $CFG->langlist = 'xx,yy';
+        get_string_manager(true);
+
+        try {
+            $this->assertArrayNotHasKey('ww', get_string_manager()->get_list_of_translations());
+
+            $sink = $this->redirectMessages();
+            certificate_issue_service::create()->issue_certificate((int)$customcert->id, (int)$user->id);
+            $messages = $sink->get_messages();
+            $sink->close();
+
+            $this->assertCount(1, $messages);
+            $this->assertStringStartsWith('xx: ', $messages[0]->subject);
+            $this->assertSame('ww', $SESSION->forcelang);
+            $this->assertSame('ww', current_language());
+        } finally {
+            if ($originallanglist === null) {
+                unset($CFG->langlist);
+            } else {
+                $CFG->langlist = $originallanglist;
+            }
+            get_string_manager(true);
+            unset($SESSION->forcelang);
+        }
+    }
+
+    /**
      * The activity's forced language takes precedence over the recipient's preference.
      */
     public function test_activity_language_overrides_user_language(): void {
