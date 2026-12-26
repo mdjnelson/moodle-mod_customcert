@@ -1,0 +1,407 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+declare(strict_types=1);
+
+namespace mod_customcert;
+
+use advanced_testcase;
+use core\hook\email\before_email_to_user;
+use core\task\manager;
+use mod_customcert\service\certificate_email_service;
+use mod_customcert\service\certificate_issue_service;
+use mod_customcert\task\email_certificate_task;
+use mod_customcert\tests\fixtures\fake_language_packs;
+use stdClass;
+
+defined('MOODLE_INTERNAL') || die();
+
+require_once(__DIR__ . '/fixtures/fake_language_packs.php');
+
+/**
+ * Tests the language certificate emails are sent in (#1313).
+ *
+ * @package    mod_customcert
+ * @copyright  2026 Mark Nelson <mdjnelson@gmail.com>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversMethod(\mod_customcert\service\issue_email_repository::class, 'get_user_for_issue')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(certificate_email_service::class, 'send_issue')]
+final class certificate_email_language_test extends advanced_testcase {
+    use fake_language_packs;
+
+    /** @var string[] Language codes of the fake packs, each marking the strings it translates with its own code. */
+    private const LANGUAGES = ['es', 'fr', 'de'];
+
+    /** @var string|null The site's language list before a test restricted it, or null when it was not set. */
+    private ?string $originallanglist = null;
+
+    #[\Override]
+    protected function setUp(): void {
+        global $CFG;
+
+        parent::setUp();
+        $this->resetAfterTest();
+        $this->originallanglist = $CFG->langlist ?? null;
+
+        $this->install_fake_languages(self::LANGUAGES);
+        foreach (self::LANGUAGES as $code) {
+            $strings = [
+                'emailstudentsubject' => "[$code] student subject {\$a->certificatename}",
+                'emailstudentgreeting' => "[$code] student greeting",
+                'emailstudentbodyplaintext' => "[$code] student body",
+                'emailnonstudentsubject' => "[$code] other subject {\$a->certificatename}",
+                'emailnonstudentgreeting' => "[$code] other greeting",
+                'emailnonstudentbodyplaintext' => "[$code] other body",
+            ];
+            $contents = "<?php\n";
+            foreach ($strings as $identifier => $string) {
+                $contents .= "\$string['$identifier'] = '$string';\n";
+            }
+            file_put_contents($CFG->dataroot . '/lang/' . $code . '/customcert.php', $contents);
+        }
+        get_string_manager()->reset_caches(true);
+    }
+
+    #[\Override]
+    protected function tearDown(): void {
+        global $CFG;
+
+        foreach (self::LANGUAGES as $code) {
+            @unlink($CFG->dataroot . '/lang/' . $code . '/customcert.php');
+        }
+        // The string manager is a singleton, so it must not keep a restricted list of languages for later tests.
+        if ($this->originallanglist === null) {
+            unset($CFG->langlist);
+        } else {
+            $CFG->langlist = $this->originallanglist;
+        }
+        get_string_manager(true);
+        $this->remove_fake_language_packs();
+        parent::tearDown();
+    }
+
+    /**
+     * Restrict the languages the site offers to the fake packs, which excludes the site language.
+     */
+    private function restrict_languages_to_fake_packs(): void {
+        global $CFG;
+
+        $CFG->langlist = implode(',', self::LANGUAGES);
+        get_string_manager(true);
+        $this->assertArrayNotHasKey($CFG->lang, get_string_manager()->get_list_of_translations());
+    }
+
+    /**
+     * Create a certificate with one element in a new course, and a student in it.
+     *
+     * @param array $courseoptions Course options.
+     * @param array $certoptions Certificate options.
+     * @param string $studentlang The student's preferred language.
+     * @return array [customcert, course, student]
+     */
+    private function create_certificate(array $courseoptions, array $certoptions, string $studentlang): array {
+        global $DB;
+
+        $course = $this->getDataGenerator()->create_course($courseoptions);
+        $customcert = $this->getDataGenerator()->create_module(
+            'customcert',
+            $certoptions + ['course' => $course->id, 'emailstudents' => 1]
+        );
+        $pageid = $DB->insert_record('customcert_pages', (object)[
+            'templateid' => $customcert->templateid,
+            'width' => 210,
+            'height' => 297,
+            'leftmargin' => 0,
+            'rightmargin' => 0,
+            'sequence' => 1,
+            'timecreated' => time(),
+            'timemodified' => time(),
+        ]);
+        $DB->insert_record('customcert_elements', (object)['pageid' => $pageid, 'name' => 'E']);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student', ['lang' => $studentlang]);
+
+        return [$customcert, $course, $student];
+    }
+
+    /**
+     * Issue the certificate to the student and send the emails, directly or through an ad hoc task.
+     *
+     * @param stdClass $customcert
+     * @param stdClass $student
+     * @param bool $useadhoc
+     * @return stdClass[] The emails sent, keyed by recipient address.
+     */
+    private function issue_and_send(stdClass $customcert, stdClass $student, bool $useadhoc = false): array {
+        $issueid = certificate_issue_service::create()->issue_certificate((int)$customcert->id, (int)$student->id);
+
+        $sink = $this->redirectEmails();
+        if ($useadhoc) {
+            $task = new email_certificate_task();
+            $task->set_custom_data((object)['issueid' => $issueid, 'customcertid' => (int)$customcert->id]);
+            manager::queue_adhoc_task($task);
+            $this->runAdhocTasks(email_certificate_task::class);
+        } else {
+            certificate_email_service::create()->send_issue((int)$customcert->id, $issueid);
+        }
+        $emails = [];
+        foreach ($sink->get_messages() as $message) {
+            $emails[$message->to] = $message;
+        }
+        $sink->close();
+
+        return $emails;
+    }
+
+    /**
+     * Assert that the email was sent in the language, or in the site language for null, for the subject and message.
+     *
+     * @param string|null $expected The language code expected, or null for the site language.
+     * @param stdClass $email
+     * @param string $kind The kind of email, student or other.
+     */
+    private function assert_email_language(?string $expected, stdClass $email, string $kind): void {
+        foreach (self::LANGUAGES as $code) {
+            $present = $code === $expected;
+            $subject = "[$code] $kind subject";
+            $greeting = "[$code] $kind greeting";
+            $body = "[$code] $kind body";
+            $this->assertSame($present, str_starts_with($email->subject, $subject), "Subject language $code: $email->subject");
+            $this->assertSame($present, str_contains($email->body, $greeting), "Greeting language $code");
+            $this->assertSame($present, str_contains($email->body, $body), "Body language $code");
+        }
+        if ($expected === null) {
+            $this->assertStringContainsString('Attached is', $email->body);
+        }
+    }
+
+    /**
+     * Languages of the activity, course and student, and the language the student's email is sent in.
+     *
+     * @return array
+     */
+    public static function student_language_provider(): array {
+        return [
+            'Neither forced, student preference used' => ['', '', 'es', 'es'],
+            'Neither forced, another student preference used' => ['', '', 'fr', 'fr'],
+            'Activity language forced over course and student' => ['fr', 'de', 'es', 'fr'],
+            'Activity language forced over student' => ['fr', '', 'es', 'fr'],
+            'Course language forced over student' => ['', 'de', 'es', 'de'],
+            'No preference falls back to the site language' => ['', '', '', null],
+        ];
+    }
+
+    /**
+     * The student email subject and message are in the language resolved for the student.
+     *
+     * @param string $certlang The activity language.
+     * @param string $courselang The course language.
+     * @param string $studentlang The student's preferred language.
+     * @param string|null $expected The language code expected, or null for the site language.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('student_language_provider')]
+    public function test_student_email_language(
+        string $certlang,
+        string $courselang,
+        string $studentlang,
+        ?string $expected
+    ): void {
+        [$customcert, , $student] = $this->create_certificate(['lang' => $courselang], ['language' => $certlang], $studentlang);
+        $originallang = current_language();
+
+        $emails = $this->issue_and_send($customcert, $student);
+
+        $this->assertSame([$student->email], array_keys($emails));
+        $this->assert_email_language($expected, $emails[$student->email], 'student');
+        $this->assertSame($originallang, current_language());
+    }
+
+    /**
+     * The student email is in the student's preferred language when sent by the ad hoc task.
+     */
+    public function test_student_email_language_when_sent_by_adhoc_task(): void {
+        [$customcert, , $student] = $this->create_certificate([], [], 'es');
+
+        $emails = $this->issue_and_send($customcert, $student, true);
+
+        $this->assertSame([$student->email], array_keys($emails));
+        $this->assert_email_language('es', $emails[$student->email], 'student');
+    }
+
+    /**
+     * Other recipients keep their own language, the attachment is still generated and the issue is still processed.
+     */
+    public function test_other_recipients_and_processing_preserved(): void {
+        global $CFG, $DB;
+
+        [$customcert, $course, $student] = $this->create_certificate(
+            [],
+            ['emailteachers' => 1, 'emailothers' => 'other@example.com'],
+            'es'
+        );
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher', ['lang' => 'fr']);
+        $attachments = count(glob($CFG->tempdir . '/certificate/attachment/*.pdf') ?: []);
+
+        $emails = $this->issue_and_send($customcert, $student);
+
+        $this->assertEqualsCanonicalizing([$student->email, $teacher->email, 'other@example.com'], array_keys($emails));
+        $this->assert_email_language('es', $emails[$student->email], 'student');
+        // Teachers use their own preference and other addresses, with no preference, use the site language.
+        $this->assert_email_language('fr', $emails[$teacher->email], 'other');
+        $this->assert_email_language(null, $emails['other@example.com'], 'other');
+        // One attachment is generated and shared by all recipients.
+        $this->assertCount($attachments + 1, glob($CFG->tempdir . '/certificate/attachment/*.pdf') ?: []);
+        $issue = $DB->get_record('customcert_issues', ['customcertid' => $customcert->id, 'userid' => $student->id]);
+        $this->assertEquals(1, $issue->emailed);
+        $this->assertEquals(1, $issue->studentemailed);
+    }
+
+    /**
+     * Other addresses are emailed in the original language, even when no student or teacher is emailed first.
+     */
+    public function test_other_only_email_not_in_student_language(): void {
+        [$customcert, , $student] = $this->create_certificate(
+            [],
+            ['emailstudents' => 0, 'emailothers' => 'other@example.com'],
+            'es'
+        );
+        $originallang = current_language();
+
+        $emails = $this->issue_and_send($customcert, $student);
+
+        $this->assertSame(['other@example.com'], array_keys($emails));
+        $this->assert_email_language(null, $emails['other@example.com'], 'other');
+        $this->assertSame($originallang, current_language());
+    }
+
+    /**
+     * Shared names are formatted in the original language, not the student's, for recipients in another language.
+     */
+    public function test_shared_names_formatted_in_original_language(): void {
+        global $DB;
+
+        filter_set_global_state('multilang', TEXTFILTER_ON);
+        filter_set_applies_to_strings('multilang', 1);
+        $name = '<span lang="en" class="multilang">English name</span><span lang="es" class="multilang">Nombre</span>';
+        [$customcert, $course, $student] = $this->create_certificate([], ['name' => $name, 'emailteachers' => 1], 'es');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher', ['lang' => 'fr']);
+
+        $emails = $this->issue_and_send($customcert, $student);
+
+        $this->assertSame('[fr] other subject English name', $emails[$teacher->email]->subject);
+        $this->assertStringContainsString('_English name.pdf', $emails[$teacher->email]->body);
+    }
+
+    /**
+     * Other addresses are emailed in the site language when it is not among the languages the site offers.
+     */
+    public function test_other_only_email_in_site_language_when_not_offered(): void {
+        $this->restrict_languages_to_fake_packs();
+        $name = '<span lang="en" class="multilang">English name</span><span lang="es" class="multilang">Nombre</span>';
+        filter_set_global_state('multilang', TEXTFILTER_ON);
+        filter_set_applies_to_strings('multilang', 1);
+        [$customcert, , $student] = $this->create_certificate(
+            [],
+            ['name' => $name, 'emailstudents' => 0, 'emailothers' => 'other@example.com'],
+            'es'
+        );
+
+        $emails = $this->issue_and_send($customcert, $student);
+
+        $this->assertSame(['other@example.com'], array_keys($emails));
+        $this->assert_email_language(null, $emails['other@example.com'], 'other');
+        $this->assertStringContainsString('English name', $emails['other@example.com']->subject);
+        $this->assertStringContainsString('_English name.pdf', $emails['other@example.com']->body);
+    }
+
+    /**
+     * Other addresses are emailed in the site language after the student, whose language is restored.
+     */
+    public function test_other_email_after_student_when_site_language_not_offered(): void {
+        $this->restrict_languages_to_fake_packs();
+        [$customcert, , $student] = $this->create_certificate([], ['emailothers' => 'other@example.com'], 'es');
+
+        $emails = $this->issue_and_send($customcert, $student);
+
+        $this->assertEqualsCanonicalizing([$student->email, 'other@example.com'], array_keys($emails));
+        $this->assert_email_language('es', $emails[$student->email], 'student');
+        $this->assert_email_language(null, $emails['other@example.com'], 'other');
+    }
+
+    /**
+     * Other addresses are emailed in the site language after the student and a teacher in other languages.
+     */
+    public function test_other_email_after_student_and_teacher_when_site_language_not_offered(): void {
+        $this->restrict_languages_to_fake_packs();
+        [$customcert, $course, $student] = $this->create_certificate(
+            [],
+            ['emailteachers' => 1, 'emailothers' => 'other@example.com'],
+            'es'
+        );
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher', ['lang' => 'fr']);
+
+        $emails = $this->issue_and_send($customcert, $student);
+
+        $this->assertEqualsCanonicalizing([$student->email, $teacher->email, 'other@example.com'], array_keys($emails));
+        $this->assert_email_language('es', $emails[$student->email], 'student');
+        $this->assert_email_language('fr', $emails[$teacher->email], 'other');
+        $this->assert_email_language(null, $emails['other@example.com'], 'other');
+    }
+
+    /**
+     * Which recipient's email fails, with the certificate options and teacher language that switch the language for it.
+     *
+     * @return array
+     */
+    public static function failed_send_provider(): array {
+        return [
+            'Student' => [['language' => 'fr'], 'es'],
+            'Teacher' => [['emailstudents' => 0, 'emailteachers' => 1], 'fr'],
+        ];
+    }
+
+    /**
+     * The language is restored when sending fails after switching it, for a recipient who is already the current user.
+     *
+     * @param array $certoptions The certificate options.
+     * @param string $teacherlang The language of the teacher.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('failed_send_provider')]
+    public function test_language_restored_when_send_fails(array $certoptions, string $teacherlang): void {
+        global $SESSION;
+
+        [$customcert, $course, $student] = $this->create_certificate([], $certoptions, 'es');
+        $this->getDataGenerator()->create_and_enrol($course, 'editingteacher', ['lang' => $teacherlang]);
+        $issueid = certificate_issue_service::create()->issue_certificate((int)$customcert->id, (int)$student->id);
+        $this->setUser($student);
+        $this->assertSame('es', current_language());
+        $this->redirectHook(before_email_to_user::class, function (): void {
+            throw new \RuntimeException('Send failed');
+        });
+        $sink = $this->redirectEmails();
+
+        try {
+            certificate_email_service::create()->send_issue((int)$customcert->id, $issueid);
+            $this->fail('The exception was not thrown');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Send failed', $exception->getMessage());
+        }
+
+        $this->assertSame('es', current_language());
+        $this->assertEmpty($SESSION->forcelang ?? '');
+        $sink->close();
+    }
+}
