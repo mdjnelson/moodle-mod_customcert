@@ -38,7 +38,8 @@ class backup_customcert_activity_structure_step extends backup_activity_structur
         $customcert = new backup_nested_element('customcert', ['id'], [
             'templateid', 'name', 'intro', 'introformat', 'requiredtime', 'verifyany',
             'deliveryoption', 'usecustomfilename', 'customfilenamepattern', 'emailstudents',
-            'notifystudents', 'emailteachers', 'emailothers', 'issueautomatically', 'completionemailed', 'protection',
+            'notifystudents', 'emailteachers', 'emailothers', 'emailstudentsubject', 'emailstudentmessage',
+            'emailnonstudentsubject', 'emailnonstudentmessage', 'issueautomatically', 'completionemailed', 'protection',
             'language', 'keeplocalcopy', 'timecreated', 'timemodified']);
 
         $template = new backup_nested_element('template', ['id'], [

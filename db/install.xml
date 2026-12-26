@@ -21,6 +21,10 @@
         <FIELD NAME="notifystudents" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="emailteachers" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="emailothers" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="emailstudentsubject" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Overrides the site-wide and default subject of the student email when not empty"/>
+        <FIELD NAME="emailstudentmessage" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Overrides the site-wide and default message of the student email when not empty"/>
+        <FIELD NAME="emailnonstudentsubject" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Overrides the site-wide and default subject of the teacher and other recipient emails when not empty"/>
+        <FIELD NAME="emailnonstudentmessage" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Overrides the site-wide and default message of the teacher and other recipient emails when not empty"/>
         <FIELD NAME="issueautomatically" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="completionemailed" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="protection" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
