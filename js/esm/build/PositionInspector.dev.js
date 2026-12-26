@@ -25,6 +25,52 @@ import {
   REF_POINT_TOPRIGHT
 } from "./constants";
 import { getStrings } from "@moodle/lms/core/stringUtils";
+function RefpointIcon({ refpoint, hidden }) {
+  let pointX = 3;
+  let boxX = 3;
+  if (refpoint === REF_POINT_TOPCENTER) {
+    pointX = 12;
+    boxX = 7.5;
+  } else if (refpoint === REF_POINT_TOPRIGHT) {
+    pointX = 21;
+    boxX = 12;
+  }
+  return /* @__PURE__ */ jsxDEV(
+    "svg",
+    {
+      className: `rearrange-refpoint-icon${hidden ? " is-hidden" : ""}`,
+      viewBox: "0 0 24 16",
+      "aria-hidden": "true",
+      focusable: "false",
+      children: [
+        /* @__PURE__ */ jsxDEV("rect", { className: "rearrange-refpoint-page", x: "0.5", y: "0.5", width: "23", height: "15" }, void 0, false, {
+          fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
+          lineNumber: 118,
+          columnNumber: 13
+        }, this),
+        /* @__PURE__ */ jsxDEV("rect", { className: "rearrange-refpoint-box", x: boxX, y: "3", width: "9", height: "6" }, void 0, false, {
+          fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
+          lineNumber: 119,
+          columnNumber: 13
+        }, this),
+        /* @__PURE__ */ jsxDEV("circle", { className: "rearrange-refpoint-dot", cx: pointX, cy: "3", r: "2" }, void 0, false, {
+          fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
+          lineNumber: 120,
+          columnNumber: 13
+        }, this)
+      ]
+    },
+    void 0,
+    true,
+    {
+      fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
+      lineNumber: 112,
+      columnNumber: 9
+    },
+    this
+  );
+}
+__name(RefpointIcon, "RefpointIcon");
 const WHOLE_NUMBER = /^-?\d+$/u;
 function PositionInspector({
   ref,
@@ -66,6 +112,7 @@ function PositionInspector({
     heading: "Position",
     x: "X (mm)",
     y: "Y (mm)",
+    measured: "X and Y are measured in mm from the top-left corner of the page to the reference point.",
     topleft: "Measured in mm from the top-left corner of the page to the top-left corner of the element.",
     topcenter: "Measured in mm from the top-left corner of the page to the centre of the top edge of the element.",
     topright: "Measured in mm from the top-left corner of the page to the top-right corner of the element.",
@@ -86,6 +133,7 @@ function PositionInspector({
   const headingId = useId();
   const xId = useId();
   const yId = useId();
+  const measuredId = useId();
   const refpointHelpId = useId();
   const feedbackId = useId();
   useEffect(() => {
@@ -94,6 +142,7 @@ function PositionInspector({
       { key: "position", component: "mod_customcert" },
       { key: "positionxmm", component: "mod_customcert" },
       { key: "positionymm", component: "mod_customcert" },
+      { key: "positionmeasured", component: "mod_customcert" },
       { key: "positionreftopleft", component: "mod_customcert" },
       { key: "positionreftopcenter", component: "mod_customcert" },
       { key: "positionreftopright", component: "mod_customcert" },
@@ -101,12 +150,13 @@ function PositionInspector({
       { key: "positioninvalid", component: "mod_customcert" },
       { key: "positionoutofbounds", component: "mod_customcert" },
       { key: "positionnoselection", component: "mod_customcert" }
-    ]).then(([heading, x, y, topleft, topcenter, topright, constrained, invalid, outofbounds, noselection]) => {
+    ]).then(([heading, x, y, measured, topleft, topcenter, topright, constrained, invalid, outofbounds, noselection]) => {
       if (!cancelled) {
         setLabels({
           heading,
           x,
           y,
+          measured,
           topleft,
           topcenter,
           topright,
@@ -231,7 +281,7 @@ function PositionInspector({
   const field = /* @__PURE__ */ __name((axis, id, label, value) => /* @__PURE__ */ jsxDEV("div", { className: "rearrange-position-field", children: [
     /* @__PURE__ */ jsxDEV("label", { htmlFor: id, className: "form-label small mb-1", children: label }, void 0, false, {
       fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-      lineNumber: 341,
+      lineNumber: 381,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV(
@@ -249,7 +299,7 @@ function PositionInspector({
         value: drafts[axis] ?? (value === void 0 ? "" : String(value)),
         disabled: noSelection,
         "aria-invalid": feedback === "invalid" && isInvalid(axis) ? true : void 0,
-        "aria-describedby": `${refpointHelpId} ${feedbackId}`,
+        "aria-describedby": `${measuredId} ${refpointHelpId} ${feedbackId}`,
         onChange: (event) => {
           const { value: draft } = event.target;
           setDrafts((current) => ({ ...current, [axis]: draft }));
@@ -265,29 +315,29 @@ function PositionInspector({
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-        lineNumber: 342,
+        lineNumber: 382,
         columnNumber: 13
       },
       this
     )
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-    lineNumber: 340,
+    lineNumber: 380,
     columnNumber: 9
   }, this), "field");
   return /* @__PURE__ */ jsxDEV("section", { className: "rearrange-position-inspector", "aria-labelledby": headingId, children: [
     /* @__PURE__ */ jsxDEV("div", { className: "rearrange-panel-header", children: /* @__PURE__ */ jsxDEV("h4", { id: headingId, className: "rearrange-panel-heading", children: labels.heading }, void 0, false, {
       fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-      lineNumber: 373,
+      lineNumber: 413,
       columnNumber: 17
     }, this) }, void 0, false, {
       fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-      lineNumber: 372,
+      lineNumber: 412,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV("p", { className: `rearrange-position-name${noSelection ? " text-body-secondary" : ""}`, title: name ?? void 0, children: name ?? labels.noselection }, void 0, false, {
       fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-      lineNumber: 375,
+      lineNumber: 415,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV("div", { className: "rearrange-position-fields", children: [
@@ -295,28 +345,44 @@ function PositionInspector({
       field("y", yId, labels.y, position?.posy)
     ] }, void 0, true, {
       fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-      lineNumber: 378,
+      lineNumber: 418,
+      columnNumber: 13
+    }, this),
+    /* @__PURE__ */ jsxDEV("p", { id: measuredId, className: "rearrange-position-measured small text-body-secondary", children: labels.measured }, void 0, false, {
+      fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
+      lineNumber: 422,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV("p", { className: "rearrange-position-refpoint small", children: [
-      /* @__PURE__ */ jsxDEV("span", { className: "text-body-secondary", children: panelLabels.refpoint }, void 0, false, {
+      /* @__PURE__ */ jsxDEV(RefpointIcon, { refpoint, hidden: noSelection }, void 0, false, {
         fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-        lineNumber: 383,
+        lineNumber: 424,
         columnNumber: 17
       }, this),
-      /* @__PURE__ */ jsxDEV("span", { className: "rearrange-position-refpoint-name", title: noSelection ? void 0 : refpointHelp, children: noSelection ? "\u2013" : refpointName }, void 0, false, {
+      /* @__PURE__ */ jsxDEV("span", { className: "rearrange-position-refpoint-text", children: [
+        /* @__PURE__ */ jsxDEV("span", { className: "text-body-secondary", children: panelLabels.refpoint }, void 0, false, {
+          fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
+          lineNumber: 426,
+          columnNumber: 21
+        }, this),
+        /* @__PURE__ */ jsxDEV("span", { className: "rearrange-position-refpoint-name", title: noSelection ? void 0 : refpointHelp, children: noSelection ? "\u2013" : refpointName }, void 0, false, {
+          fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
+          lineNumber: 427,
+          columnNumber: 21
+        }, this),
+        /* @__PURE__ */ jsxDEV("span", { id: refpointHelpId, className: "visually-hidden", children: noSelection ? "" : refpointHelp }, void 0, false, {
+          fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
+          lineNumber: 430,
+          columnNumber: 21
+        }, this)
+      ] }, void 0, true, {
         fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-        lineNumber: 384,
-        columnNumber: 17
-      }, this),
-      /* @__PURE__ */ jsxDEV("span", { id: refpointHelpId, className: "visually-hidden", children: noSelection ? "" : refpointHelp }, void 0, false, {
-        fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-        lineNumber: 387,
+        lineNumber: 425,
         columnNumber: 17
       }, this)
     ] }, void 0, true, {
       fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-      lineNumber: 382,
+      lineNumber: 423,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV(
@@ -333,7 +399,7 @@ function PositionInspector({
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-        lineNumber: 390,
+        lineNumber: 434,
         columnNumber: 13
       },
       this
@@ -341,17 +407,17 @@ function PositionInspector({
     /* @__PURE__ */ jsxDEV("p", { className: "rearrange-position-hint small text-body-secondary", children: [
       /* @__PURE__ */ jsxDEV("span", { children: panelLabels.nudge }, void 0, false, {
         fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-        lineNumber: 400,
+        lineNumber: 444,
         columnNumber: 17
       }, this),
       /* @__PURE__ */ jsxDEV("span", { children: panelLabels.nudgelarge }, void 0, false, {
         fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-        lineNumber: 401,
+        lineNumber: 445,
         columnNumber: 17
       }, this)
     ] }, void 0, true, {
       fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-      lineNumber: 399,
+      lineNumber: 443,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV(
@@ -370,14 +436,14 @@ function PositionInspector({
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-        lineNumber: 403,
+        lineNumber: 447,
         columnNumber: 13
       },
       this
     )
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/PositionInspector.tsx",
-    lineNumber: 371,
+    lineNumber: 411,
     columnNumber: 9
   }, this);
 }

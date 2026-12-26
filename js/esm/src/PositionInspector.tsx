@@ -86,6 +86,42 @@ export type PositionInspectorProps = {
 
 type Axis = 'x' | 'y';
 
+/**
+ * Small page diagram marking where the reference point is on the top edge of the element.
+ *
+ * It shows the physical left, centre or right of the page, as the PDF measures it, so it is not mirrored
+ * in right-to-left languages. The name beside it carries the meaning.
+ *
+ * @param props Component props.
+ * @param props.refpoint Reference point of the element.
+ * @param props.hidden Whether the diagram is invisible, keeping its space.
+ * @returns Diagram node.
+ */
+function RefpointIcon({refpoint, hidden}: {refpoint: number; hidden: boolean}) {
+    let pointX = 3;
+    let boxX = 3;
+    if (refpoint === REF_POINT_TOPCENTER) {
+        pointX = 12;
+        boxX = 7.5;
+    } else if (refpoint === REF_POINT_TOPRIGHT) {
+        pointX = 21;
+        boxX = 12;
+    }
+
+    return (
+        <svg
+            className={`rearrange-refpoint-icon${hidden ? ' is-hidden' : ''}`}
+            viewBox='0 0 24 16'
+            aria-hidden='true'
+            focusable='false'
+        >
+            <rect className='rearrange-refpoint-page' x='0.5' y='0.5' width='23' height='15' />
+            <rect className='rearrange-refpoint-box' x={boxX} y='3' width='9' height='6' />
+            <circle className='rearrange-refpoint-dot' cx={pointX} cy='3' r='2' />
+        </svg>
+    );
+}
+
 const WHOLE_NUMBER = /^-?\d+$/u;
 
 /**
@@ -144,6 +180,7 @@ export default function PositionInspector({
         heading: 'Position',
         x: 'X (mm)',
         y: 'Y (mm)',
+        measured: 'X and Y are measured in mm from the top-left corner of the page to the reference point.',
         topleft: 'Measured in mm from the top-left corner of the page to the top-left corner of the element.',
         topcenter: 'Measured in mm from the top-left corner of the page to the centre of the top edge of the element.',
         topright: 'Measured in mm from the top-left corner of the page to the top-right corner of the element.',
@@ -164,6 +201,7 @@ export default function PositionInspector({
     const headingId = useId();
     const xId = useId();
     const yId = useId();
+    const measuredId = useId();
     const refpointHelpId = useId();
     const feedbackId = useId();
 
@@ -173,6 +211,7 @@ export default function PositionInspector({
             {key: 'position', component: 'mod_customcert'},
             {key: 'positionxmm', component: 'mod_customcert'},
             {key: 'positionymm', component: 'mod_customcert'},
+            {key: 'positionmeasured', component: 'mod_customcert'},
             {key: 'positionreftopleft', component: 'mod_customcert'},
             {key: 'positionreftopcenter', component: 'mod_customcert'},
             {key: 'positionreftopright', component: 'mod_customcert'},
@@ -180,12 +219,13 @@ export default function PositionInspector({
             {key: 'positioninvalid', component: 'mod_customcert'},
             {key: 'positionoutofbounds', component: 'mod_customcert'},
             {key: 'positionnoselection', component: 'mod_customcert'},
-        ]).then(([heading, x, y, topleft, topcenter, topright, constrained, invalid, outofbounds, noselection]) => {
+        ]).then(([heading, x, y, measured, topleft, topcenter, topright, constrained, invalid, outofbounds, noselection]) => {
             if (!cancelled) {
                 setLabels({
                     heading,
                     x,
                     y,
+                    measured,
                     topleft,
                     topcenter,
                     topright,
@@ -352,7 +392,7 @@ export default function PositionInspector({
                 value={drafts[axis] ?? (value === undefined ? '' : String(value))}
                 disabled={noSelection}
                 aria-invalid={feedback === 'invalid' && isInvalid(axis) ? true : undefined}
-                aria-describedby={`${refpointHelpId} ${feedbackId}`}
+                aria-describedby={`${measuredId} ${refpointHelpId} ${feedbackId}`}
                 onChange={event => {
                     const {value: draft} = event.target;
                     setDrafts(current => ({...current, [axis]: draft}));
@@ -379,12 +419,16 @@ export default function PositionInspector({
                 {field('x', xId, labels.x, position?.posx)}
                 {field('y', yId, labels.y, position?.posy)}
             </div>
+            <p id={measuredId} className='rearrange-position-measured small text-body-secondary'>{labels.measured}</p>
             <p className='rearrange-position-refpoint small'>
-                <span className='text-body-secondary'>{panelLabels.refpoint}</span>
-                <span className='rearrange-position-refpoint-name' title={noSelection ? undefined : refpointHelp}>
-                    {noSelection ? '\u{2013}' : refpointName}
+                <RefpointIcon refpoint={refpoint} hidden={noSelection} />
+                <span className='rearrange-position-refpoint-text'>
+                    <span className='text-body-secondary'>{panelLabels.refpoint}</span>
+                    <span className='rearrange-position-refpoint-name' title={noSelection ? undefined : refpointHelp}>
+                        {noSelection ? '\u{2013}' : refpointName}
+                    </span>
+                    <span id={refpointHelpId} className='visually-hidden'>{noSelection ? '' : refpointHelp}</span>
                 </span>
-                <span id={refpointHelpId} className='visually-hidden'>{noSelection ? '' : refpointHelp}</span>
             </p>
             {/* Disabled while nothing is selected, like the fields, so the panel keeps its size. */}
             <button

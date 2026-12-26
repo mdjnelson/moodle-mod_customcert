@@ -114,6 +114,17 @@ function canvasOrder(): string[] {
     return Array.from(document.querySelectorAll('#pdf .element')).map((node) => node.id);
 }
 
+/**
+ * Returns the label of the zoom select's current option, which is how the zoom is shown.
+ *
+ * @returns Option text such as "Fit to page (50%)" or "75%".
+ */
+function shownZoom(): string {
+    const select = screen.getByRole('combobox', {name: 'Zoom level'}) as HTMLSelectElement;
+
+    return select.selectedOptions[0].textContent ?? '';
+}
+
 const savedElement: SaveElementResult = {
     id: 12,
     name: 'Learner name',
@@ -147,11 +158,10 @@ describe('Rearrange', () => {
         mockString('zoom', 'mod_customcert', 'Zoom');
         mockString('zoomin', 'mod_customcert', 'Zoom in');
         mockString('zoomout', 'mod_customcert', 'Zoom out');
-        mockString('zoomfitpage', 'mod_customcert', 'Fit to page');
-        mockString('zoomfitwidth', 'mod_customcert', 'Fit to width');
-        mockString('zoomactualsize', 'mod_customcert', 'Actual size');
-        mockString('zoomcustom', 'mod_customcert', 'Custom');
-        mockString('zoommode', 'mod_customcert', 'Zoom mode');
+        mockString('zoomfitpage', 'mod_customcert', 'Fit to page ({$a}%)');
+        mockString('zoomfitwidth', 'mod_customcert', 'Fit to width ({$a}%)');
+        mockString('zoomactualsize', 'mod_customcert', '{$a}% (Actual size)');
+        mockString('zoomlevel', 'mod_customcert', 'Zoom level');
         mockString('zoompercent', 'mod_customcert', '{$a}%');
         mockString('positionsunsaved', 'mod_customcert', 'Unsaved changes');
         mockString('positionssaving', 'mod_customcert', 'Saving...');
@@ -537,7 +547,7 @@ describe('Rearrange', () => {
 
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom mode'}), {target: {value: 'actual'}});
+            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom level'}), {target: {value: '1'}});
             fireEvent.click(listItem(12));
             nudge(12);
             expect(saveStatus()).toBe('Unsaved changes');
@@ -559,7 +569,7 @@ describe('Rearrange', () => {
             expect(saveStatus()).toBe('Saved');
             expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
             expect(canvasNode(12)).toHaveClass('is-selected');
-            expect(document.querySelector('.rearrange-zoom-level')).toHaveTextContent('100%');
+            expect(shownZoom()).toBe('100% (Actual size)');
             expect(screen.getByRole('button', {name: 'Save and continue'})).not.toHaveAttribute('aria-disabled', 'true');
             expect(leavePagePrompted()).toBe(false);
 
@@ -2062,7 +2072,7 @@ describe('Rearrange', () => {
             HTMLElement.prototype.scrollIntoView = scrollIntoView;
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom mode'}), {target: {value: 'actual'}});
+            fireEvent.change(screen.getByRole('combobox', {name: 'Zoom level'}), {target: {value: '1'}});
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
             jest.spyOn(wrap, 'getBoundingClientRect').mockReturnValue({
                 top: 0,
@@ -2101,7 +2111,7 @@ describe('Rearrange', () => {
             HTMLElement.prototype.scrollIntoView = scrollIntoView;
             render(<Rearrange {...baseProps} elements={[{...baseProps.elements[0], posy: 400}, baseProps.elements[1]]} />);
             await screen.findByRole('list');
-            const mode = screen.getByRole('combobox', {name: 'Zoom mode'});
+            const mode = screen.getByRole('combobox', {name: 'Zoom level'});
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
             jest.spyOn(wrap, 'getBoundingClientRect').mockReturnValue({top: 0, bottom: 500, left: 0, right: 300} as DOMRect);
             // An element placed below the page, outside the canvas.
@@ -2130,7 +2140,7 @@ describe('Rearrange', () => {
             HTMLElement.prototype.scrollIntoView = scrollIntoView;
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
-            expect(screen.getByRole('combobox', {name: 'Zoom mode'})).toHaveValue('page');
+            expect(screen.getByRole('combobox', {name: 'Zoom level'})).toHaveValue('page');
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
             // The canvas shows the whole page, but the browser window ends above the element.
             jest.spyOn(wrap, 'getBoundingClientRect').mockReturnValue(
@@ -2874,6 +2884,48 @@ describe('Rearrange', () => {
             expect(screen.getByRole('list', {name: 'Element type'}).closest('.rearrange-panel-header')).not.toBeNull();
         });
 
+        it('explains in visible text how X and Y are measured, and keeps the full help for assistive technology', async() => {
+            mockString('positionmeasured', 'mod_customcert', 'X and Y are measured in mm from the top-left corner of the page to the reference point.');
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(listItem(12));
+            const note = await within(inspector()).findByText(/measured in mm from the top-left corner of the page/u);
+
+            expect(note).not.toHaveClass('visually-hidden');
+            expect(note).toBeVisible();
+            for (const name of ['X (mm)', 'Y (mm)']) {
+                const field = within(inspector()).getByRole('spinbutton', {name});
+                expect(field).toHaveAccessibleDescription(expect.stringContaining('measured in mm from the top-left corner of the page'));
+                expect(field).toHaveAccessibleDescription(expect.stringContaining('Measured to the centre of the top edge of the element.'));
+            }
+        });
+
+        it.each([
+            [0, '3'],
+            [1, '12'],
+            [2, '21'],
+        ])('marks reference point %i on a decorative page diagram', async(refpoint, pointX) => {
+            render(<Rearrange {...baseProps} elements={[{...baseProps.elements[0], refpoint}]} />);
+            await screen.findByRole('list');
+            const icon = () => inspector().querySelector('.rearrange-refpoint-icon') as SVGElement;
+
+            // The panel keeps its size while nothing is selected, but shows no point.
+            expect(icon()).toHaveClass('is-hidden');
+
+            fireEvent.click(listItem(11));
+            expect(icon()).not.toHaveClass('is-hidden');
+            expect(icon()).toHaveAttribute('aria-hidden', 'true');
+            expect(icon().querySelector('.rearrange-refpoint-dot')).toHaveAttribute('cx', pointX);
+        });
+
+        it('draws the reference point diagram with Moodle design tokens, as a physical page diagram', () => {
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+
+            expect(css).toMatch(/\.rearrange-refpoint-dot\s*\{[^}]*var\(--bs-primary/u);
+            expect(css).toMatch(/\.rearrange-refpoint-page\s*\{[^}]*var\(--bs-border-color/u);
+            expect(css).toMatch(/\.rearrange-refpoint-icon\.is-hidden\s*\{[^}]*visibility:\s*hidden/u);
+        });
+
         it('shows the selected element, its Edit element action and a compact reference point together in Position', async() => {
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
@@ -3003,7 +3055,24 @@ describe('Rearrange', () => {
             expect(editButton()).toBeEnabled();
         });
 
-        it('lets the toolbar groups and the zoom mode select shrink instead of widening the page', () => {
+        it('keeps the save actions at the end, Cancel first and the primary Save and close last, even when they wrap', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const actions = document.querySelector('.rearrange-actions') as HTMLElement;
+            const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
+            const rule = /\.rearrange-actions\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
+
+            expect(Array.from(actions.querySelectorAll('button')).map(button => button.textContent)).toEqual([
+                'Cancel', 'Save and continue', 'Save and close',
+            ]);
+            expect(within(actions).getByRole('button', {name: 'Cancel'})).toHaveClass('btn-link');
+            expect(within(actions).getByRole('button', {name: 'Save and continue'})).toHaveClass('btn-secondary');
+            expect(within(actions).getByRole('button', {name: 'Save and close'})).toHaveClass('btn-primary');
+            expect(rule).toMatch(/flex-wrap:\s*wrap/u);
+            expect(rule).toMatch(/justify-content:\s*flex-end/u);
+        });
+
+        it('lets the toolbar groups and the zoom select shrink instead of widening the page', () => {
             const css = readFileSync(join(__dirname, '../../../styles.css'), 'utf8');
             const rules = (selector: string) => new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`, 'u')
                 .exec(css)?.[1] ?? '';
@@ -3012,8 +3081,8 @@ describe('Rearrange', () => {
             expect(rules('.rearrange-zoom-controls')).toMatch(/flex-wrap:\s*wrap/u);
             expect(rules('.rearrange-zoom-controls')).toMatch(/max-width:\s*100%/u);
             expect(rules('.rearrange-zoom-controls')).toMatch(/min-width:\s*0/u);
-            expect(rules('.rearrange-zoom-mode')).toMatch(/max-width:\s*100%/u);
-            expect(rules('.rearrange-zoom-mode')).toMatch(/min-width:\s*0/u);
+            expect(rules('.rearrange-zoom-select')).toMatch(/max-width:\s*100%/u);
+            expect(rules('.rearrange-zoom-select')).toMatch(/min-width:\s*0/u);
         });
 
         it('keeps previews wholly beyond the page out of the canvas tab order in Fit to page only', async() => {
@@ -3027,7 +3096,7 @@ describe('Rearrange', () => {
             };
             render(<Rearrange {...props} />);
             await screen.findByRole('list');
-            const mode = screen.getByRole('combobox', {name: 'Zoom mode'});
+            const mode = screen.getByRole('combobox', {name: 'Zoom level'});
 
             expect(canvasNode(11).tabIndex).toBe(0);
             expect(canvasNode(13).tabIndex).toBe(-1);
@@ -3076,7 +3145,7 @@ describe('Rearrange', () => {
             render(<Rearrange {...baseProps} elements={[{...baseProps.elements[0], posy: 400}]} />);
             await screen.findByRole('list');
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
-            const mode = screen.getByRole('combobox', {name: 'Zoom mode'});
+            const mode = screen.getByRole('combobox', {name: 'Zoom level'});
 
             expect(wrap).toHaveClass('is-fit-page');
             expect(rules('.rearrange-canvas-wrap.is-fit-page')).toMatch(/overflow:\s*hidden/u);
@@ -3084,7 +3153,7 @@ describe('Rearrange', () => {
 
             fireEvent.change(mode, {target: {value: 'width'}});
             expect(wrap).not.toHaveClass('is-fit-page');
-            fireEvent.change(mode, {target: {value: 'actual'}});
+            fireEvent.change(mode, {target: {value: '1'}});
             expect(wrap).not.toHaveClass('is-fit-page');
             fireEvent.change(mode, {target: {value: 'page'}});
             expect(wrap).toHaveClass('is-fit-page');
@@ -3094,7 +3163,7 @@ describe('Rearrange', () => {
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
-            const mode = screen.getByRole('combobox', {name: 'Zoom mode'});
+            const mode = screen.getByRole('combobox', {name: 'Zoom level'});
             // jsdom does not scroll, so keep the scroll position as a plain property, like a browser would.
             Object.defineProperty(wrap, 'scrollTop', {value: 0, writable: true, configurable: true});
             Object.defineProperty(wrap, 'scrollLeft', {value: 0, writable: true, configurable: true});
@@ -3108,24 +3177,29 @@ describe('Rearrange', () => {
             expect(wrap.scrollTop).toBe(0);
             expect(wrap.scrollLeft).toBe(0);
             expect(canvasNode(11)).toHaveFocus();
-            expect(within(screen.getByRole('group', {name: 'Zoom'})).getByText('100%')).toBeInTheDocument();
+            expect(shownZoom()).toBe('Fit to page (100%)');
 
-            fireEvent.change(mode, {target: {value: 'actual'}});
+            fireEvent.change(mode, {target: {value: '1'}});
             wrap.scrollTop = 175;
             fireEvent.scroll(wrap);
             expect(wrap.scrollTop).toBe(175);
         });
 
         it('keeps the keyboard hints readable, with the nudge distances, if the language strings cannot be loaded', async() => {
-            jest.spyOn(stringUtils, 'getStrings').mockRejectedValue(new Error('Strings unavailable'));
-            render(<Rearrange {...baseProps} />);
-            await screen.findByRole('list');
-            fireEvent.click(listItem(11));
+            // Restored afterwards, so the tests that follow load their strings.
+            const getStrings = jest.spyOn(stringUtils, 'getStrings').mockRejectedValue(new Error('Strings unavailable'));
+            try {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(11));
 
-            const panel = inspector();
-            expect(within(panel).getByText('Arrow keys: move 1 mm')).toBeInTheDocument();
-            expect(within(panel).getByText('Shift + arrow keys: move 5 mm')).toBeInTheDocument();
-            expect(panel).not.toHaveTextContent('{$a}');
+                const panel = inspector();
+                expect(within(panel).getByText('Arrow keys: move 1 mm')).toBeInTheDocument();
+                expect(within(panel).getByText('Shift + arrow keys: move 5 mm')).toBeInTheDocument();
+                expect(panel).not.toHaveTextContent('{$a}');
+            } finally {
+                getStrings.mockRestore();
+            }
         });
 
         it('shows the page size under the page', async() => {
@@ -3170,8 +3244,8 @@ describe('Rearrange', () => {
             const controls = await renderWithWidth(400);
 
             // 210 mm is about 793.7 px, so the page is shown at 50%.
-            expect(within(controls).getByText('50%')).toBeInTheDocument();
-            expect(within(controls).getByRole('combobox', {name: 'Zoom mode'})).toHaveValue('page');
+            expect(shownZoom()).toBe('Fit to page (50%)');
+            expect(within(controls).getByRole('combobox', {name: 'Zoom level'})).toHaveValue('page');
             expect(document.getElementById('pdf')).toHaveStyle({transform: 'scale(0.5)', width: '210mm', height: '297mm'});
             expect(parseFloat(sizer().style.width)).toBeCloseTo(210 * 3.779527559055 * 0.5);
             expect(parseFloat(sizer().style.height)).toBeCloseTo(297 * 3.779527559055 * 0.5);
@@ -3180,7 +3254,7 @@ describe('Rearrange', () => {
         it('shows a page that already fits at its actual size', async() => {
             const controls = await renderWithWidth(1200);
 
-            expect(within(controls).getByText('100%', {selector: '.rearrange-zoom-level'})).toBeInTheDocument();
+            expect(shownZoom()).toBe('Fit to page (100%)');
             expect((document.getElementById('pdf') as HTMLElement).style.transform).toBe('');
         });
 
@@ -3188,17 +3262,16 @@ describe('Rearrange', () => {
             ['25%', 0.25], ['50%', 0.5], ['75%', 0.75], ['100%', 1], ['125%', 1.25], ['150%', 1.5], ['200%', 2],
         ])('sizes the scrollable area to the scaled page at %s', async(label, scale) => {
             const controls = await renderWithWidth(1200);
-            const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
             const pdf = document.getElementById('pdf') as HTMLElement;
-            const stepTo = (name: string, direction: 'Zoom in' | 'Zoom out') => {
-                for (let i = 0; i < 10 && level.textContent !== name; i++) {
-                    fireEvent.click(within(controls).getByRole('button', {name: direction}));
-                }
-            };
+            const shown = label === '100%' ? '100% (Actual size)' : label;
+            // The page already fits at 100%, which is a fit until the 100% option is chosen.
+            fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom level'}), {target: {value: '1'}});
+            const direction = scale < 1 ? 'Zoom out' : 'Zoom in';
+            for (let i = 0; i < 10 && shownZoom() !== shown; i++) {
+                fireEvent.click(within(controls).getByRole('button', {name: direction}));
+            }
 
-            stepTo(label, scale < 1 ? 'Zoom out' : 'Zoom in');
-
-            expect(level).toHaveTextContent(label);
+            expect(shownZoom()).toBe(shown);
             // The page keeps its real size and is scaled from its top-left corner into a box of the scaled size,
             // so zooming out leaves no blank scrollable space and zooming in only scrolls the scaled page.
             expect(parseFloat(sizer().style.width)).toBeCloseTo(210 * 3.779527559055 * scale);
@@ -3241,10 +3314,10 @@ describe('Rearrange', () => {
             });
 
             try {
-                const controls = await renderWithWidth(400);
+                await renderWithWidth(400);
 
                 // 380 px usable of 793.7 px is 47%, where 400 px would have been 50%.
-                expect(within(controls).getByText('47%')).toBeInTheDocument();
+                expect(shownZoom()).toBe('Fit to page (47%)');
             } finally {
                 computedStyle.mockRestore();
             }
@@ -3252,68 +3325,134 @@ describe('Rearrange', () => {
 
         it('zooms in, out, to actual size and back to fit from the controls', async() => {
             const controls = await renderWithWidth(400);
-            const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
             const zoomIn = within(controls).getByRole('button', {name: 'Zoom in'});
             const zoomOut = within(controls).getByRole('button', {name: 'Zoom out'});
-            const mode = within(controls).getByRole('combobox', {name: 'Zoom mode'});
+            const mode = within(controls).getByRole('combobox', {name: 'Zoom level'});
 
+            // From a fit, the buttons step from the fitted scale to the next step, which the select then shows.
             fireEvent.click(zoomIn);
-            expect(level).toHaveTextContent('75%');
-            expect(mode).toHaveValue('custom');
-            expect(within(mode).getByRole('option', {name: 'Custom'})).toBeDisabled();
+            expect(shownZoom()).toBe('75%');
+            expect(mode).toHaveValue('0.75');
 
-            fireEvent.change(mode, {target: {value: 'actual'}});
-            expect(level).toHaveTextContent('100%');
-            expect(mode).toHaveValue('actual');
+            fireEvent.change(mode, {target: {value: '1'}});
+            expect(shownZoom()).toBe('100% (Actual size)');
+            expect(mode).toHaveValue('1');
             expect((document.getElementById('pdf') as HTMLElement).style.transform).toBe('');
 
             fireEvent.click(zoomIn);
             fireEvent.click(zoomIn);
             fireEvent.click(zoomIn);
-            expect(level).toHaveTextContent('200%');
+            expect(shownZoom()).toBe('200%');
             expect(zoomIn).toHaveAttribute('aria-disabled', 'true');
             zoomIn.focus();
             fireEvent.click(zoomIn);
-            expect(level).toHaveTextContent('200%');
+            expect(shownZoom()).toBe('200%');
             expect(zoomIn).toHaveFocus();
 
             for (let i = 0; i < 7; i++) {
                 fireEvent.click(zoomOut);
             }
-            expect(level).toHaveTextContent('25%');
+            expect(shownZoom()).toBe('25%');
             expect(zoomOut).toHaveAttribute('aria-disabled', 'true');
             expect(zoomIn).toHaveAttribute('aria-disabled', 'false');
 
             fireEvent.change(mode, {target: {value: 'page'}});
-            expect(level).toHaveTextContent('50%');
+            expect(shownZoom()).toBe('Fit to page (50%)');
             expect(mode).toHaveValue('page');
         });
 
         it('shows the top of the page again when Fit to page is chosen after scrolling at a larger zoom', async() => {
             const controls = await renderWithWidth(400);
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
-            const mode = within(controls).getByRole('combobox', {name: 'Zoom mode'});
+            const mode = within(controls).getByRole('combobox', {name: 'Zoom level'});
             // jsdom does not scroll, so keep the scroll position as a plain property, like a browser would.
             Object.defineProperty(wrap, 'scrollTop', {value: 0, writable: true, configurable: true});
             Object.defineProperty(wrap, 'scrollLeft', {value: 0, writable: true, configurable: true});
 
-            fireEvent.change(mode, {target: {value: 'actual'}});
+            fireEvent.change(mode, {target: {value: '1'}});
             wrap.scrollTop = 119;
             wrap.scrollLeft = 30;
             fireEvent.change(mode, {target: {value: 'page'}});
 
             expect(wrap.scrollTop).toBe(0);
             expect(wrap.scrollLeft).toBe(0);
-            expect(within(controls).getByText('50%')).toBeInTheDocument();
+            expect(shownZoom()).toBe('Fit to page (50%)');
         });
 
-        it('shows one zoom percentage, with Fit to page, Fit to width and Actual size as the modes', async() => {
+        it('has one zoom dropdown between the zoom buttons, with no separate percentage or mode selector', async() => {
             const controls = await renderWithWidth(400);
+            const select = within(controls).getByRole('combobox', {name: 'Zoom level'});
 
-            expect(within(controls).getAllByText(/\d+%/u)).toHaveLength(1);
-            expect(within(controls).queryByRole('button', {name: '100%'})).not.toBeInTheDocument();
-            expect(within(within(controls).getByRole('combobox', {name: 'Zoom mode'})).getAllByRole('option')
-                .map(option => option.textContent)).toEqual(['Fit to page', 'Fit to width', 'Actual size']);
+            expect(within(controls).getAllByRole('combobox')).toHaveLength(1);
+            expect(controls.querySelector('.rearrange-zoom-level')).toBeNull();
+            expect(Array.from(controls.querySelectorAll('button, select')).map(node => node.tagName.toLowerCase()
+                + (node.getAttribute('aria-label') ?? ''))).toEqual(['buttonZoom out', 'selectZoom level', 'buttonZoom in']);
+            expect(within(select).getAllByRole('option').map(option => option.textContent)).toEqual([
+                'Fit to page (50%)',
+                'Fit to width (50%)',
+                '25%',
+                '50%',
+                '75%',
+                '100% (Actual size)',
+                '125%',
+                '150%',
+                '200%',
+            ]);
+        });
+
+        it('appends the percentage to a Fit or Actual size translation that has no placeholder for it', async() => {
+            mockString('zoomfitwidth', 'mod_customcert', 'Fit to width');
+            mockString('zoomfitpage', 'mod_customcert', 'Fit to page');
+            mockString('zoomactualsize', 'mod_customcert', 'Actual size');
+            const controls = await renderWithWidth(400);
+            const select = within(controls).getByRole('combobox', {name: 'Zoom level'});
+            const status = controls.querySelector('[aria-live="polite"]');
+            // The strings load after the first render, which shows the English fallbacks.
+            const options = () => Array.from(select.querySelectorAll('option')).map(option => option.textContent);
+
+            await waitFor(() => {
+                expect(options()).toEqual([
+                    'Fit to page (50%)', 'Fit to width (50%)', '25%', '50%', '75%', 'Actual size (100%)', '125%', '150%', '200%',
+                ]);
+            });
+            expect(status).toHaveTextContent('Fit to page (50%)');
+            fireEvent.change(select, {target: {value: 'width'}});
+            expect(status).toHaveTextContent('Fit to width (50%)');
+            fireEvent.change(select, {target: {value: '1'}});
+            expect(shownZoom()).toBe('Actual size (100%)');
+            expect(status).toHaveTextContent('Actual size (100%)');
+        });
+
+        it('keeps the dropdown in step with the zoom when fitting, stepping and choosing an option', async() => {
+            const controls = await renderWithWidth(400);
+            const select = within(controls).getByRole('combobox', {name: 'Zoom level'}) as HTMLSelectElement;
+
+            expect(select).toHaveValue('page');
+            fireEvent.change(select, {target: {value: 'width'}});
+            expect(select).toHaveValue('width');
+            expect(shownZoom()).toBe('Fit to width (50%)');
+
+            // Zooming out from a fit of 50% goes to the step below it, never to a blank or unlisted value.
+            fireEvent.click(within(controls).getByRole('button', {name: 'Zoom out'}));
+            expect(select).toHaveValue('0.25');
+            expect(select.selectedIndex).toBeGreaterThanOrEqual(0);
+
+            fireEvent.change(select, {target: {value: '1.5'}});
+            expect(select).toHaveValue('1.5');
+            expect(document.getElementById('pdf')).toHaveStyle({transform: 'scale(1.5)'});
+
+            // An unknown value leaves the zoom as it was.
+            fireEvent.change(select, {target: {value: 'bogus'}});
+            expect(document.getElementById('pdf')).toHaveStyle({transform: 'scale(1.5)'});
+        });
+
+        it('announces the new zoom when the buttons change it', async() => {
+            const controls = await renderWithWidth(400);
+            const status = controls.querySelector('[aria-live="polite"]') as HTMLElement;
+
+            expect(status).toHaveTextContent('Fit to page (50%)');
+            fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
+            expect(status).toHaveTextContent('75%');
         });
 
         describe('with a canvas of limited height', () => {
@@ -3328,22 +3467,21 @@ describe('Rearrange', () => {
             });
 
             it('fits the whole page, height as well as width, with Fit to page', async() => {
-                const controls = await renderWithWidth(1200);
+                await renderWithWidth(1200);
 
                 // 297 mm is about 1122.5 px, so 600 px high gives 53%, where the width alone would give 100%.
-                expect(within(controls).getByText('53%')).toBeInTheDocument();
+                expect(shownZoom()).toBe('Fit to page (53%)');
                 expect(parseFloat(sizer().style.height)).toBeLessThanOrEqual(600);
             });
 
             it('fits only the width with Fit to width, which may need vertical scrolling', async() => {
                 const controls = await renderWithWidth(1200);
-                const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
 
-                fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom mode'}), {target: {value: 'width'}});
-                expect(level).toHaveTextContent('100%');
+                fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom level'}), {target: {value: 'width'}});
+                expect(shownZoom()).toBe('Fit to width (100%)');
 
-                fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom mode'}), {target: {value: 'page'}});
-                expect(level).toHaveTextContent('53%');
+                fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom level'}), {target: {value: 'page'}});
+                expect(shownZoom()).toBe('Fit to page (53%)');
             });
 
             it('leaves the canvas padding out of the available height', async() => {
@@ -3358,21 +3496,21 @@ describe('Rearrange', () => {
                 });
 
                 try {
-                    const controls = await renderWithWidth(1200);
+                    await renderWithWidth(1200);
 
                     // 500 px usable of 1122.5 px is 44%.
-                    expect(within(controls).getByText('44%')).toBeInTheDocument();
+                    expect(shownZoom()).toBe('Fit to page (44%)');
                 } finally {
                     computedStyle.mockRestore();
                 }
             });
 
             it('keeps the fit while elements are selected, without changing positions', async() => {
-                const controls = await renderWithWidth(1200);
+                await renderWithWidth(1200);
                 const {left, top} = canvasNode(11).style;
 
                 fireEvent.click(listItem(11));
-                expect(within(controls).getByText('53%')).toBeInTheDocument();
+                expect(shownZoom()).toBe('Fit to page (53%)');
                 expect(canvasNode(11).style.left).toBe(left);
                 expect(canvasNode(11).style.top).toBe(top);
             });
@@ -3418,16 +3556,15 @@ describe('Rearrange', () => {
             it('refits the page while in fit mode without changing positions', async() => {
                 const savePositions = jest.spyOn(repository, 'savePositions').mockResolvedValue(undefined);
                 expectRedirect({url: baseProps.editurl});
-                const controls = await renderWithWidth(400);
-                const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
+                await renderWithWidth(400);
                 const {left, top} = canvasNode(11).style;
                 fireEvent.click(listItem(11));
-                expect(level).toHaveTextContent('50%');
+                expect(shownZoom()).toBe('Fit to page (50%)');
 
                 resizeCanvas(1200);
-                expect(level).toHaveTextContent('100%');
+                expect(shownZoom()).toBe('Fit to page (100%)');
                 resizeCanvas(300);
-                expect(level).toHaveTextContent('37%');
+                expect(shownZoom()).toBe('Fit to page (37%)');
 
                 expect(canvasNode(11).style.left).toBe(left);
                 expect(canvasNode(11).style.top).toBe(top);
@@ -3444,17 +3581,16 @@ describe('Rearrange', () => {
 
             it('keeps a manual zoom when the canvas is resized', async() => {
                 const controls = await renderWithWidth(400);
-                const level = controls.querySelector('.rearrange-zoom-level') as HTMLElement;
                 const left = canvasNode(12).style.left;
                 fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
                 fireEvent.click(listItem(12));
-                expect(level).toHaveTextContent('75%');
+                expect(shownZoom()).toBe('75%');
 
                 resizeCanvas(1200);
                 resizeCanvas(250);
 
-                expect(level).toHaveTextContent('75%');
-                expect(within(controls).getByRole('combobox', {name: 'Zoom mode'})).toHaveValue('custom');
+                expect(shownZoom()).toBe('75%');
+                expect(within(controls).getByRole('combobox', {name: 'Zoom level'})).toHaveValue('0.75');
                 expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
                 expect(canvasNode(12).style.left).toBe(left);
             });
@@ -3467,7 +3603,7 @@ describe('Rearrange', () => {
             const {left, top} = canvasNode(11).style;
 
             fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
-            fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom mode'}), {target: {value: 'actual'}});
+            fireEvent.change(within(controls).getByRole('combobox', {name: 'Zoom level'}), {target: {value: '1'}});
             fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
             fireEvent.click(within(controls).getByRole('button', {name: 'Zoom in'}));
             expect(canvasNode(11).style.left).toBe(left);
@@ -3565,6 +3701,19 @@ describe('Rearrange', () => {
         function saveStatus(): string {
             return document.querySelector('.rearrange-save-status-text')?.textContent ?? '';
         }
+
+        it('labels the add button with visible text and a decorative plus, with no icon-only name', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const add = screen.getByRole('button', {name: 'Add element'});
+
+            expect(add).toHaveTextContent('+ Add element');
+            expect(add.querySelector('[aria-hidden="true"]')).toHaveTextContent('+');
+            expect(add).not.toHaveAttribute('aria-label');
+            expect(add).not.toHaveAttribute('title');
+            expect(add).toHaveClass('btn-sm');
+            expect(add).toHaveAttribute('aria-expanded', 'false');
+        });
 
         it('offers the available element types and Add element, also on an empty page', async() => {
             render(<Rearrange {...baseProps} elements={[]} />);
@@ -3709,7 +3858,7 @@ describe('Rearrange', () => {
             await screen.findByRole('list');
             fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
             fireEvent.click(screen.getByRole('button', {name: 'Zoom in'}));
-            const zoomLevel = document.querySelector('.rearrange-zoom-level')?.textContent;
+            const zoomLevel = shownZoom();
             const left = canvasNode(11).style.left;
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
             wrap.scrollLeft = 30;
@@ -3724,7 +3873,7 @@ describe('Rearrange', () => {
             // The move of element 11 is still unsaved and keeps its position.
             expect(saveStatus()).toBe('Unsaved changes');
             expect(canvasNode(11).style.left).toBe(left);
-            expect(document.querySelector('.rearrange-zoom-level')?.textContent).toBe(zoomLevel);
+            expect(shownZoom()).toBe(zoomLevel);
             expect(wrap.scrollLeft).toBe(30);
             expect(wrap.scrollTop).toBe(40);
 
@@ -3858,7 +4007,7 @@ describe('Rearrange', () => {
             fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
             fireEvent.click(listItem(12));
             fireEvent.click(screen.getByRole('button', {name: 'Zoom in'}));
-            const zoomLevel = document.querySelector('.rearrange-zoom-level')?.textContent;
+            const zoomLevel = shownZoom();
             const left = canvasNode(11).style.left;
             const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
             wrap.scrollLeft = 30;
@@ -3868,7 +4017,7 @@ describe('Rearrange', () => {
                 expect(canvasNode(12)).toHaveClass('is-selected');
                 expect(canvasNode(11).style.left).toBe(left);
                 expect(saveStatus()).toBe('Unsaved changes');
-                expect(document.querySelector('.rearrange-zoom-level')?.textContent).toBe(zoomLevel);
+                expect(shownZoom()).toBe(zoomLevel);
                 expect(wrap.scrollLeft).toBe(30);
                 expect(wrap.scrollTop).toBe(40);
                 expect(document.querySelectorAll('#pdf .element')).toHaveLength(2);

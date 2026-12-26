@@ -41,7 +41,7 @@ import {
 import {getString, getStrings} from '@moodle/lms/core/stringUtils';
 import {redirect} from '@moodle/lms/core/location';
 import CertificateElement from './CertificateElement';
-import {REF_POINT_TOPLEFT} from './constants';
+import {REF_POINT_TOPLEFT, ZOOM_STEPS} from './constants';
 import EditElementModal from './EditElementModal';
 import {
     EMPTY_HISTORY,
@@ -249,13 +249,12 @@ export default function Rearrange(props: RearrangeProps) {
     const [selectionLabels, setSelectionLabels] = useState({none: 'No element selected.', selected: 'Selected element: {$a}'});
     const [zoomLabels, setZoomLabels] = useState({
         group: 'Zoom',
-        mode: 'Zoom mode',
+        level: 'Zoom level',
         zoomIn: 'Zoom in',
         zoomOut: 'Zoom out',
-        fitPage: 'Fit to page',
-        fitWidth: 'Fit to width',
-        actual: 'Actual size',
-        custom: 'Custom',
+        fitPage: 'Fit to page ({$a}%)',
+        fitWidth: 'Fit to width ({$a}%)',
+        actual: '{$a}% (Actual size)',
         percent: '{$a}%',
     });
     // Display zoom: 'page' and 'width' follow the available canvas, a number is a fixed scale factor.
@@ -330,7 +329,7 @@ export default function Rearrange(props: RearrangeProps) {
             {key: 'zoom', component: 'mod_customcert'},
             {key: 'zoomin', component: 'mod_customcert'},
             {key: 'zoomout', component: 'mod_customcert'},
-            {key: 'zoomfitwidth', component: 'mod_customcert'},
+            {key: 'zoomfitwidth', component: 'mod_customcert', param: '{$a}'},
             {key: 'zoompercent', component: 'mod_customcert', param: '{$a}'},
             {key: 'addelement', component: 'mod_customcert'},
             {key: 'elementtype', component: 'mod_customcert'},
@@ -354,26 +353,24 @@ export default function Rearrange(props: RearrangeProps) {
             // Keep the English fallback labels.
         });
         getStrings([
-            {key: 'zoommode', component: 'mod_customcert'},
-            {key: 'zoomfitpage', component: 'mod_customcert'},
-            {key: 'zoomactualsize', component: 'mod_customcert'},
-            {key: 'zoomcustom', component: 'mod_customcert'},
+            {key: 'zoomlevel', component: 'mod_customcert'},
+            {key: 'zoomfitpage', component: 'mod_customcert', param: '{$a}'},
+            {key: 'zoomactualsize', component: 'mod_customcert', param: '{$a}'},
             {key: 'canvastools', component: 'mod_customcert'},
             {key: 'showguides', component: 'mod_customcert'},
             {key: 'noelementselected', component: 'mod_customcert'},
             // The placeholder is kept and substituted in render so the status follows the selection.
             {key: 'selectedelement', component: 'mod_customcert', param: '{$a}'},
             {key: 'pagesize', component: 'mod_customcert', param: {width: page.width, height: page.height}},
-        ]).then(([mode, fitPage, actual, custom, tools, guides, noneSelected, selected, size]) => {
+        ]).then(([level, fitPage, actual, tools, guides, noneSelected, selected, size]) => {
             if (!cancelled) {
                 setToolLabels({tools, guides, size});
                 setSelectionLabels({none: noneSelected, selected});
                 setZoomLabels(current => ({
                     ...current,
-                    mode,
+                    level,
                     fitPage,
                     actual,
-                    custom,
                 }));
             }
 
@@ -521,16 +518,21 @@ export default function Rearrange(props: RearrangeProps) {
     }, [page]);
 
     const zoomButtonClass = 'btn btn-outline-secondary btn-sm';
-    let zoomModeValue = 'custom';
-    if (zoomMode === 'page' || zoomMode === 'width') {
-        zoomModeValue = zoomMode;
-    } else if (zoomMode === 1) {
-        zoomModeValue = 'actual';
-    }
-
     const zoomInTo = stepZoom(zoom, 1);
     const zoomOutTo = stepZoom(zoom, -1);
-    const zoomPercent = (scale: number) => zoomLabels.percent.replace('{$a}', () => String(Math.round(scale * 100)));
+    const withPercent = (label: string, scale: number) => label.replace('{$a}', () => String(Math.round(scale * 100)));
+    // The fit options and Actual size show their scale, which is what the page is displayed at. A translation
+    // written before they did has no placeholder for it, so the percentage follows the name.
+    const namedZoomLabel = (name: string, scale: number) => (name.includes('{$a}')
+        ? withPercent(name, scale)
+        : `${name} (${withPercent(zoomLabels.percent, scale)})`);
+    const zoomOptionLabel = (mode: typeof zoomMode) => {
+        if (mode === 'page' || mode === 'width') {
+            return namedZoomLabel(mode === 'page' ? zoomLabels.fitPage : zoomLabels.fitWidth, fitScales[mode]);
+        }
+
+        return mode === 1 ? namedZoomLabel(zoomLabels.actual, 1) : withPercent(zoomLabels.percent, mode);
+    };
 
     const editingElement = editingId === null
         ? null
@@ -960,31 +962,25 @@ export default function Rearrange(props: RearrangeProps) {
     const isCanvasFocusable = (element: CertificateElementData) => zoomMode !== 'page'
         || !isBeyondPage(element, sizes[element.id] ?? {width: 0, height: 0}, page);
 
-    const handleZoomMode = (value: string) => {
-        switch (value) {
-            case 'page': {
-                // The whole page fits, so a scroll position kept from a larger zoom would only hide part of it.
-                const wrap = canvasWrapReference.current;
-                if (wrap) {
-                    wrap.scrollTop = 0;
-                    wrap.scrollLeft = 0;
-                }
-
-                setZoomMode('page');
-                break;
+    // The zoom follows the select, whose value is a fit mode or a fixed zoom step. The buttons only ever move
+    // to a step, so the select always shows an option that matches the zoom.
+    const handleZoomSelect = (value: string) => {
+        if (value === 'page') {
+            // The whole page fits, so a scroll position kept from a larger zoom would only hide part of it.
+            const wrap = canvasWrapReference.current;
+            if (wrap) {
+                wrap.scrollTop = 0;
+                wrap.scrollLeft = 0;
             }
 
-            case 'width': {
-                setZoomMode('width');
-                break;
+            setZoomMode('page');
+        } else if (value === 'width') {
+            setZoomMode('width');
+        } else {
+            const step = ZOOM_STEPS.find(candidate => String(candidate) === value);
+            if (step !== undefined) {
+                setZoomMode(step);
             }
-
-            case 'actual': {
-                setZoomMode(1);
-                break;
-            }
-
-            default:
         }
     };
 
@@ -1069,7 +1065,22 @@ export default function Rearrange(props: RearrangeProps) {
                         >
                             <span aria-hidden='true'>{'\u{2212}'}</span>
                         </button>
-                        <span className='rearrange-zoom-level' aria-live='polite' aria-atomic='true'>{zoomPercent(zoom)}</span>
+                        <select
+                            className='form-select form-select-sm rearrange-zoom-select'
+                            aria-label={zoomLabels.level}
+                            value={typeof zoomMode === 'number' ? String(zoomMode) : zoomMode}
+                            onChange={event => {
+                                handleZoomSelect(event.target.value);
+                            }}
+                        >
+                            <option value='page'>{zoomOptionLabel('page')}</option>
+                            <option value='width'>{zoomOptionLabel('width')}</option>
+                            {ZOOM_STEPS.map(step => (
+                                <option key={step} value={String(step)}>{zoomOptionLabel(step)}</option>
+                            ))}
+                        </select>
+                        {/* The buttons change the select without moving focus, so the new zoom is announced here. */}
+                        <span className='visually-hidden' aria-live='polite' aria-atomic='true'>{zoomOptionLabel(zoomMode)}</span>
                         <button
                             type='button'
                             className={`${zoomButtonClass} rearrange-zoom-in${zoomInTo === null ? ' disabled' : ''}`}
@@ -1084,19 +1095,6 @@ export default function Rearrange(props: RearrangeProps) {
                         >
                             <span aria-hidden='true'>+</span>
                         </button>
-                        <select
-                            className='form-select form-select-sm rearrange-zoom-mode'
-                            aria-label={zoomLabels.mode}
-                            value={zoomModeValue}
-                            onChange={event => {
-                                handleZoomMode(event.target.value);
-                            }}
-                        >
-                            <option value='page'>{zoomLabels.fitPage}</option>
-                            <option value='width'>{zoomLabels.fitWidth}</option>
-                            <option value='actual'>{zoomLabels.actual}</option>
-                            {zoomModeValue === 'custom' && <option value='custom' disabled>{zoomLabels.custom}</option>}
-                        </select>
                     </div>
                     <div className='form-check form-switch rearrange-guides-toggle'>
                         <input
@@ -1128,8 +1126,6 @@ export default function Rearrange(props: RearrangeProps) {
                                 ref={pickerToggleReference}
                                 type='button'
                                 className='btn btn-outline-secondary btn-sm rearrange-add-element-btn'
-                                aria-label={newElementLabels.add}
-                                title={newElementLabels.add}
                                 aria-expanded={pickerOpen}
                                 aria-controls={pickerOpen ? pickerId : undefined}
                                 onClick={() => {
@@ -1137,7 +1133,7 @@ export default function Rearrange(props: RearrangeProps) {
                                 }}
                                 disabled={saving || elementtypes.length === 0}
                             >
-                                <span aria-hidden='true'>+</span>
+                                <span aria-hidden='true'>+</span> {newElementLabels.add}
                             </button>
                             {pickerOpen && (
                                 <ul

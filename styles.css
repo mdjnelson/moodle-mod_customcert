@@ -44,11 +44,13 @@
     margin-bottom: 0.5rem;
 }
 
+/* Cancel, Save and continue and the primary Save and close stay at the end, also when a narrow screen wraps them. */
 #page-mod-customcert-rearrange .rearrange-actions {
     align-items: center;
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
+    justify-content: flex-end;
     padding: 0.5rem 0;
 }
 
@@ -85,14 +87,8 @@
     min-width: 0;
 }
 
-#page-mod-customcert-rearrange .rearrange-zoom-level {
-    font-variant-numeric: tabular-nums;
-    min-width: 3rem;
-    text-align: center;
-}
-
 /* A long translated option cannot make the select, and so the page, wider than the screen. */
-#page-mod-customcert-rearrange .rearrange-zoom-mode {
+#page-mod-customcert-rearrange .rearrange-zoom-select {
     max-width: 100%;
     min-width: 0;
     width: auto;
@@ -222,16 +218,53 @@
     display: grid;
     gap: 0.5rem;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 0.5rem;
+}
+
+#page-mod-customcert-rearrange .rearrange-position-measured {
     margin-bottom: 0.75rem;
 }
 
 #page-mod-customcert-rearrange .rearrange-position-refpoint {
+    align-items: center;
+    display: flex;
+    gap: 0.5rem;
     margin-bottom: 0.75rem;
     min-height: 3em;
 }
 
-#page-mod-customcert-rearrange .rearrange-position-refpoint > span {
+#page-mod-customcert-rearrange .rearrange-position-refpoint-text {
+    min-width: 0;
+}
+
+#page-mod-customcert-rearrange .rearrange-position-refpoint-text > span {
     display: block;
+}
+
+/* Decorative; it keeps its space while nothing is selected so the panel does not change size. */
+#page-mod-customcert-rearrange .rearrange-refpoint-icon {
+    flex-shrink: 0;
+    height: 1.5rem;
+    width: 2.25rem;
+}
+
+#page-mod-customcert-rearrange .rearrange-refpoint-icon.is-hidden {
+    visibility: hidden;
+}
+
+#page-mod-customcert-rearrange .rearrange-refpoint-page {
+    fill: var(--bs-body-bg, #fff);
+    stroke: var(--bs-border-color, #dee2e6);
+}
+
+#page-mod-customcert-rearrange .rearrange-refpoint-box {
+    fill: var(--bs-primary-bg-subtle, #cfe2ff);
+    stroke: var(--bs-primary, #0f6cbf);
+    stroke-width: 0.75;
+}
+
+#page-mod-customcert-rearrange .rearrange-refpoint-dot {
+    fill: var(--bs-primary, #0f6cbf);
 }
 
 #page-mod-customcert-rearrange .rearrange-position-refpoint-name {
