@@ -40,6 +40,7 @@ use mod_customcert\element_helper;
 use mod_customcert\service\template_repository;
 use mod_customcert\service\template_service;
 use mod_customcert\template;
+use MoodleQuickForm;
 use pdf;
 use stdClass;
 
@@ -463,5 +464,148 @@ final class element_test extends advanced_testcase {
         $content = $this->render_enrolment_start(0, $timecreated);
 
         $this->assertSame(element_helper::get_date_format_string($timecreated, 'strftimedate'), $content);
+    }
+
+    /**
+     * Test a saved course module id that is now only offered as a grade item stays selectable, and a new element
+     * is not given an unavailable option.
+     */
+    public function test_form_keeps_saved_date_item_that_is_no_longer_offered(): void {
+        global $CFG, $PAGE;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        require_once($CFG->dirroot . '/mod/customcert/includes/colourpicker.php');
+        MoodleQuickForm::registerElementType(
+            'customcert_colourpicker',
+            $CFG->dirroot . '/mod/customcert/includes/colourpicker.php',
+            'MoodleQuickForm_customcert_colourpicker'
+        );
+
+        $course = $this->getDataGenerator()->create_course();
+        $forum = $this->getDataGenerator()->create_module('forum', ['course' => $course->id, 'grade_forum' => 100]);
+        $forumgradeitem = grade_item::fetch([
+            'itemtype' => 'mod', 'itemmodule' => 'forum', 'iteminstance' => $forum->id, 'itemnumber' => 1,
+        ]);
+        $this->assertNotEmpty($forumgradeitem);
+        $PAGE->set_course($course);
+        $unavailable = get_string('dateitemunavailable', 'customcertelement_date');
+
+        $build = function (stdClass $record): MoodleQuickForm {
+            $mform = new MoodleQuickForm('datetest', 'post', '');
+            $el = new element($record);
+            $el->build_form($mform);
+            $el->prepare_form($mform);
+            return $mform;
+        };
+        $options = function (MoodleQuickForm $mform): array {
+            $options = [];
+            foreach ($mform->getElement('dateitem')->_options as $option) {
+                $options[(string)$option['attr']['value']] = $option['text'];
+            }
+            return $options;
+        };
+
+        $saved = (string)$forum->cmid;
+        $mform = $build($this->make_record(['data' => json_encode(['dateitem' => $saved, 'dateformat' => 'strftimedate'])]));
+        $this->assertSame([$saved], $mform->getElement('dateitem')->getValue());
+        $this->assertSame($unavailable, $options($mform)[$saved]);
+        $this->assertArrayHasKey('gradeitem:' . $forumgradeitem->id, $options($mform));
+
+        // A saved value that is offered, and a new element, get no unavailable option.
+        $mform = $build($this->make_record(['data' => json_encode(['dateitem' => '-1', 'dateformat' => 'strftimedate'])]));
+        $this->assertNotContains($unavailable, $options($mform));
+        $mform = $build($this->make_record(['data' => null]));
+        $this->assertNotContains($unavailable, $options($mform));
+    }
+
+    /**
+     * Test activities with several grade items get distinct options and a saved course module id keeps the first item.
+     */
+    public function test_activity_with_several_grade_items(): void {
+        global $CFG, $DB, $PAGE;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        require_once($CFG->dirroot . '/mod/customcert/includes/colourpicker.php');
+        MoodleQuickForm::registerElementType(
+            'customcert_colourpicker',
+            $CFG->dirroot . '/mod/customcert/includes/colourpicker.php',
+            'MoodleQuickForm_customcert_colourpicker'
+        );
+
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $course->id);
+        $workshop = $this->getDataGenerator()->create_module('workshop', ['course' => $course->id]);
+        $submission = grade_item::fetch([
+            'itemtype' => 'mod', 'itemmodule' => 'workshop', 'iteminstance' => $workshop->id, 'itemnumber' => 0,
+        ]);
+        $assessment = grade_item::fetch([
+            'itemtype' => 'mod', 'itemmodule' => 'workshop', 'iteminstance' => $workshop->id, 'itemnumber' => 1,
+        ]);
+        $this->assertNotEmpty($submission);
+        $this->assertNotEmpty($assessment);
+
+        $dates = [
+            (int)$submission->id => strtotime('2025-03-10 09:00:00 UTC'),
+            (int)$assessment->id => strtotime('2025-04-20 09:00:00 UTC'),
+        ];
+        foreach ($dates as $itemid => $time) {
+            $grade = new grade_grade();
+            $grade->itemid = $itemid;
+            $grade->userid = $student->id;
+            $grade->rawgrade = 75;
+            $grade->finalgrade = 75;
+            $grade->rawgrademax = 100;
+            $grade->rawgrademin = 0;
+            $grade->timecreated = $time;
+            $grade->timemodified = $time;
+            $grade->insert();
+        }
+
+        // The course module id identifies the first grade item, so the second has its own option.
+        $PAGE->set_course($course);
+        $mform = new MoodleQuickForm('datetest', 'post', '');
+        (new element($this->make_record()))->build_form($mform);
+        $options = [];
+        foreach ($mform->getElement('dateitem')->_options as $option) {
+            $options[(string)$option['attr']['value']] = $option['text'];
+        }
+        $this->assertArrayHasKey((string)$workshop->cmid, $options);
+        $this->assertArrayHasKey('gradeitem:' . $assessment->id, $options);
+        $this->assertStringContainsString($submission->get_name(), $options[(string)$workshop->cmid]);
+        $this->assertStringContainsString($assessment->get_name(), $options['gradeitem:' . $assessment->id]);
+        $this->assertNotSame($options[(string)$workshop->cmid], $options['gradeitem:' . $assessment->id]);
+
+        // A previously saved course module id still renders the first grade item's date.
+        [$elementid, $customcertid] = $this->create_customcert_setup((string)$workshop->cmid, $course);
+        certificate_issue_service::create()->issue_certificate($customcertid, (int)$student->id);
+        $user = $DB->get_record('user', ['id' => $student->id]);
+        $expected = [
+            (string)$workshop->cmid => $dates[(int)$submission->id],
+            'gradeitem:' . $assessment->id => $dates[(int)$assessment->id],
+        ];
+        foreach ($expected as $dateitem => $time) {
+            $dateitem = (string)$dateitem;
+            $DB->set_field(
+                'customcert_elements',
+                'data',
+                json_encode(['dateitem' => $dateitem, 'dateformat' => 'strftimedate']),
+                ['id' => $elementid]
+            );
+            $content = null;
+            $pdf = $this->getMockBuilder(pdf::class)->onlyMethods(['writeHTMLCell'])->getMock();
+            $pdf->method('writeHTMLCell')->willReturnCallback(function (...$args) use (&$content) {
+                $content = $args[4];
+                return 0;
+            });
+            $pdf->AddPage();
+            (new element($DB->get_record('customcert_elements', ['id' => $elementid])))->render($pdf, false, $user);
+
+            $this->assertSame(element_helper::get_date_format_string($time, 'strftimedate'), $content, $dateitem);
+        }
     }
 }
