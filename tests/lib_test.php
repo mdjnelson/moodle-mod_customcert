@@ -51,6 +51,7 @@ require_once(__DIR__ . '/fixtures/fake_language_packs.php');
  */
 #[\PHPUnit\Framework\Attributes\CoversFunction('mod_customcert_apply_runtime_language')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('mod_customcert_get_language_to_use')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('mod_customcert_restore_runtime_language')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('mod_customcert_output_fragment_editelement')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('customcert_get_coursemodule_info')]
 final class lib_test extends advanced_testcase {
@@ -240,6 +241,58 @@ final class lib_test extends advanced_testcase {
         $restored = mod_customcert_apply_runtime_language($before);
         $this->assertTrue($restored);
         $this->assertSame($before, current_language());
+    }
+
+    /**
+     * A captured forced language override is restored, and an empty one clears it.
+     */
+    public function test_restore_runtime_language(): void {
+        global $SESSION;
+
+        $this->install_fake_languages(['es', 'fr']);
+        $this->setUser($this->getDataGenerator()->create_user(['lang' => 'fr']));
+
+        force_current_language('');
+        mod_customcert_restore_runtime_language('es');
+        $this->assertSame('es', $SESSION->forcelang);
+        $this->assertSame('es', current_language());
+
+        mod_customcert_restore_runtime_language('');
+        $this->assertSame('', $SESSION->forcelang);
+        $this->assertSame('fr', current_language());
+    }
+
+    /**
+     * A captured forced language override is restored when the site does not offer the language.
+     */
+    public function test_restore_runtime_language_not_offered(): void {
+        global $CFG, $SESSION;
+
+        $this->install_fake_languages(['es', 'fr', 'de']);
+        $this->setUser($this->getDataGenerator()->create_user(['lang' => 'fr']));
+        $originallanglist = $CFG->langlist ?? null;
+        $CFG->langlist = 'es,fr';
+        get_string_manager(true);
+
+        try {
+            $this->assertArrayNotHasKey('de', get_string_manager()->get_list_of_translations());
+            force_current_language('es');
+            // Core declines a language that is not offered, which is why it cannot restore one.
+            force_current_language('de');
+            $this->assertSame('es', $SESSION->forcelang);
+
+            mod_customcert_restore_runtime_language('de');
+
+            $this->assertSame('de', $SESSION->forcelang);
+            $this->assertSame('de', current_language());
+        } finally {
+            if ($originallanglist === null) {
+                unset($CFG->langlist);
+            } else {
+                $CFG->langlist = $originallanglist;
+            }
+            get_string_manager(true);
+        }
     }
 
     /**

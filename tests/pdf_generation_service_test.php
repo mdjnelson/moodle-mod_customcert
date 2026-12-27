@@ -267,6 +267,78 @@ final class pdf_generation_service_test extends advanced_testcase {
     }
 
     /**
+     * Whether generating the PDF fails after the language is switched.
+     *
+     * @return array
+     */
+    public static function generation_failure_provider(): array {
+        return [
+            'PDF generated' => [false],
+            'PDF generation fails' => [true],
+        ];
+    }
+
+    /**
+     * A previously forced language is restored after generating a PDF, even when the site does not offer it.
+     *
+     * @param bool $fail Whether generating the PDF fails after the language is switched.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('generation_failure_provider')]
+    public function test_generate_pdf_restores_forced_language_not_offered(bool $fail): void {
+        global $CFG, $SESSION;
+
+        $this->install_fake_languages(['fr', 'de']);
+        $user = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $this->setUser($user);
+        $customcert = $this->create_certificate();
+        $base = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        $template = new class ($base->get_id(), $base->get_name(), $base->get_contextid()) extends template {
+            /** @var string|null Language active when the context was requested during generation. */
+            public ?string $recordedlanguage = null;
+
+            /** @var bool Whether to fail once the language is switched. */
+            public bool $fail = false;
+
+            #[\Override]
+            public function get_context(): \context {
+                $this->recordedlanguage = current_language();
+                if ($this->fail) {
+                    throw new \RuntimeException('Generation failed');
+                }
+                return parent::get_context();
+            }
+        };
+        $template->fail = $fail;
+        force_current_language('de');
+        $originallanglist = $CFG->langlist ?? null;
+        $CFG->langlist = 'fr';
+        get_string_manager(true);
+
+        try {
+            $this->assertArrayNotHasKey('de', get_string_manager()->get_list_of_translations());
+            $message = null;
+            try {
+                pdf_generation_service::create()->generate_pdf($template, true, (int)$user->id, true);
+            } catch (\RuntimeException $exception) {
+                $message = $exception->getMessage();
+            }
+
+            $this->assertSame($fail ? 'Generation failed' : null, $message);
+            // The language of the recipient was used for generating the PDF.
+            $this->assertSame('fr', $template->recordedlanguage);
+            $this->assertSame('de', $SESSION->forcelang);
+            $this->assertSame('de', current_language());
+        } finally {
+            if ($originallanglist === null) {
+                unset($CFG->langlist);
+            } else {
+                $CFG->langlist = $originallanglist;
+            }
+            get_string_manager(true);
+        }
+    }
+
+    /**
      * Provides the original forced language and whether the session language requires a switch.
      *
      * @return array
@@ -310,9 +382,9 @@ final class pdf_generation_service_test extends advanced_testcase {
                 // The registered shutdown callback restores the original forced-language state.
                 $this->assertCount(1, $registered);
                 [$callback, $params] = $registered[0];
-                $this->assertSame('force_current_language', $callback);
+                $this->assertSame('mod_customcert_restore_runtime_language', $callback);
                 $this->assertSame([$originalforcelang], $params);
-                force_current_language(...$params);
+                $callback(...$params);
                 $this->assertSame($originalforcelang, $SESSION->forcelang ?? '');
             } else {
                 $this->assertSame([], $registered, 'No callback expected when no switch occurs.');
@@ -325,6 +397,52 @@ final class pdf_generation_service_test extends advanced_testcase {
             $this->assertSame('fr', current_language());
         } finally {
             $callbacks->setValue(null, $originalcallbacks);
+            unset($SESSION->forcelang);
+        }
+    }
+
+    /**
+     * The shutdown restore of create_preview_pdf() restores a forced language that the site does not offer.
+     */
+    public function test_create_preview_pdf_shutdown_restores_forced_language_not_offered(): void {
+        global $CFG, $SESSION;
+
+        $this->install_fake_languages(['fr', 'de']);
+        $user = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $this->setUser($user);
+        $customcert = $this->create_certificate();
+        $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        force_current_language('de');
+        $originallanglist = $CFG->langlist ?? null;
+        $CFG->langlist = 'fr';
+        get_string_manager(true);
+
+        $callbacks = new ReflectionProperty(\core_shutdown_manager::class, 'callbacks');
+        $originalcallbacks = $callbacks->getValue();
+        try {
+            $this->assertArrayNotHasKey('de', get_string_manager()->get_list_of_translations());
+            pdf_generation_service::create()->create_preview_pdf($template, $user);
+            $this->assertSame('fr', current_language());
+
+            // Core may register its own shutdown functions, such as releasing locks, while the languages are rebuilt.
+            $registered = array_values(array_filter(
+                array_slice($callbacks->getValue(), count($originalcallbacks)),
+                fn(array $registered): bool => $registered[0] === 'mod_customcert_restore_runtime_language'
+            ));
+            $this->assertCount(1, $registered);
+            [$callback, $params] = $registered[0];
+            $callback(...$params);
+
+            $this->assertSame('de', $SESSION->forcelang);
+            $this->assertSame('de', current_language());
+        } finally {
+            $callbacks->setValue(null, $originalcallbacks);
+            if ($originallanglist === null) {
+                unset($CFG->langlist);
+            } else {
+                $CFG->langlist = $originallanglist;
+            }
+            get_string_manager(true);
             unset($SESSION->forcelang);
         }
     }
