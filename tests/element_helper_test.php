@@ -558,6 +558,8 @@ final class element_helper_test extends advanced_testcase {
             'spot colour all' => ['all', '/CS1 cs 1.000000 scn', $all],
             'six digit hex' => ['#336699', $rgb, null],
             'three digit hex' => ['#369', $rgb, null],
+            'six digit hex without hash' => ['336699', $rgb, null],
+            'three digit hex without hash' => ['369', $rgb, null],
             'css colour name' => ['green', '0.000000 0.501961 0.000000 rg', null],
             'css colour name with capital' => ['Green', '0.000000 0.501961 0.000000 rg', null],
             'rgb function' => ['rgb(51,102,153)', $rgb, null],
@@ -751,6 +753,11 @@ final class element_helper_test extends advanced_testcase {
         $grey = ['R' => 128, 'G' => 128, 'B' => 128];
         return [
             'hex' => ['#336699', ['R' => 51, 'G' => 102, 'B' => 153]],
+            'three digit hex' => ['#369', ['R' => 51, 'G' => 102, 'B' => 153]],
+            'hex without hash' => ['336699', ['R' => 51, 'G' => 102, 'B' => 153]],
+            'three digit hex without hash' => ['369', ['R' => 51, 'G' => 102, 'B' => 153]],
+            'upper case hex without hash' => ['ABCDEF', ['R' => 171, 'G' => 205, 'B' => 239]],
+            'four digits are not hex' => ['3366', $grey],
             'css colour name beats the spot colour of the same name' => ['green', ['R' => 0, 'G' => 128, 'B' => 0]],
             'spot colour' => ['Key', ['C' => 0, 'M' => 0, 'Y' => 0, 'K' => 100, 'name' => 'Key', 'i' => 1]],
             'spot colour in lower case' => ['key', ['C' => 0, 'M' => 0, 'Y' => 0, 'K' => 100, 'name' => 'Key', 'i' => 1]],
@@ -782,5 +789,67 @@ final class element_helper_test extends advanced_testcase {
     #[\PHPUnit\Framework\Attributes\DataProvider('get_tcpdf_colour_provider')]
     public function test_get_tcpdf_colour(mixed $colour, array $expected): void {
         $this->assertEquals($expected, element_helper::get_tcpdf_colour($colour));
+    }
+
+    /**
+     * Test that a spot colour whose name looks like hex is still resolved as the spot colour.
+     */
+    public function test_get_tcpdf_colour_spot_colour_named_like_hex(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+
+        $spotcolours = \TCPDF_COLORS::$spotcolor;
+        try {
+            \TCPDF_COLORS::$spotcolor['bad'] = [10, 20, 30, 40, 'Bad'];
+            $this->assertEquals(
+                ['C' => 10, 'M' => 20, 'Y' => 30, 'K' => 40, 'name' => 'Bad', 'i' => 1],
+                element_helper::get_tcpdf_colour('bad')
+            );
+            $this->assertEquals(['R' => 187, 'G' => 170, 'B' => 221], element_helper::get_tcpdf_colour('bbaadd'));
+        } finally {
+            \TCPDF_COLORS::$spotcolor = $spotcolours;
+        }
+    }
+
+    /**
+     * Data provider for the CSS colour the designer container is styled with.
+     *
+     * @return array
+     */
+    public static function render_html_content_colour_provider(): array {
+        return [
+            'six digit hex' => ['#336699', 'color: #336699;'],
+            'six digit hex without hash' => ['336699', 'color: #336699;'],
+            'three digit hex without hash' => ['369', 'color: #369;'],
+            'css colour name' => ['green', 'color: green;'],
+        ];
+    }
+
+    /**
+     * Test that render_html_content() styles the container with a valid CSS colour, even if the stored hex has no #.
+     *
+     * @param string $colour Stored colour.
+     * @param string $expected Expected CSS declaration.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_html_content_colour_provider')]
+    public function test_render_html_content_uses_a_valid_css_colour(string $colour, string $expected): void {
+        $this->resetAfterTest();
+        $this->setUser($this->getDataGenerator()->create_user());
+
+        $element = new \customcertelement_studentname\element((object) [
+            'id' => 1,
+            'pageid' => 1,
+            'name' => 'Student name',
+            'element' => 'studentname',
+            'data' => json_encode(['font' => 'helvetica', 'fontsize' => 12, 'width' => 0, 'colour' => $colour]),
+            'posx' => 10,
+            'posy' => 10,
+            'refpoint' => 0,
+            'alignment' => 'L',
+            'sequence' => 1,
+            'timecreated' => time(),
+            'timemodified' => time(),
+        ]);
+        $this->assertStringContainsString($expected, $element->render_html());
     }
 }
