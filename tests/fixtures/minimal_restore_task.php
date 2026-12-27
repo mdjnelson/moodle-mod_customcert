@@ -48,6 +48,12 @@ final class minimal_restore_task extends restore_customcert_activity_task {
     /** @var array<string,array<int,int>> In-memory mapping store. */
     private array $map = [];
 
+    /** @var bool Whether the restore is onto the site the backup was made on. */
+    private bool $samesite = false;
+
+    /** @var int Id of the course the backup was made from. */
+    private int $oldcourseid = 0;
+
     /** @var element_factory|null Injected factory override, used to simulate an installed third-party element. */
     private ?element_factory $injectedfactory = null;
 
@@ -97,6 +103,28 @@ final class minimal_restore_task extends restore_customcert_activity_task {
     #[\Override]
     public function get_courseid() {
         return $this->cid;
+    }
+
+    #[\Override]
+    public function is_samesite() {
+        return $this->samesite;
+    }
+
+    #[\Override]
+    public function get_old_courseid() {
+        return $this->oldcourseid;
+    }
+
+    /**
+     * Set the source of the restore, as reported by the restore plan.
+     *
+     * @param bool $samesite Whether the backup was made on this site.
+     * @param int $oldcourseid Id of the course the backup was made from.
+     * @return void
+     */
+    public function set_source(bool $samesite, int $oldcourseid): void {
+        $this->samesite = $samesite;
+        $this->oldcourseid = $oldcourseid;
     }
 
     /**
