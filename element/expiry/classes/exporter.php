@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace customcertelement_expiry;
 
+use customcertelement_date\element as date_element;
 use mod_customcert\export\subplugin_text_exportable;
 use mod_customcert\export\datatypes\enum_field;
 use mod_customcert\export\datatypes\format_error;
@@ -27,9 +28,9 @@ use mod_customcert\export\datatypes\int_field;
  * Handles import and export of expiry elements for custom certificates.
  *
  * This exporter ensures expiry configuration is valid, including the date type,
- * format, and calculation base (award or course completion). Defaults are used for
- * unknown or invalid input, with warnings logged accordingly. An invalid custom interval
- * causes the element to be skipped.
+ * format, and calculation base (award, course completion or another course date). Defaults are used for
+ * unknown or invalid input, with warnings logged accordingly. An invalid custom interval, or a start date
+ * that is an activity or grade item, causes the element to be skipped.
  *
  * @package    customcertelement_expiry
  * @author     Konrad Ebel <konrad.ebel@oncampus.de>
@@ -42,7 +43,13 @@ class exporter extends subplugin_text_exportable {
         return parent::get_fields() + [
             'dateitem' => new enum_field($this->get_dateitems()),
             'dateformat' => new enum_field(array_keys(element::get_date_formats())),
-            'startfrom' => new enum_field(['award', 'coursecomplete']),
+            'startfrom' => new enum_field([
+                'award',
+                'coursecomplete',
+                date_element::DATE_ENROLMENT_START,
+                date_element::DATE_COURSE_START,
+                date_element::DATE_COURSE_GRADE,
+            ]),
             'intervalvalue' => new int_field(1, 36500),
             'intervalunit' => new enum_field([element::UNIT_DAYS, element::UNIT_MONTHS, element::UNIT_YEARS]),
         ];
@@ -77,6 +84,11 @@ class exporter extends subplugin_text_exportable {
     #[\Override]
     public function convert_for_import(array $data): ?string {
         $custom = (string)($data['dateitem']['value'] ?? '') === element::EXPIRY_CUSTOM;
+
+        // Activities and grade items belong to the exporting course, so there is nothing to map them to.
+        if (preg_match('/^(gradeitem:\d+|[1-9]\d*)$/', (string)($data['startfrom']['value'] ?? ''))) {
+            throw new format_error(get_string('errorimportstartfrom', 'customcertelement_expiry'));
+        }
 
         if ($custom) {
             $errors = element::validate_interval(
