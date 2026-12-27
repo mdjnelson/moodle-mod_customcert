@@ -706,7 +706,7 @@ final class pdf_generation_service {
         $uselang = mod_customcert_get_language_to_use($customcert, $user, $courselang ?: null, $usesessionlang);
         $switched = mod_customcert_apply_runtime_language($uselang);
         if ($switched && $registershutdown) {
-            \core_shutdown_manager::register_function('force_current_language', [$previousforcelang]);
+            \core_shutdown_manager::register_function('mod_customcert_restore_runtime_language', [$previousforcelang]);
         }
         return $switched ? $previousforcelang : null;
     }
@@ -719,7 +719,7 @@ final class pdf_generation_service {
      */
     private function restore_runtime_language(?string $previousforcelang): void {
         if ($previousforcelang !== null) {
-            force_current_language($previousforcelang);
+            mod_customcert_restore_runtime_language($previousforcelang);
         }
     }
 
