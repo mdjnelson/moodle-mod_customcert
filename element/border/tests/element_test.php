@@ -149,6 +149,8 @@ final class element_test extends advanced_testcase {
             'spot colour all' => ['all', '/CS1 CS 1.000000 SCN', $all],
             'six digit hex' => ['#336699', $rgb, null],
             'three digit hex' => ['#369', $rgb, null],
+            'six digit hex without hash' => ['336699', $rgb, null],
+            'three digit hex without hash' => ['369', $rgb, null],
             'css colour name' => ['green', '0.000000 0.501961 0.000000 RG', null],
             'css colour name with capital' => ['Green', '0.000000 0.501961 0.000000 RG', null],
             'rgb function' => ['rgb(51,102,153)', $rgb, null],
