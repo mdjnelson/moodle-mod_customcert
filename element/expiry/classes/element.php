@@ -28,6 +28,7 @@ namespace customcertelement_expiry;
 
 use mod_customcert\element as base_element;
 use core_date;
+use customcertelement_date\element as date_element;
 use DateTimeImmutable;
 use mod_customcert\element\persistable_element_interface;
 use mod_customcert\element\renderable_element_interface;
@@ -90,6 +91,9 @@ class element extends base_element implements
      */
     public const string EXPIRY_CUSTOM = '-13';
 
+    /** @var string Start date that resolves to no date, used when a saved activity or grade item is gone. */
+    private const string START_UNAVAILABLE = 'gradeitem:0';
+
     /** @var string Custom interval unit - days. */
     public const string UNIT_DAYS = 'days';
 
@@ -120,6 +124,17 @@ class element extends base_element implements
         $startdates['award'] = get_string('awarddate', 'customcertelement_expiry');
         if ($CFG->enablecompletion && ($COURSE->id == SITEID || $COURSE->enablecompletion)) {
             $startdates['coursecomplete'] = get_string('completiondate', 'customcertelement_expiry');
+        }
+        $startdates[date_element::DATE_ENROLMENT_START] = get_string('enrolmentstartdate', 'customcertelement_expiry');
+        $startdates[date_element::DATE_COURSE_START] = get_string('coursestartdate', 'customcertelement_expiry');
+        $startdates[date_element::DATE_COURSE_GRADE] = get_string('coursegradedate', 'customcertelement_expiry');
+        $startdates += element_helper::get_grade_items($COURSE, true);
+
+        // Keep a saved start date that is no longer offered, such as a deleted activity, so saving does not
+        // silently switch it to the award date.
+        $saved = (string)($this->get_payload()['startfrom'] ?? '');
+        if (($saved === 'coursecomplete' || self::is_date_source($saved)) && !isset($startdates[$saved])) {
+            $startdates[$saved] = get_string('startfromunavailable', 'customcertelement_expiry');
         }
 
         $mform->addElement('select', 'dateitem', get_string('dateitem', 'customcertelement_expiry'), $dateoptions);
@@ -240,7 +255,7 @@ class element extends base_element implements
         $payload = $this->get_payload();
         $dateformat = $payload['dateformat'] ?? '';
         $dateitem = $payload['dateitem'] ?? '';
-        $date = $this->expiry((int) $user->id, $preview);
+        $date = $this->expiry((int) $user->id, $preview, true);
 
         if (!empty($date)) {
             $content = '';
@@ -315,10 +330,14 @@ class element extends base_element implements
 
 
     /**
-     * Remaps a stored 'gradeitem:<id>' date item to the restored grade item.
+     * Remaps a stored activity or 'gradeitem:<id>' start date, and a legacy 'gradeitem:<id>' date item, to the
+     * restored course module or grade item.
      *
-     * Other date items, such as the relative expiry constants and custom intervals, are not
-     * course-specific and are left unchanged. This preserves legacy payloads that reference a grade item.
+     * A start date with no restore mapping is kept when restoring into the same course on the same site, as the
+     * activity or grade item is still there (for example when duplicating or restoring from the recycle bin). In any
+     * other restore it is made unavailable, so no expiry date is shown until it is selected again. Other values, such
+     * as the relative expiry constants, custom intervals and non-activity start dates, are not course-specific and
+     * are left unchanged.
      *
      * @param restore_customcert_activity_task $restore
      */
@@ -327,13 +346,35 @@ class element extends base_element implements
         global $DB;
 
         $data = $this->get_payload();
-        if (!empty($data['dateitem']) && strpos((string)$data['dateitem'], 'gradeitem:') === 0) {
-            $oldid = str_replace('gradeitem:', '', (string)$data['dateitem']);
-            $newid = $restore->get_mappingid('grade_item', (int)$oldid);
+        $changed = false;
+
+        // Expiry element typically uses relative constants; keep legacy mapping logic if present.
+        $dateitem = (string)($data['dateitem'] ?? '');
+        if (str_starts_with($dateitem, 'gradeitem:')) {
+            $newid = $restore->get_mappingid('grade_item', (int)substr($dateitem, 10));
             if ($newid) {
                 $data['dateitem'] = 'gradeitem:' . $newid;
-                $DB->set_field('customcert_elements', 'data', json_encode($data), ['id' => $this->get_id()]);
+                $changed = true;
             }
+        }
+
+        // A start date can be an activity (course module id) or a grade item. One that was not restored must not
+        // keep pointing at a record of another site or course, so it becomes an unavailable grade item.
+        $startfrom = (string)($data['startfrom'] ?? '');
+        if (preg_match('/^(gradeitem:\d+|[1-9]\d*)$/', $startfrom)) {
+            $isgradeitem = str_starts_with($startfrom, 'gradeitem:');
+            $oldid = (int)($isgradeitem ? substr($startfrom, 10) : $startfrom);
+            $newid = $restore->get_mappingid($isgradeitem ? 'grade_item' : 'course_module', $oldid);
+            if ($newid) {
+                $data['startfrom'] = ($isgradeitem ? 'gradeitem:' : '') . $newid;
+            } else if (!$restore->is_samesite() || (int)$restore->get_old_courseid() !== (int)$restore->get_courseid()) {
+                $data['startfrom'] = self::START_UNAVAILABLE;
+            }
+            $changed = $changed || $data['startfrom'] !== $startfrom;
+        }
+
+        if ($changed) {
+            $DB->set_field('customcert_elements', 'data', json_encode($data), ['id' => $this->get_id()]);
         }
     }
 
@@ -450,28 +491,23 @@ class element extends base_element implements
      * @param int $userid User who has been awarded certificate.
      * @param bool $preview True if it is a preview in which case calculate
      * expiry date from now, false otherwise.
+     * @param bool $pdf True when rendering the PDF, so an activity grade date is found as the Date element does,
+     * letting a pending gradebook regrade run. Otherwise stored data is only read.
      * @return int Timestamp in Unix format (number of seconds since epoch).
      */
-    private function expiry(int $userid, bool $preview = false): int {
-        global $DB;
-
+    private function expiry(int $userid, bool $preview = false, bool $pdf = false): int {
         $payload = $this->get_payload();
         $startfrom = $payload['startfrom'] ?? '';
         $starttime = null;
 
         if ($preview) {
             $starttime = time();
-        } else if ($startfrom == 'coursecomplete') {
-            $courseid = element_helper::get_courseid($this->id);
-            $sql = "SELECT MAX(c.timecompleted) as timecompleted
-                      FROM {course_completions} c
-                     WHERE c.userid = :userid
-                       AND c.course = :courseid";
-            if ($timecompleted = $DB->get_record_sql($sql, ['userid' => $userid, 'courseid' => $courseid])) {
-                if (!empty($timecompleted->timecompleted)) {
-                    $starttime = $timecompleted->timecompleted;
-                }
-            }
+        } else if ($startfrom == 'coursecomplete' || self::is_date_source((string)$startfrom)) {
+            $dateitem = $startfrom == 'coursecomplete' ? date_element::DATE_COMPLETION : (string)$startfrom;
+            // Only an activity grade is regraded, as the Date element does, so both show the same date on the PDF.
+            $readonly = !$pdf || !preg_match('/^[1-9]\d*$/', $dateitem);
+            $date = date_element::get_date_for_item($dateitem, element_helper::get_courseid($this->id), $userid, 0, $readonly);
+            $starttime = $date ?: null;
         } else {
             // Expiry date calculated from certificate award date.
             $customcert = (new certificate_repository())->get_by_page_id_or_fail($this->get_pageid());
@@ -484,6 +520,19 @@ class element extends base_element implements
         }
 
         return self::calculate_expiry_time((int) $starttime, $payload);
+    }
+
+    /**
+     * Is the start date one of the Date element's sources, other than the award date?
+     *
+     * These are the course start, enrolment start, course grade and activity or grade item dates. Completion
+     * and the award date have their own stored values, and anything else is the award date.
+     *
+     * @param string $startfrom The stored start date.
+     * @return bool
+     */
+    private static function is_date_source(string $startfrom): bool {
+        return (bool)preg_match('/^(0|-[36]|[1-9]\d*|gradeitem:\d+)$/', $startfrom);
     }
 
     /**

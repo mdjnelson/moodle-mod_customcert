@@ -98,7 +98,14 @@ class element extends base_element implements
         $dateoptions[self::DATE_COURSE_START] = get_string('coursestartdate', 'customcertelement_date');
         $dateoptions[self::DATE_COURSE_END] = get_string('courseenddate', 'customcertelement_date');
         $dateoptions[self::DATE_COURSE_GRADE] = get_string('coursegradedate', 'customcertelement_date');
-        $dateoptions = $dateoptions + element_helper::get_grade_items($COURSE);
+        $dateoptions = $dateoptions + element_helper::get_grade_items($COURSE, true);
+
+        // Keep a saved date item that is no longer offered, such as an activity now listed by grade item, so
+        // saving does not silently switch it to the issued date.
+        $saved = (string)($this->get_payload()['dateitem'] ?? '');
+        if ($saved !== '' && !isset($dateoptions[$saved])) {
+            $dateoptions[$saved] = get_string('dateitemunavailable', 'customcertelement_date');
+        }
 
         $mform->addElement('select', 'dateitem', get_string('dateitem', 'customcertelement_date'), $dateoptions);
         $mform->addHelpButton('dateitem', 'dateitem', 'customcertelement_date');
@@ -128,8 +135,6 @@ class element extends base_element implements
 
     #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user, ?element_renderer $renderer = null): void {
-        global $DB;
-
         if (empty($this->get_data())) {
             return;
         }
@@ -145,73 +150,12 @@ class element extends base_element implements
         } else {
             $customcert = (new certificate_repository())->get_by_page_id_or_fail($this->get_pageid());
             $issue = element_helper::get_issue_for_rendering((int)$customcert->id, (int)$user->id);
-
-            if ($dateitem == self::DATE_ISSUE) {
-                $date = $issue->timecreated;
-            } else if ($dateitem == self::DATE_CURRENT_DATE) {
-                $date = time();
-            } else if ($dateitem == self::DATE_COMPLETION) {
-                $sql = "SELECT MAX(c.timecompleted) as timecompleted
-                          FROM {course_completions} c
-                         WHERE c.userid = :userid
-                           AND c.course = :courseid";
-                if ($timecompleted = $DB->get_record_sql($sql, ['userid' => $issue->userid, 'courseid' => $courseid])) {
-                    if (!empty($timecompleted->timecompleted)) {
-                        $date = $timecompleted->timecompleted;
-                    }
-                }
-            } else if ($dateitem == self::DATE_ENROLMENT_START) {
-                $sql = "SELECT ue.timestart, ue.timecreated FROM {enrol} e JOIN {user_enrolments} ue ON ue.enrolid = e.id
-                         WHERE e.courseid = :courseid
-                           AND ue.userid = :userid";
-                if ($timestart = $DB->get_record_sql($sql, ['userid' => $issue->userid, 'courseid' => $courseid])) {
-                    if (!empty($timestart->timestart)) {
-                        $date = $timestart->timestart;
-                    } else {
-                        $date = $timestart->timecreated;
-                    }
-                }
-            } else if ($dateitem == self::DATE_ENROLMENT_END) {
-                $sql = "SELECT ue.timeend FROM {enrol} e JOIN {user_enrolments} ue ON ue.enrolid = e.id
-                         WHERE e.courseid = :courseid
-                           AND ue.userid = :userid";
-                if ($timeend = $DB->get_record_sql($sql, ['userid' => $issue->userid, 'courseid' => $courseid])) {
-                    if (!empty($timeend->timeend)) {
-                        $date = $timeend->timeend;
-                    }
-                }
-            } else if ($dateitem == self::DATE_COURSE_START) {
-                $date = $DB->get_field('course', 'startdate', ['id' => $courseid]);
-            } else if ($dateitem == self::DATE_COURSE_END) {
-                $date = $DB->get_field('course', 'enddate', ['id' => $courseid]);
-            } else {
-                if ($dateitem == self::DATE_COURSE_GRADE) {
-                    $grade = element_helper::get_course_grade_info(
-                        $courseid,
-                        GRADE_DISPLAY_TYPE_DEFAULT,
-                        (int)$user->id
-                    );
-                } else if (strpos($dateitem, 'gradeitem:') === 0) {
-                    $gradeitemid = (int)substr($dateitem, 10);
-                    $grade = element_helper::get_grade_item_info(
-                        $gradeitemid,
-                        GRADE_DISPLAY_TYPE_DEFAULT,
-                        (int)$user->id,
-                        $courseid
-                    );
-                } else {
-                    $grade = element_helper::get_mod_grade_info(
-                        (int)$dateitem,
-                        GRADE_DISPLAY_TYPE_DEFAULT,
-                        (int)$user->id,
-                        $courseid
-                    );
-                }
-
-                if ($grade && !empty($grade->get_dategraded())) {
-                    $date = $grade->get_dategraded();
-                }
-            }
+            $date = self::get_date_for_item(
+                (string)$dateitem,
+                $courseid,
+                (int)$user->id,
+                (int)($issue->timecreated ?? 0)
+            );
         }
 
         if (!empty($date)) {
@@ -222,6 +166,100 @@ class element extends base_element implements
                 element_helper::render_content($pdf, $this, $content);
             }
         }
+    }
+
+    /**
+     * Returns the timestamp a date item resolves to for a user in a course.
+     *
+     * Shared by the Date element and the Expiry element's start date options.
+     *
+     * @param string $dateitem A DATE_* constant, a course module id or 'gradeitem:<id>'.
+     * @param int $courseid The course.
+     * @param int $userid The user the certificate was issued to.
+     * @param int $issuetime When the certificate was issued, used by DATE_ISSUE.
+     * @param bool $readonly True to only read stored data: grades are never recalculated or created.
+     * @return int Unix timestamp, or 0 if the date is not available.
+     */
+    public static function get_date_for_item(
+        string $dateitem,
+        int $courseid,
+        int $userid,
+        int $issuetime,
+        bool $readonly = false
+    ): int {
+        global $DB;
+
+        $date = 0;
+        if ($dateitem == self::DATE_ISSUE) {
+            $date = $issuetime;
+        } else if ($dateitem == self::DATE_CURRENT_DATE) {
+            $date = time();
+        } else if ($dateitem == self::DATE_COMPLETION) {
+            $sql = "SELECT MAX(c.timecompleted) as timecompleted
+                      FROM {course_completions} c
+                     WHERE c.userid = :userid
+                       AND c.course = :courseid";
+            if ($timecompleted = $DB->get_record_sql($sql, ['userid' => $userid, 'courseid' => $courseid])) {
+                $date = $timecompleted->timecompleted;
+            }
+        } else if ($dateitem == self::DATE_ENROLMENT_START) {
+            $sql = "SELECT ue.timestart, ue.timecreated FROM {enrol} e JOIN {user_enrolments} ue ON ue.enrolid = e.id
+                     WHERE e.courseid = :courseid
+                       AND ue.userid = :userid";
+            // With several enrolments, use the earliest start.
+            $sql .= " ORDER BY CASE WHEN ue.timestart <> 0 THEN ue.timestart ELSE ue.timecreated END, ue.id";
+            if ($timestart = $DB->get_record_sql($sql, ['userid' => $userid, 'courseid' => $courseid], IGNORE_MULTIPLE)) {
+                $date = !empty($timestart->timestart) ? $timestart->timestart : $timestart->timecreated;
+            }
+        } else if ($dateitem == self::DATE_ENROLMENT_END) {
+            $sql = "SELECT ue.timeend FROM {enrol} e JOIN {user_enrolments} ue ON ue.enrolid = e.id
+                     WHERE e.courseid = :courseid
+                       AND ue.userid = :userid";
+            if ($timeend = $DB->get_record_sql($sql, ['userid' => $userid, 'courseid' => $courseid])) {
+                $date = $timeend->timeend;
+            }
+        } else if ($dateitem == self::DATE_COURSE_START) {
+            $date = $DB->get_field('course', 'startdate', ['id' => $courseid]);
+        } else if ($dateitem == self::DATE_COURSE_END) {
+            $date = $DB->get_field('course', 'enddate', ['id' => $courseid]);
+        } else {
+            if ($dateitem == self::DATE_COURSE_GRADE && $readonly) {
+                // Unlike get_course_grade_info(), this does not create a missing course grade item.
+                $gradeitemid = $DB->get_field('grade_items', 'id', ['courseid' => $courseid, 'itemtype' => 'course']);
+                $grade = $gradeitemid
+                    ? element_helper::get_grade_item_info((int)$gradeitemid, GRADE_DISPLAY_TYPE_DEFAULT, $userid, $courseid)
+                    : false;
+            } else if ($dateitem == self::DATE_COURSE_GRADE) {
+                $grade = element_helper::get_course_grade_info($courseid, GRADE_DISPLAY_TYPE_DEFAULT, $userid);
+            } else if (strpos($dateitem, 'gradeitem:') === 0) {
+                $grade = element_helper::get_grade_item_info(
+                    (int)substr($dateitem, 10),
+                    GRADE_DISPLAY_TYPE_DEFAULT,
+                    $userid,
+                    $courseid
+                );
+            } else if ($readonly) {
+                // Unlike get_mod_grade_info(), this never triggers a gradebook regrade.
+                $sql = "SELECT gi.id
+                          FROM {grade_items} gi
+                          JOIN {modules} m ON m.name = gi.itemmodule
+                          JOIN {course_modules} cm ON cm.module = m.id AND cm.instance = gi.iteminstance
+                         WHERE cm.id = :cmid AND cm.course = :courseid AND gi.courseid = cm.course
+                               AND gi.itemtype = 'mod' AND gi.itemnumber = 0";
+                $gradeitemid = $DB->get_field_sql($sql, ['cmid' => (int)$dateitem, 'courseid' => $courseid]);
+                $grade = $gradeitemid
+                    ? element_helper::get_grade_item_info((int)$gradeitemid, GRADE_DISPLAY_TYPE_DEFAULT, $userid, $courseid)
+                    : false;
+            } else {
+                $grade = element_helper::get_mod_grade_info((int)$dateitem, GRADE_DISPLAY_TYPE_DEFAULT, $userid, $courseid);
+            }
+
+            if ($grade) {
+                $date = $grade->get_dategraded();
+            }
+        }
+
+        return (int)$date;
     }
 
     #[\Override]

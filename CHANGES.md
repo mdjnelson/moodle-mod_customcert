@@ -6,6 +6,14 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 
 ## [5.3.8] - Unreleased
 
+### Added
+
+- The Expiry element's Start date can now also be the enrolment start, course start, course grade, activity grade or grade item date, using the same dates as the Date element. Certificate awarded and Completion date are unchanged, and no expiry date is shown if the chosen date is not available. Templates exported with an activity or grade item start date skip that element on import, and a restored start date only becomes unavailable when restoring to another course or site without its activity or grade item, so the start date can be selected again. The verification page shows the expiry date, so the chosen start date can be worked out by anyone who can verify the certificate (#1018).
+
+### Changed
+
+- The Date element's Enrolment start date now uses the earliest enrolment when a user has several, so it matches the Expiry element's start date. The Date element also keeps a saved date that is no longer offered, rather than switching it to the issued date when saved (#1018).
+
 ### Fixed
 
 - Localised the Expiry element's "Valid for" text for fixed intervals of 1 to 5 years in certificate PDFs, matching the editor (#1296).

@@ -679,9 +679,11 @@ class element_helper {
      * Helper function to return all the grades items for a given course.
      *
      * @param stdClass $course The course we want to return the grade items for
+     * @param bool $exactitems True to identify an activity's other grade items, such as a workshop's assessment grade,
+     *                         by 'gradeitem:<id>', as the course module id only identifies its first grade item
      * @return array the array of gradeable items in the course
      */
-    public static function get_grade_items(stdClass $course): array {
+    public static function get_grade_items(stdClass $course, bool $exactitems = false): array {
         $arrgradeitems = [];
 
         if ($gradeitems = \grade_item::fetch_all(['courseid' => $course->id])) {
@@ -696,7 +698,9 @@ class element_helper {
                     $modname = format_string($cm->name, true, ['context' => $modcontext]);
                 }
 
-                if ($gi->is_external_item() && !$gi->is_outcome_item()) {
+                if ($exactitems && $gi->is_external_item() && !$gi->is_outcome_item() && (int)$gi->itemnumber !== 0) {
+                    $arrgradeitems['gradeitem:' . $gi->id] = get_string('activity', 'mod_customcert') . ' : ' . $gi->get_name();
+                } else if ($gi->is_external_item() && !$gi->is_outcome_item()) {
                     // Due to legacy reasons we are storing the course module ID here rather than the grade item id.
                     // If we were to change we would need to provide upgrade steps to convert cm->id to gi->id.
                     $arrgradeitems[$cm->id] = get_string('activity', 'mod_customcert') . ' : ' . $gi->get_name();
