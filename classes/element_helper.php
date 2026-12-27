@@ -109,12 +109,25 @@ class element_helper {
         require_once($CFG->libdir . '/pdflib.php');
 
         $colour = is_string($colour) ? $colour : '';
-        $spotname = TCPDF_COLORS::$spotcolor[strtolower(preg_replace('/\s*/', '', $colour))][4] ?? $colour;
+        $spotname = TCPDF_COLORS::$spotcolor[strtolower(preg_replace('/\s*/', '', $colour))][4]
+            ?? self::add_hex_hash($colour);
         $spotname = $spotname === 'None' ? '' : $spotname;
         $spotcolours = [];
         $grey = ['R' => 128, 'G' => 128, 'B' => 128];
         // TCPDF returns no colour for transparent, and then keeps whatever colour was set before.
         return TCPDF_COLORS::convertHTMLColorToDec($spotname, $spotcolours, $grey) ?: $grey;
+    }
+
+    /**
+     * Add the leading # to a 3 or 6 digit hex colour, which the colour form accepts without it.
+     *
+     * TCPDF and CSS only read a hex colour that starts with #. Any other value is returned unchanged.
+     *
+     * @param string $colour The stored colour.
+     * @return string
+     */
+    private static function add_hex_hash(string $colour): string {
+        return preg_match('/^([[:xdigit:]]{3}){1,2}$/', $colour) ? '#' . $colour : $colour;
     }
 
     /**
@@ -197,7 +210,7 @@ class element_helper {
             $fontstyle .= '; font-style: italic';
         }
 
-        $colour = $element->get_colour() ?? '#000000';
+        $colour = self::add_hex_hash($element->get_colour() ?? '#000000');
         $fontsize = $element->get_fontsize() ?? 12;
         $style = $fontstyle . '; color: ' . $colour . '; font-size: ' . $fontsize . 'pt;';
         if ($layoutelement->get_width()) {
