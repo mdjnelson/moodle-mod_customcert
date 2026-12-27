@@ -31,6 +31,9 @@ defined('MOODLE_INTERNAL') || die();
 
 use advanced_testcase;
 use context_module;
+use customcertelement_date\element as date_element;
+use grade_grade;
+use grade_item;
 use mod_customcert\edit_element_form;
 use mod_customcert\element\form_element_interface;
 use mod_customcert\element\persistable_element_interface;
@@ -1382,6 +1385,543 @@ final class element_test extends advanced_testcase {
             strtotime('2025-02-28 23:30:00 UTC'),
             element::calculate_expiry_time($start, self::custom_payload(1, 'years'))
         );
+    }
+
+    /**
+     * Creates a certificate with a 30 day expiry element issued to a student, with a known award date.
+     *
+     * @param string $startfrom The start date option.
+     * @return array{int, int, int, int} The element id, certificate id, course id and student id.
+     */
+    private function create_issued_expiry(string $startfrom): array {
+        global $DB;
+
+        [$elementid, $customcertid] = $this->create_customcert_setup([
+            'dateitem' => '-13',
+            'dateformat' => 'strftimedate',
+            'startfrom' => $startfrom,
+            'intervalvalue' => 30,
+            'intervalunit' => 'days',
+        ]);
+        $courseid = (int)$DB->get_field('customcert', 'course', ['id' => $customcertid]);
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $courseid);
+        certificate_issue_service::create()->issue_certificate($customcertid, (int)$student->id);
+        $DB->set_field('customcert_issues', 'timecreated', strtotime('2026-06-01 12:00:00 UTC'), ['customcertid' => $customcertid]);
+
+        return [$elementid, $customcertid, $courseid, (int)$student->id];
+    }
+
+    /**
+     * Inserts a grade for a student with the given date graded.
+     *
+     * @param grade_item $gradeitem
+     * @param int $userid
+     * @param int $time
+     */
+    private function insert_grade(grade_item $gradeitem, int $userid, int $time): void {
+        $grade = new grade_grade(['itemid' => $gradeitem->id, 'userid' => $userid]);
+        $grade->rawgrade = 75;
+        $grade->finalgrade = 75;
+        $grade->rawgrademax = 100;
+        $grade->rawgrademin = 0;
+        $grade->timecreated = $time;
+        $grade->timemodified = $time;
+        if ($grade->id) {
+            $grade->update();
+        } else {
+            $grade->insert();
+        }
+    }
+
+    /**
+     * Renders an expiry element to a PDF for a student.
+     *
+     * @param int $elementid
+     * @param int $studentid
+     * @return string|null The rendered content, or null if nothing was rendered.
+     */
+    private function render_expiry(int $elementid, int $studentid): ?string {
+        global $DB;
+
+        $el = new element($DB->get_record('customcert_elements', ['id' => $elementid]));
+        $content = null;
+        $pdf = $this->getMockBuilder(pdf::class)->onlyMethods(['writeHTMLCell'])->getMock();
+        $pdf->method('writeHTMLCell')->willReturnCallback(function (...$args) use (&$content) {
+            $content = $args[4];
+            return 0;
+        });
+        $pdf->AddPage();
+        $el->render($pdf, false, $DB->get_record('user', ['id' => $studentid]));
+
+        return $content;
+    }
+
+    /**
+     * Test the expiry is calculated from the course date, enrolment date and grade date start options.
+     */
+    public function test_start_from_date_sources(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setTimezone('UTC', 'UTC');
+
+        [$elementid, $customcertid, $courseid, $studentid] = $this->create_issued_expiry('award');
+        $awardexpiry = strtotime('2026-07-01 12:00:00 UTC');
+        $this->assertSame($awardexpiry, element::get_expiry_date($customcertid, $studentid));
+
+        $source = strtotime('2025-03-10 09:00:00 UTC');
+        $expected = $source + (30 * DAYSECS);
+        $DB->set_field('course', 'startdate', $source, ['id' => $courseid]);
+        $DB->set_field('user_enrolments', 'timestart', $source, ['userid' => $studentid]);
+
+        $this->insert_grade(grade_item::fetch_course_item($courseid), $studentid, $source);
+        $manual = $this->getDataGenerator()->create_grade_item(['itemname' => 'Manual item', 'courseid' => $courseid]);
+        $this->insert_grade(grade_item::fetch(['id' => $manual->id]), $studentid, $source);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $courseid]);
+        $this->insert_grade(
+            grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'assign', 'iteminstance' => $assign->id]),
+            $studentid,
+            $source
+        );
+
+        $options = [
+            date_element::DATE_ENROLMENT_START,
+            date_element::DATE_COURSE_START,
+            date_element::DATE_COURSE_GRADE,
+            'gradeitem:' . $manual->id,
+            (string)$assign->cmid,
+        ];
+        foreach ($options as $startfrom) {
+            $payload = json_decode((string)$DB->get_field('customcert_elements', 'data', ['id' => $elementid]), true);
+            $payload['startfrom'] = $startfrom;
+            $DB->set_field('customcert_elements', 'data', json_encode($payload), ['id' => $elementid]);
+
+            $this->assertSame($expected, element::get_expiry_date($customcertid, $studentid), $startfrom);
+            $this->assertStringContainsString(
+                userdate($expected, get_string('strftimedate', 'langconfig')),
+                element::get_expiry_html($customcertid, $studentid),
+                $startfrom
+            );
+            // The PDF shows the same date as the report, not the award date.
+            $this->assertSame(
+                element_helper::get_date_format_string($expected, 'strftimedate'),
+                $this->render_expiry($elementid, $studentid),
+                $startfrom
+            );
+        }
+    }
+
+    /**
+     * Test a start date that is not available for the user gives no expiry rather than falling back to the award date.
+     */
+    public function test_start_from_unavailable_date(): void {
+        $this->resetAfterTest();
+
+        foreach ([date_element::DATE_COURSE_GRADE, 'gradeitem:999999', '999999', 'gradeitem:0'] as $startfrom) {
+            [$elementid, $customcertid, , $studentid] = $this->create_issued_expiry($startfrom);
+
+            $this->assertSame(0, element::get_expiry_date($customcertid, $studentid), $startfrom);
+            $this->assertSame('', element::get_expiry_html($customcertid, $studentid), $startfrom);
+            $this->assertNull($this->render_expiry($elementid, $studentid), $startfrom);
+        }
+    }
+
+    /**
+     * Test the award date, and stored values that are not a start date option, still use the award date.
+     */
+    public function test_start_from_award_date_unchanged(): void {
+        $this->resetAfterTest();
+        $this->setTimezone('UTC', 'UTC');
+
+        $awardexpiry = strtotime('2026-07-01 12:00:00 UTC');
+        $values = ['award', '', '-1', '-2', '-4', '-5', '-7', 'timecreated', 'gradeitem:abc', 'gradeitem:', '12abc', '-8'];
+        foreach ($values as $startfrom) {
+            [$elementid, $customcertid, , $studentid] = $this->create_issued_expiry($startfrom);
+            $this->assertSame($awardexpiry, element::get_expiry_date($customcertid, $studentid), $startfrom);
+            $this->assertSame(
+                element_helper::get_date_format_string($awardexpiry, 'strftimedate'),
+                $this->render_expiry($elementid, $studentid),
+                $startfrom
+            );
+        }
+    }
+
+    /**
+     * Test reading an activity grade date for expiry does not make the gradebook recalculate, as the
+     * verification page can be viewed by anyone with a certificate code.
+     */
+    public function test_activity_start_from_does_not_regrade(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        $source = strtotime('2025-03-10 09:00:00 UTC');
+        [, $customcertid, $courseid, $studentid] = $this->create_issued_expiry('award');
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $courseid]);
+        $this->insert_grade(
+            grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'assign', 'iteminstance' => $assign->id]),
+            $studentid,
+            $source
+        );
+        $element = $DB->get_record('customcert_elements', ['element' => 'expiry']);
+        $payload = json_decode($element->data, true);
+        $payload['startfrom'] = (string)$assign->cmid;
+        $DB->set_field('customcert_elements', 'data', json_encode($payload), ['id' => $element->id]);
+
+        $courseitem = grade_item::fetch_course_item($courseid);
+        $DB->set_field('grade_items', 'needsupdate', 1, ['id' => $courseitem->id]);
+
+        $this->assertSame($source + (30 * DAYSECS), element::get_expiry_date($customcertid, $studentid));
+        $this->assertNotSame('', element::get_expiry_html($customcertid, $studentid));
+        $this->assertEquals(1, $DB->get_field('grade_items', 'needsupdate', ['id' => $courseitem->id]));
+    }
+
+    /**
+     * Creates an issued certificate with an Expiry and a Date element that both start from an activity grade
+     * whose final grade is not calculated until the gradebook regrades.
+     *
+     * @return array{int, int, int, int, int} The expiry element id, date element id, course id, student id
+     *                                        and the grade date.
+     */
+    private function create_pending_regrade_fixture(): array {
+        global $DB;
+
+        $source = strtotime('2025-03-10 09:00:00 UTC');
+        [$expiryid, , $courseid, $studentid] = $this->create_issued_expiry('award');
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $courseid]);
+        $gradeitem = grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'assign', 'iteminstance' => $assign->id]);
+        $this->insert_grade($gradeitem, $studentid, $source);
+        // The final grade has not been calculated yet, so no grade date exists until the gradebook regrades.
+        $DB->set_field('grade_grades', 'rawgrade', 60, ['itemid' => $gradeitem->id, 'userid' => $studentid]);
+        $DB->set_field('grade_grades', 'finalgrade', null, ['itemid' => $gradeitem->id, 'userid' => $studentid]);
+        $gradeitem->force_regrading();
+
+        $payload = json_decode((string)$DB->get_field('customcert_elements', 'data', ['id' => $expiryid]), true);
+        $payload['startfrom'] = (string)$assign->cmid;
+        $DB->set_field('customcert_elements', 'data', json_encode($payload), ['id' => $expiryid]);
+
+        $date = (object)[
+            'name' => 'Date',
+            'element' => 'date',
+            'pageid' => $DB->get_field('customcert_elements', 'pageid', ['id' => $expiryid]),
+            'data' => json_encode(['dateitem' => (string)$assign->cmid, 'dateformat' => 'strftimedate']),
+            'sequence' => 2,
+            'timecreated' => time(),
+        ];
+        $dateid = $DB->insert_record('customcert_elements', $date);
+
+        return [$expiryid, (int)$dateid, $courseid, $studentid, $source];
+    }
+
+    /**
+     * Renders a date element to a PDF for a student.
+     *
+     * @param int $elementid
+     * @param int $studentid
+     * @return string|null The rendered content, or null if nothing was rendered.
+     */
+    private function render_date(int $elementid, int $studentid): ?string {
+        global $DB;
+
+        $el = new date_element($DB->get_record('customcert_elements', ['id' => $elementid]));
+        $content = null;
+        $pdf = $this->getMockBuilder(pdf::class)->onlyMethods(['writeHTMLCell'])->getMock();
+        $pdf->method('writeHTMLCell')->willReturnCallback(function (...$args) use (&$content) {
+            $content = $args[4];
+            return 0;
+        });
+        $pdf->AddPage();
+        $el->render($pdf, false, $DB->get_record('user', ['id' => $studentid]));
+
+        return $content;
+    }
+
+    /**
+     * Test the PDF shows the same activity grade date on the Date and Expiry elements whichever is rendered
+     * first, even though rendering the Date element recalculates a pending regrade.
+     */
+    public function test_activity_start_from_matches_date_element_with_pending_regrade(): void {
+        $this->resetAfterTest();
+        $this->setTimezone('UTC', 'UTC');
+
+        foreach ([true, false] as $expiryfirst) {
+            [$expiryid, $dateid, , $studentid, $source] = $this->create_pending_regrade_fixture();
+
+            if ($expiryfirst) {
+                $expiry = $this->render_expiry($expiryid, $studentid);
+                $date = $this->render_date($dateid, $studentid);
+            } else {
+                $date = $this->render_date($dateid, $studentid);
+                $expiry = $this->render_expiry($expiryid, $studentid);
+            }
+
+            $this->assertSame(element_helper::get_date_format_string($source, 'strftimedate'), $date);
+            $this->assertSame(
+                element_helper::get_date_format_string($source + (30 * DAYSECS), 'strftimedate'),
+                $expiry,
+                $expiryfirst ? 'Expiry rendered first' : 'Date rendered first'
+            );
+        }
+    }
+
+    /**
+     * Test reading the course grade date for expiry does not create a missing course grade item, as the
+     * verification page can be viewed by anyone with a certificate code.
+     */
+    public function test_course_grade_start_from_does_not_create_grade_item(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        [, $customcertid, $courseid, $studentid] = $this->create_issued_expiry(date_element::DATE_COURSE_GRADE);
+        $DB->delete_records('grade_grades', ['userid' => $studentid]);
+        $DB->delete_records('grade_items', ['courseid' => $courseid, 'itemtype' => 'course']);
+
+        $this->assertSame(0, element::get_expiry_date($customcertid, $studentid));
+        $this->assertSame('', element::get_expiry_html($customcertid, $studentid));
+        $this->assertSame(0, $DB->count_records('grade_items', ['courseid' => $courseid, 'itemtype' => 'course']));
+    }
+
+    /**
+     * Test the enrolment start date is the earliest of a user's enrolments.
+     */
+    public function test_start_from_enrolment_start_uses_earliest_enrolment(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        [, $customcertid, $courseid, $studentid] = $this->create_issued_expiry(date_element::DATE_ENROLMENT_START);
+        $earliest = strtotime('2025-01-10 09:00:00 UTC');
+        $later = strtotime('2025-06-10 09:00:00 UTC');
+
+        $DB->set_field('user_enrolments', 'timestart', $later, ['userid' => $studentid]);
+        $selfinstance = enrol_get_plugin('self')->add_instance($DB->get_record('course', ['id' => $courseid]));
+        $DB->insert_record('user_enrolments', (object)[
+            'enrolid' => $selfinstance,
+            'userid' => $studentid,
+            'status' => 0,
+            'timestart' => $earliest,
+            'timeend' => 0,
+            'timecreated' => $later,
+            'timemodified' => $later,
+        ]);
+        $this->assertSame(2, $DB->count_records('user_enrolments', ['userid' => $studentid]));
+
+        $this->assertSame($earliest + (30 * DAYSECS), element::get_expiry_date($customcertid, $studentid));
+
+        // A Date element showing the enrolment start on the same page uses the same enrolment.
+        $pageid = $DB->get_field('customcert_elements', 'pageid', ['element' => 'expiry']);
+        $record = (object)[
+            'name' => 'Date',
+            'element' => 'date',
+            'pageid' => $pageid,
+            'data' => json_encode(['dateitem' => date_element::DATE_ENROLMENT_START, 'dateformat' => 'strftimedate']),
+            'sequence' => element_helper::get_element_sequence((int)$pageid),
+            'timecreated' => time(),
+        ];
+        $record->id = $DB->insert_record('customcert_elements', $record);
+        $content = null;
+        $pdf = $this->getMockBuilder(pdf::class)->onlyMethods(['writeHTMLCell'])->getMock();
+        $pdf->method('writeHTMLCell')->willReturnCallback(function (...$args) use (&$content) {
+            $content = $args[4];
+            return 0;
+        });
+        $pdf->AddPage();
+        (new date_element($record))->render($pdf, false, $DB->get_record('user', ['id' => $studentid]));
+        $this->assertSame(element_helper::get_date_format_string($earliest, 'strftimedate'), $content);
+    }
+
+    /**
+     * Test the enrolment start treats only a zero timestart as unset, so a negative one can still be the earliest.
+     */
+    public function test_start_from_enrolment_start_with_negative_timestart(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        [, $customcertid, $courseid, $studentid] = $this->create_issued_expiry(date_element::DATE_ENROLMENT_START);
+        $later = strtotime('2025-06-10 09:00:00 UTC');
+
+        $DB->set_field('user_enrolments', 'timestart', $later, ['userid' => $studentid]);
+        $selfinstance = enrol_get_plugin('self')->add_instance($DB->get_record('course', ['id' => $courseid]));
+        $DB->insert_record('user_enrolments', (object)[
+            'enrolid' => $selfinstance,
+            'userid' => $studentid,
+            'status' => 0,
+            'timestart' => -100,
+            'timeend' => 0,
+            'timecreated' => $later + DAYSECS,
+            'timemodified' => $later,
+        ]);
+
+        $this->assertSame(-100 + (30 * DAYSECS), element::get_expiry_date($customcertid, $studentid));
+    }
+
+    /**
+     * Test each grade option of an activity with several grade items resolves to its own grade date.
+     */
+    public function test_activity_grade_options_resolve_to_their_own_grade(): void {
+        global $CFG, $DB, $PAGE;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->setTimezone('UTC', 'UTC');
+
+        require_once($CFG->dirroot . '/mod/customcert/includes/colourpicker.php');
+        MoodleQuickForm::registerElementType(
+            'customcert_colourpicker',
+            $CFG->dirroot . '/mod/customcert/includes/colourpicker.php',
+            'MoodleQuickForm_customcert_colourpicker'
+        );
+
+        [$elementid, $customcertid, $courseid, $studentid] = $this->create_issued_expiry('award');
+        $course = $DB->get_record('course', ['id' => $courseid]);
+        $workshop = $this->getDataGenerator()->create_module('workshop', ['course' => $courseid]);
+        $submission = grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'workshop',
+            'iteminstance' => $workshop->id, 'itemnumber' => 0]);
+        $assessment = grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'workshop',
+            'iteminstance' => $workshop->id, 'itemnumber' => 1]);
+        $this->assertNotEmpty($submission);
+        $this->assertNotEmpty($assessment);
+
+        $submissiondate = strtotime('2025-03-10 09:00:00 UTC');
+        $assessmentdate = strtotime('2025-04-20 09:00:00 UTC');
+        $this->insert_grade($submission, $studentid, $submissiondate);
+        $this->insert_grade($assessment, $studentid, $assessmentdate);
+
+        $PAGE->set_course($course);
+        $el = new element($this->make_record());
+        $mform = new MoodleQuickForm('expirytest', 'post', '');
+        $el->build_form($mform);
+        $options = [];
+        foreach ($mform->getElement('startfrom')->_options as $option) {
+            $options[(string)$option['attr']['value']] = $option['text'];
+        }
+
+        // The course module id identifies the first grade item, so the second has its own option.
+        $this->assertArrayHasKey((string)$workshop->cmid, $options);
+        $this->assertArrayHasKey('gradeitem:' . $assessment->id, $options);
+        $this->assertStringContainsString($submission->get_name(), $options[(string)$workshop->cmid]);
+        $this->assertStringContainsString($assessment->get_name(), $options['gradeitem:' . $assessment->id]);
+        $this->assertNotSame($options[(string)$workshop->cmid], $options['gradeitem:' . $assessment->id]);
+
+        $expected = [
+            (string)$workshop->cmid => $submissiondate + (30 * DAYSECS),
+            'gradeitem:' . $assessment->id => $assessmentdate + (30 * DAYSECS),
+        ];
+        foreach ($expected as $startfrom => $expiry) {
+            $startfrom = (string)$startfrom;
+            $payload = json_decode((string)$DB->get_field('customcert_elements', 'data', ['id' => $elementid]), true);
+            $payload['startfrom'] = $startfrom;
+            $DB->set_field('customcert_elements', 'data', json_encode($payload), ['id' => $elementid]);
+
+            $this->assertSame($expiry, element::get_expiry_date($customcertid, $studentid), $startfrom);
+        }
+    }
+
+    /**
+     * Test the start date options include the Date element's course and grade dates.
+     */
+    public function test_form_start_from_options(): void {
+        global $CFG, $PAGE;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        require_once($CFG->dirroot . '/mod/customcert/includes/colourpicker.php');
+        MoodleQuickForm::registerElementType(
+            'customcert_colourpicker',
+            $CFG->dirroot . '/mod/customcert/includes/colourpicker.php',
+            'MoodleQuickForm_customcert_colourpicker'
+        );
+
+        $course = $this->getDataGenerator()->create_course();
+        $manual = $this->getDataGenerator()->create_grade_item(['itemname' => 'Manual item', 'courseid' => $course->id]);
+        $PAGE->set_course($course);
+
+        $el = new element($this->make_record());
+        $mform = new MoodleQuickForm('expirytest', 'post', '');
+        $el->build_form($mform);
+
+        $values = array_column($mform->getElement('startfrom')->_options, 'attr');
+        $values = array_map(fn($attr) => (string)$attr['value'], $values);
+        $this->assertSame(['award', '-6', '-3', '0', 'gradeitem:' . $manual->id], $values);
+    }
+
+    /**
+     * Test a saved start date that is no longer offered stays selectable instead of defaulting to the award date.
+     */
+    public function test_form_keeps_unavailable_saved_start_from(): void {
+        global $CFG;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        require_once($CFG->dirroot . '/mod/customcert/includes/colourpicker.php');
+        MoodleQuickForm::registerElementType(
+            'customcert_colourpicker',
+            $CFG->dirroot . '/mod/customcert/includes/colourpicker.php',
+            'MoodleQuickForm_customcert_colourpicker'
+        );
+
+        foreach (['999999', 'gradeitem:0'] as $startfrom) {
+            $payload = ['dateitem' => '-8', 'dateformat' => 'strftimedate', 'startfrom' => $startfrom];
+            $el = new element($this->make_record(['data' => json_encode($payload)]));
+            $mform = new MoodleQuickForm('expirytest', 'post', '');
+            $el->build_form($mform);
+            $el->prepare_form($mform);
+
+            $this->assertSame([$startfrom], $mform->getElement('startfrom')->getValue());
+            $labels = array_column($mform->getElement('startfrom')->_options, 'text');
+            $this->assertContains(get_string('startfromunavailable', 'customcertelement_expiry'), $labels);
+        }
+    }
+
+    /**
+     * Test the course-independent start dates survive a template export and import.
+     */
+    public function test_export_import_start_from(): void {
+        $exporter = $this->make_exporter();
+
+        foreach (['-3', '-6', '0'] as $startfrom) {
+            $data = json_encode(['dateitem' => '-8', 'dateformat' => 'strftimedate', 'startfrom' => $startfrom,
+                'font' => 'times', 'fontsize' => 12, 'colour' => '#000000', 'width' => 0]);
+
+            $imported = json_decode($exporter->convert_for_import($exporter->export($data)), true);
+            $this->assertSame($startfrom, $imported['startfrom']);
+        }
+    }
+
+    /**
+     * Test a start date that is not an exported option, such as the Date element's completion value, imports as the award date.
+     */
+    public function test_import_unknown_start_from_uses_award(): void {
+        $exporter = $this->make_exporter();
+        $data = json_encode(['dateitem' => '-8', 'dateformat' => 'strftimedate', 'startfrom' => '-2',
+            'font' => 'times', 'fontsize' => 12, 'colour' => '#000000', 'width' => 0]);
+
+        $imported = json_decode($exporter->convert_for_import($exporter->export($data)), true);
+        $this->assertSame('award', $imported['startfrom']);
+    }
+
+    /**
+     * Test an activity or grade item start date is not imported as a different rule, as it belongs to another course.
+     */
+    public function test_import_activity_start_from_is_rejected(): void {
+        $exporter = $this->make_exporter();
+
+        foreach (['123', 'gradeitem:45', 'gradeitem:0'] as $startfrom) {
+            $data = json_encode(['dateitem' => '-8', 'dateformat' => 'strftimedate', 'startfrom' => $startfrom,
+                'font' => 'times', 'fontsize' => 12, 'colour' => '#000000', 'width' => 0]);
+
+            try {
+                $exporter->convert_for_import($exporter->export($data));
+                $this->fail('Expected the import of ' . $startfrom . ' to be rejected');
+            } catch (format_error $e) {
+                $this->assertSame(get_string('errorimportstartfrom', 'customcertelement_expiry'), $e->getMessage());
+            }
+        }
     }
 
     /**

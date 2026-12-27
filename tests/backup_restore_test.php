@@ -252,4 +252,117 @@ final class backup_restore_test extends restore_date_testcase {
 
         $this->assertEquals(0, (int)$restore('nsrestore2')->notifystudents);
     }
+
+    /**
+     * Create a certificate in a course with two Expiry elements: one starting from an assignment and one
+     * from a manual grade item.
+     *
+     * @param \stdClass $course The course.
+     * @return array The certificate record, and the saved start dates keyed by element id.
+     */
+    private function create_certificate_with_expiry_start_dates(\stdClass $course): array {
+        global $DB;
+
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $gradeitem = $this->getDataGenerator()->create_grade_item(['courseid' => $course->id, 'itemname' => 'Manual']);
+        $customcert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+
+        $templateid = (int)$DB->get_field('customcert', 'templateid', ['id' => $customcert->id], MUST_EXIST);
+        $pageid = (int)$DB->insert_record('customcert_pages', (object)[
+            'templateid' => $templateid,
+            'width' => 210,
+            'height' => 297,
+            'leftmargin' => 0,
+            'rightmargin' => 0,
+            'sequence' => 1,
+            'timecreated' => time(),
+            'timemodified' => time(),
+        ]);
+
+        $startdates = [];
+        foreach ([(string)$assign->cmid, 'gradeitem:' . $gradeitem->id] as $sequence => $startfrom) {
+            $elementid = (int)$DB->insert_record('customcert_elements', (object)[
+                'element' => 'expiry',
+                'pageid' => $pageid,
+                'name' => 'Expiry',
+                'data' => json_encode(['dateitem' => '-8', 'dateformat' => 'strftimedate', 'startfrom' => $startfrom]),
+                'posx' => 0,
+                'posy' => 0,
+                'refpoint' => 1,
+                'alignment' => 'L',
+                'sequence' => $sequence + 1,
+                'timecreated' => time(),
+                'timemodified' => time(),
+            ]);
+            $startdates[$elementid] = $startfrom;
+        }
+
+        return [$customcert, $startdates];
+    }
+
+    /**
+     * Get the saved start dates of the Expiry elements of a certificate, in element order.
+     *
+     * @param int $customcertid The certificate instance id.
+     * @return string[]
+     */
+    private function get_expiry_start_dates(int $customcertid): array {
+        global $DB;
+
+        $templateid = (int)$DB->get_field('customcert', 'templateid', ['id' => $customcertid], MUST_EXIST);
+        $sql = "SELECT e.id, e.data
+                  FROM {customcert_elements} e
+                  JOIN {customcert_pages} p ON p.id = e.pageid
+                 WHERE p.templateid = :templateid AND e.element = 'expiry'
+              ORDER BY e.sequence";
+        $startdates = [];
+        foreach ($DB->get_records_sql($sql, ['templateid' => $templateid]) as $element) {
+            $startdates[] = json_decode($element->data, true)['startfrom'];
+        }
+
+        return $startdates;
+    }
+
+    /**
+     * Duplicating a certificate only backs up that activity, so an Expiry start date that is an activity or
+     * a grade item of the same course keeps pointing at it.
+     */
+    public function test_duplicate_keeps_expiry_start_dates(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        [$customcert, $startdates] = $this->create_certificate_with_expiry_start_dates($course);
+
+        $newcm = \core_courseformat\formatactions::cm($course->id)->duplicate((int)$customcert->cmid);
+
+        $this->assertNotEquals($customcert->cmid, $newcm->id);
+        $this->assertSame(array_values($startdates), $this->get_expiry_start_dates((int)$newcm->instance));
+    }
+
+    /**
+     * Restoring a deleted certificate from the course recycle bin keeps the Expiry start dates, as the
+     * activity and grade item they refer to are still in the course.
+     */
+    public function test_recycle_bin_restore_keeps_expiry_start_dates(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('coursebinenable', 1, 'tool_recyclebin');
+
+        $course = $this->getDataGenerator()->create_course();
+        [$customcert, $startdates] = $this->create_certificate_with_expiry_start_dates($course);
+
+        \core_courseformat\formatactions::cm($course->id)->delete((int)$customcert->cmid);
+        $this->assertSame(0, $DB->count_records('customcert', ['course' => $course->id]));
+
+        $recyclebin = new \tool_recyclebin\course_bin($course->id);
+        $items = $recyclebin->get_items();
+        $this->assertCount(1, $items);
+        $recyclebin->restore_item(reset($items));
+
+        $restored = $DB->get_record('customcert', ['course' => $course->id], '*', MUST_EXIST);
+        $this->assertSame(array_values($startdates), $this->get_expiry_start_dates((int)$restored->id));
+    }
 }
