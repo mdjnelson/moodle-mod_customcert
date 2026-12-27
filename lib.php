@@ -296,3 +296,13 @@ function mod_customcert_get_language_to_use(
 function mod_customcert_apply_runtime_language(string $language): bool {
     return feature_callbacks::apply_runtime_language($language);
 }
+
+/**
+ * Restore a forced language override captured before applying a runtime language switch.
+ *
+ * @param string $forcelang The previous $SESSION->forcelang value, an empty string for none.
+ * @return void
+ */
+function mod_customcert_restore_runtime_language(string $forcelang): void {
+    feature_callbacks::restore_runtime_language($forcelang);
+}

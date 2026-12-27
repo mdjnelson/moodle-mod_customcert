@@ -213,4 +213,20 @@ class feature_callbacks {
 
         return false;
     }
+
+    /**
+     * Restore a forced language override captured before applying a runtime language switch.
+     *
+     * The override is not validated, unlike force_current_language(), which declines a language the site does not
+     * offer, such as one excluded by the language list, and would leave the switched language active.
+     *
+     * @param string $forcelang The previous $SESSION->forcelang value, an empty string for none.
+     * @return void
+     */
+    public static function restore_runtime_language(string $forcelang): void {
+        global $SESSION;
+
+        $SESSION->forcelang = $forcelang;
+        moodle_setlocale();
+    }
 }
