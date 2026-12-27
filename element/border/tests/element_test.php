@@ -131,6 +131,32 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * Data provider for the CSS colour the designer container is styled with.
+     *
+     * @return array
+     */
+    public static function render_html_colour_provider(): array {
+        return [
+            'six digit hex' => ['#336699', 'color: #336699;'],
+            'six digit hex without hash' => ['336699', 'color: #336699;'],
+            'three digit hex without hash' => ['369', 'color: #369;'],
+            'css colour name' => ['green', 'color: green;'],
+        ];
+    }
+
+    /**
+     * Test that render_html() styles the container with a valid CSS colour, even if the stored hex has no #.
+     *
+     * @param string $colour Stored colour.
+     * @param string $expected Expected CSS declaration.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_html_colour_provider')]
+    public function test_render_html_uses_a_valid_css_colour(string $colour, string $expected): void {
+        $el = new element($this->make_record(['data' => json_encode(['width' => 1, 'colour' => $colour])]));
+        $this->assertStringContainsString($expected, $el->render_html());
+    }
+
+    /**
      * Data provider for the line colour the PDF is drawn with.
      *
      * Each case is the stored colour, the PDF operator that draws the lines in it, and the spot colour
@@ -150,6 +176,8 @@ final class element_test extends advanced_testcase {
             'spot colour all' => ['all', '/CS1 CS 1.000000 SCN', $all],
             'six digit hex' => ['#336699', $rgb, null],
             'three digit hex' => ['#369', $rgb, null],
+            'six digit hex without hash' => ['336699', $rgb, null],
+            'three digit hex without hash' => ['369', $rgb, null],
             'css colour name' => ['green', '0.000000 0.501961 0.000000 RG', null],
             'css colour name with capital' => ['Green', '0.000000 0.501961 0.000000 RG', null],
             'rgb function' => ['rgb(51,102,153)', $rgb, null],
