@@ -218,7 +218,7 @@ final class certificate_issue_service {
             debugging('Certificate issued notification failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
         } finally {
             if ($previousforcelang !== null) {
-                force_current_language($previousforcelang);
+                mod_customcert_restore_runtime_language($previousforcelang);
             }
         }
     }

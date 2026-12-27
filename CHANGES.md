@@ -13,6 +13,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Fixed the Date element showing a blank date, and a PHP warning, for the enrolment start date when an enrolment has no explicit start date. It now falls back to the enrolment creation date (#1312).
 - Fixed PDF generation failing when a colour is a TCPDF spot colour name such as key. A colour of none is now drawn in grey, and rgb(), rgba() and cmyk() text colours now render in the intended colour (#1307).
 - Fixed hex colours entered without a leading # (such as 336699) being drawn in grey in certificate PDFs and ignored in the reposition elements preview. The colour is now drawn as entered, so existing certificates that use such a value change from grey to the chosen colour (#1318).
+- Fixed certificate emails ignoring the student's preferred language when neither the course nor the certificate forces a language (#1313).
 
 ## [5.3.7] - 2026-12-23
 
