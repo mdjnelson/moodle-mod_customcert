@@ -524,5 +524,28 @@ function xmldb_customcert_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122600, 'customcert');
     }
 
+    if ($oldversion < 2026122601) {
+        // Code generation method is now chosen per activity (#1293). Existing activities keep the method they
+        // have been using, which is the current site setting. The checkpoint is set before the field is added and
+        // cleared once the activities are initialised, so an interrupted run is completed on retry, while a
+        // repeated run that finds no checkpoint cannot overwrite a method chosen since.
+        $checkpoint = 'codegenerationmethodpending';
+        $table = new xmldb_table('customcert');
+        $field = new xmldb_field('codegenerationmethod', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'keeplocalcopy');
+        if (!$dbman->field_exists($table, $field)) {
+            set_config($checkpoint, 1, 'mod_customcert');
+            $dbman->add_field($table, $field);
+        }
+
+        if (get_config('mod_customcert', $checkpoint)) {
+            // Only exactly the hyphens method selects it, anything else was issued as alphanumeric.
+            $method = get_config('customcert', 'codegenerationmethod') === '1' ? 1 : 0;
+            $DB->set_field('customcert', 'codegenerationmethod', $method);
+            unset_config($checkpoint, 'mod_customcert');
+        }
+
+        upgrade_mod_savepoint(true, 2026122601, 'customcert');
+    }
+
     return true;
 }

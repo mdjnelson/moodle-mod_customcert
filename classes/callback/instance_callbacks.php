@@ -25,6 +25,7 @@
 namespace mod_customcert\callback;
 
 use mod_customcert\event\issue_deleted;
+use mod_customcert\service\certificate_issue_service;
 use mod_customcert\service\email_customisation;
 use mod_customcert\service\form_service;
 use mod_customcert\service\issue_repository;
@@ -56,6 +57,7 @@ class instance_callbacks {
 
         $data->templateid = $template->get_id();
         $data->protection = form_service::set_protection($data);
+        $data->codegenerationmethod ??= certificate_issue_service::get_default_code_generation_method();
         $data->timecreated = time();
         $data->timemodified = $data->timecreated;
         $data->id = $DB->insert_record('customcert', $data);

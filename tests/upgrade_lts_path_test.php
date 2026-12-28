@@ -163,6 +163,107 @@ final class upgrade_lts_path_test extends advanced_testcase {
     }
 
     /**
+     * Data provider of the site setting at upgrade and the method existing activities are given.
+     *
+     * @return array
+     */
+    public static function codegenerationmethod_provider(): array {
+        return [
+            'alphanumeric' => ['0', 0],
+            'hyphens' => ['1', 1],
+            'invalid' => ['7', 0],
+            'leading zero' => ['01', 0],
+            'decimal' => ['1.5', 0],
+            'trailing text' => ['1junk', 0],
+            'missing' => [null, 0],
+        ];
+    }
+
+    /**
+     * Existing activities are given the code generation method that the site setting selects at upgrade, so
+     * they keep issuing the codes they did, and the setting is not changed.
+     *
+     * @param string|null $setting The site setting.
+     * @param int $expected The method given to existing activities.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('codegenerationmethod_provider')]
+    public function test_codegenerationmethod_upgrade_step_initialises_existing_activities(?string $setting, int $expected): void {
+        global $CFG, $DB;
+
+        $course = $this->getDataGenerator()->create_course();
+        $first = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+        $second = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+        $dbman = $DB->get_manager();
+        $dbman->drop_field(new xmldb_table('customcert'), new xmldb_field('codegenerationmethod'));
+        if ($setting === null) {
+            unset_config('codegenerationmethod', 'customcert');
+        } else {
+            set_config('codegenerationmethod', $setting, 'customcert');
+        }
+        set_config('version', 2026122600, 'mod_customcert');
+
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/customcert/db/upgrade.php');
+        $this->run_customcert_upgrade(2026122600);
+
+        $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('codegenerationmethod')));
+        foreach ([$first, $second] as $customcert) {
+            $this->assertSame($expected, (int)$DB->get_field('customcert', 'codegenerationmethod', ['id' => $customcert->id]));
+        }
+        $this->assertSame($setting ?? false, get_config('customcert', 'codegenerationmethod'));
+        $this->assertFalse(get_config('mod_customcert', 'codegenerationmethodpending'));
+    }
+
+    /**
+     * An upgrade interrupted after adding the field is completed when retried, giving existing activities the
+     * method of the site setting rather than the field's default.
+     */
+    public function test_codegenerationmethod_upgrade_step_completes_after_interruption(): void {
+        global $CFG, $DB;
+
+        $course = $this->getDataGenerator()->create_course();
+        $customcert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+        // The state left by a failure after the field was added, and before the activities were initialised.
+        set_config('codegenerationmethodpending', 1, 'mod_customcert');
+        set_config('codegenerationmethod', '1', 'customcert');
+        $this->assertSame(0, (int)$DB->get_field('customcert', 'codegenerationmethod', ['id' => $customcert->id]));
+        set_config('version', 2026122600, 'mod_customcert');
+
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/customcert/db/upgrade.php');
+        $this->run_customcert_upgrade(2026122600);
+
+        $this->assertSame(1, (int)$DB->get_field('customcert', 'codegenerationmethod', ['id' => $customcert->id]));
+        $this->assertFalse(get_config('mod_customcert', 'codegenerationmethodpending'));
+
+        // Running it again does not change a method chosen since.
+        $DB->set_field('customcert', 'codegenerationmethod', 0, ['id' => $customcert->id]);
+        set_config('version', 2026122600, 'mod_customcert');
+        $this->run_customcert_upgrade(2026122600);
+        $this->assertSame(0, (int)$DB->get_field('customcert', 'codegenerationmethod', ['id' => $customcert->id]));
+    }
+
+    /**
+     * The code generation method upgrade step can be repeated without overwriting a method chosen since.
+     */
+    public function test_codegenerationmethod_upgrade_step_is_idempotent(): void {
+        global $CFG, $DB;
+
+        set_config('codegenerationmethod', '0', 'customcert');
+        $customcert = $this->getDataGenerator()->create_module('customcert', [
+            'course' => $this->getDataGenerator()->create_course()->id,
+            'codegenerationmethod' => 1,
+        ]);
+        set_config('version', 2026122600, 'mod_customcert');
+
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/customcert/db/upgrade.php');
+        $this->run_customcert_upgrade(2026122600);
+
+        $this->assertSame(1, (int)$DB->get_field('customcert', 'codegenerationmethod', ['id' => $customcert->id]));
+    }
+
+    /**
      * Run the upgrade while suppressing incidental CLI output from subplugin removal,
      * which would otherwise mark the test risky.
      *
@@ -338,6 +439,11 @@ final class upgrade_lts_path_test extends advanced_testcase {
             $dbman->drop_field($certtable, $keeplocalcopy);
         }
 
+        $codegenerationmethod = new xmldb_field('codegenerationmethod');
+        if ($dbman->field_exists($certtable, $codegenerationmethod)) {
+            $dbman->drop_field($certtable, $codegenerationmethod);
+        }
+
         $issuestable = new xmldb_table('customcert_issues');
         $studentemailed = new xmldb_field('studentemailed');
         if ($dbman->field_exists($issuestable, $studentemailed)) {
@@ -462,6 +568,7 @@ final class upgrade_lts_path_test extends advanced_testcase {
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('completionemailed')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('issueautomatically')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('keeplocalcopy')));
+        $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('codegenerationmethod')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert_issues'), new xmldb_field('studentemailed')));
     }
 
@@ -510,6 +617,7 @@ final class upgrade_lts_path_test extends advanced_testcase {
         $this->assertSame(0, (int)$cert->completionemailed);
         $this->assertSame(0, (int)$cert->issueautomatically);
         $this->assertSame(0, (int)$cert->keeplocalcopy);
+        $this->assertSame(0, (int)$cert->codegenerationmethod);
 
         $issue = $DB->get_record('customcert_issues', ['id' => $issueid], '*', MUST_EXIST);
         // Studentemailed is nullable with no default: pre-existing issues stay NULL.

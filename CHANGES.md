@@ -34,6 +34,9 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
   `{COURSE_FULL_NAME}`, `{COURSE_SHORT_NAME}` and `{CERTIFICATE_LINK}`. A value set for the activity (needs the new
   `mod/customcert:manageemailmessages` capability) is used before the site-wide value, which is used before
   the existing language strings, so emails are unchanged when nothing is set (#1303).
+- Added a Code generation method setting to each certificate activity. The site setting is now the default for
+  new certificates, and existing certificates keep the method in use on upgrade. New codes use the certificate's
+  method whether or not it has a Code element, and codes already issued are unchanged (#1293).
 
 ### Changed
 
