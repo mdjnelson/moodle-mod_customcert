@@ -160,8 +160,9 @@ final class certificate_email_service {
         $emailothers = !empty($customcert->emailothers) && !$recipientsemailed;
 
         // Act as the recipient, including for the completion reevaluation when no one is emailed. A different user is
-        // set up without their language, which is only applied to their own email, so that the shared values and other
-        // addresses keep the site language. The current user is kept as is, along with their language.
+        // set up without their language, which is only applied to their own email. The email names are formatted per
+        // recipient, after their language is applied, while the attachment filename and the other addresses keep the
+        // original effective language. The current user is kept as is, along with their language.
         $sessionuser = clone $user;
         $sessionuser->lang = '';
         cron::setup_user($sessionuser);
@@ -181,29 +182,20 @@ final class certificate_email_service {
         $context = context::instance_by_id($customcert->contextid);
         $userfrom = \core_user::get_noreply_user();
 
-        $courseshortname = format_string($customcert->courseshortname, true, ['context' => $context]);
-        $coursefullname = format_string($customcert->coursefullname, true, ['context' => $context]);
-        $certificatename = format_string($customcert->name, true, ['context' => $context]);
-
-        $info = new stdClass();
-        $info->coursename = $courseshortname;
-        $info->courseshortname = $courseshortname;
-        $info->coursefullname = $coursefullname;
-        $info->certificatename = $certificatename;
-
         $page = new moodle_page();
         $htmlrenderer = $page->get_renderer('mod_customcert', 'email', 'htmlemail');
         $textrenderer = $page->get_renderer('mod_customcert', 'email', 'textemail');
 
         $originalforcelang = $SESSION->forcelang ?? '';
         $userfullname = fullname($user);
-        $info->userfullname = $userfullname;
 
         $templaterecord = $this->templaterepo->get_by_id_or_fail((int)$customcert->templateid);
         $template = template::from_record($templaterecord);
         $filecontents = $this->pdfservice->generate_email_attachment($template, (int)$user->id, $issueid);
 
-        $filename = $courseshortname . '_' . $certificatename;
+        // The filename keeps the names in the original language, not each recipient's.
+        $filename = format_string($customcert->courseshortname, true, ['context' => $context]) . '_' .
+            format_string($customcert->name, true, ['context' => $context]);
         $filename = \core_text::entities_to_utf8($filename);
         $filename = strip_tags($filename);
         $filename = rtrim($filename, '.');
@@ -220,14 +212,7 @@ final class certificate_email_service {
             $recipientlang = mod_customcert_get_language_to_use($customcert, $user, $customcert->courselang ?? null);
             $switched = mod_customcert_apply_runtime_language($recipientlang);
             try {
-                $renderable = new email_certificate(
-                    true,
-                    $userfullname,
-                    $courseshortname,
-                    $coursefullname,
-                    $certificatename,
-                    $context->instanceid
-                );
+                [$info, $renderable] = $this->prepare_email(true, $customcert, $context, $userfullname);
 
                 $subject = get_string('emailstudentsubject', 'customcert', $info);
                 $message = $textrenderer->render($renderable);
@@ -257,19 +242,11 @@ final class certificate_email_service {
                 return download_access::can_view_user_certificate($cm, (int)$teacher->id, (int)$user->id);
             });
 
-            $renderable = new email_certificate(
-                false,
-                $userfullname,
-                $courseshortname,
-                $coursefullname,
-                $certificatename,
-                $context->instanceid
-            );
-
             foreach ($teachers as $teacher) {
                 $recipientlang = mod_customcert_get_language_to_use($customcert, $teacher, $customcert->courselang ?? null);
                 $switched = mod_customcert_apply_runtime_language($recipientlang);
                 try {
+                    [$info, $renderable] = $this->prepare_email(false, $customcert, $context, $userfullname);
                     $subject = get_string('emailnonstudentsubject', 'customcert', $info);
                     $message = $textrenderer->render($renderable);
                     $messagehtml = $htmlrenderer->render($renderable);
@@ -295,14 +272,7 @@ final class certificate_email_service {
             foreach ($others as $email) {
                 $email = trim($email);
                 if (validate_email($email)) {
-                    $renderable = new email_certificate(
-                        false,
-                        $userfullname,
-                        $courseshortname,
-                        $coursefullname,
-                        $certificatename,
-                        $context->instanceid
-                    );
+                    [$info, $renderable] = $this->prepare_email(false, $customcert, $context, $userfullname);
 
                     $subject = get_string('emailnonstudentsubject', 'customcert', $info);
                     $message = $textrenderer->render($renderable);
@@ -325,6 +295,39 @@ final class certificate_email_service {
         }
 
         $this->record_processed($customcert, $issueid, (int)$user->id, $alreadyprocessed, $attemptedstudentsend, $senttostudent);
+    }
+
+    /**
+     * Format the course and certificate names in the current language, for an email.
+     *
+     * @param bool $isstudent Whether the email is for the student.
+     * @param stdClass $customcert
+     * @param context $context
+     * @param string $userfullname
+     * @return array The subject string parameters and the email renderable.
+     */
+    private function prepare_email(bool $isstudent, stdClass $customcert, context $context, string $userfullname): array {
+        $courseshortname = format_string($customcert->courseshortname, true, ['context' => $context]);
+        $coursefullname = format_string($customcert->coursefullname, true, ['context' => $context]);
+        $certificatename = format_string($customcert->name, true, ['context' => $context]);
+
+        $info = new stdClass();
+        $info->coursename = $courseshortname;
+        $info->courseshortname = $courseshortname;
+        $info->coursefullname = $coursefullname;
+        $info->certificatename = $certificatename;
+        $info->userfullname = $userfullname;
+
+        $renderable = new email_certificate(
+            $isstudent,
+            $userfullname,
+            $courseshortname,
+            $coursefullname,
+            $certificatename,
+            $context->instanceid
+        );
+
+        return [$info, $renderable];
     }
 
     /**
