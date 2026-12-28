@@ -70,17 +70,18 @@ final class certificate_email_language_test extends advanced_testcase {
             }
         }
         $this->install_fake_languages(self::LANGUAGES);
+        $names = '{$a->courseshortname} {$a->coursefullname} {$a->certificatename}';
         foreach (self::LANGUAGES as $code) {
             $strings = [
-                'emailstudentsubject' => "[$code] student subject {\$a->certificatename}",
+                'emailstudentsubject' => "[$code] student subject {\$a->coursefullname}: {\$a->certificatename}",
                 'emailstudentgreeting' => "[$code] student greeting",
-                'emailstudentbody' => "[$code] student html body",
-                'emailstudentbodyplaintext' => "[$code] student body",
+                'emailstudentbody' => "[$code] student html body $names",
+                'emailstudentbodyplaintext' => "[$code] student body $names",
                 'emailstudentfooter' => "[$code] student footer",
-                'emailnonstudentsubject' => "[$code] other subject {\$a->certificatename}",
+                'emailnonstudentsubject' => "[$code] other subject {\$a->coursefullname}: {\$a->certificatename}",
                 'emailnonstudentgreeting' => "[$code] other greeting",
-                'emailnonstudentbody' => "[$code] other html body",
-                'emailnonstudentbodyplaintext' => "[$code] other body",
+                'emailnonstudentbody' => "[$code] other html body $names",
+                'emailnonstudentbodyplaintext' => "[$code] other body $names",
                 'emailnonstudentfooter' => "[$code] other footer",
             ];
             $contents = "<?php\n";
@@ -341,21 +342,206 @@ final class certificate_email_language_test extends advanced_testcase {
     }
 
     /**
-     * Shared names are formatted in the original language, not the student's, for recipients in another language.
+     * Get a multilingual value with the language code in each translation.
+     *
+     * @param string $base The text before the language code.
+     * @return string
      */
-    public function test_shared_names_formatted_in_original_language(): void {
-        global $DB;
+    private function multilang_value(string $base): string {
+        $value = '';
+        foreach (['en', ...self::LANGUAGES] as $code) {
+            $value .= '<span lang="' . $code . '" class="multilang">' . $base . ' ' . $code . '</span>';
+        }
 
+        return $value;
+    }
+
+    /**
+     * Create a certificate with multilingual course and certificate names, and a student in it.
+     *
+     * @param array $courseoptions Course options.
+     * @param array $certoptions Certificate options.
+     * @param string $studentlang The student's preferred language.
+     * @return array [customcert, course, student]
+     */
+    private function create_multilang_certificate(array $courseoptions, array $certoptions, string $studentlang): array {
         filter_set_global_state('multilang', TEXTFILTER_ON);
         filter_set_applies_to_strings('multilang', 1);
-        $name = '<span lang="en" class="multilang">English name</span><span lang="es" class="multilang">Nombre</span>';
-        [$customcert, $course, $student] = $this->create_certificate([], ['name' => $name, 'emailteachers' => 1], 'es');
-        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher', ['lang' => 'fr']);
+
+        return $this->create_certificate(
+            $courseoptions + [
+                'shortname' => $this->multilang_value('Short'),
+                'fullname' => $this->multilang_value('Full'),
+            ],
+            $certoptions + ['name' => $this->multilang_value('Cert')],
+            $studentlang
+        );
+    }
+
+    /**
+     * Assert that the names in the subject and in the HTML and plain text messages are in the language.
+     *
+     * @param string $code The language code of the names expected, and not of the others.
+     * @param stdClass $email
+     * @param string $kind The kind of email, student or other.
+     */
+    private function assert_names_language(string $code, stdClass $email, string $kind): void {
+        $html = $this->get_html_part($email);
+        // External addresses are sent plain text only, with no HTML part.
+        if ($email->to === 'other@example.com') {
+            $this->assertNull($html, 'The external address email has no HTML part');
+        } else {
+            $this->assertNotNull($html, 'The email has an HTML part');
+        }
+        $this->assertSame(
+            1,
+            preg_match('/Content-Type: text\/plain[^\r\n]*\R(?:[^\r\n]+\R)*\R(.*?)\R--/s', $email->body, $matches),
+            'The email has a plain text part'
+        );
+        $text = quoted_printable_decode($matches[1]);
+        $parts = ['subject' => $email->subject, 'text' => $text] + ($html === null ? [] : ['html' => $html]);
+        foreach ($parts as $part => $content) {
+            $content = preg_replace('/\s+/', ' ', $content);
+            // The English strings do not include the course short name.
+            $bases = $code === 'en' ? ['Cert', 'Full'] : ['Cert', 'Short', 'Full'];
+            foreach ($part === 'subject' ? ['Cert', 'Full'] : $bases as $base) {
+                foreach (['en', ...self::LANGUAGES] as $other) {
+                    $this->assertSame(
+                        $other === $code,
+                        str_contains($content, "$base $other"),
+                        "The $part has the $base name in $other: $content"
+                    );
+                }
+            }
+        }
+        if ($code !== 'en') {
+            $this->assertStringContainsString("[$code] $kind", $email->subject);
+        }
+    }
+
+    /**
+     * The names in the student email are in the language resolved for the student.
+     *
+     * @param string $certlang The activity language.
+     * @param string $courselang The course language.
+     * @param string $studentlang The student's preferred language.
+     * @param string|null $expected The language code expected, or null for the site language.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('student_language_provider')]
+    public function test_student_email_names_in_resolved_language(
+        string $certlang,
+        string $courselang,
+        string $studentlang,
+        ?string $expected
+    ): void {
+        [$customcert, , $student] = $this->create_multilang_certificate(
+            ['lang' => $courselang],
+            ['language' => $certlang],
+            $studentlang
+        );
 
         $emails = $this->issue_and_send($customcert, $student);
 
-        $this->assertSame('[fr] other subject English name', $emails[$teacher->email]->subject);
-        $this->assertStringContainsString('_English name.pdf', $emails[$teacher->email]->body);
+        $this->assertSame([$student->email], array_keys($emails));
+        $this->assert_names_language($expected ?? 'en', $emails[$student->email], 'student');
+    }
+
+    /**
+     * Each recipient gets the names in their own language, and the language is restored between recipients.
+     */
+    public function test_names_in_each_recipients_language(): void {
+        global $SESSION;
+
+        [$customcert, $course, $student] = $this->create_multilang_certificate(
+            [],
+            ['emailteachers' => 1, 'emailothers' => 'other@example.com'],
+            'es'
+        );
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher', ['lang' => 'fr']);
+        $otherteacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher', ['lang' => 'de']);
+
+        $emails = $this->issue_and_send($customcert, $student);
+
+        $this->assertEqualsCanonicalizing(
+            [$student->email, $teacher->email, $otherteacher->email, 'other@example.com'],
+            array_keys($emails)
+        );
+        $this->assert_names_language('es', $emails[$student->email], 'student');
+        $this->assert_names_language('fr', $emails[$teacher->email], 'other');
+        $this->assert_names_language('de', $emails[$otherteacher->email], 'other');
+        // The external address has no language, so it keeps the one in effect after the others are restored.
+        $this->assert_names_language('en', $emails['other@example.com'], 'other');
+        $this->assertSame('en', current_language());
+        $this->assertEmpty($SESSION->forcelang ?? '');
+    }
+
+    /**
+     * A forced activity or course language applies to the names for a teacher, over their own language.
+     *
+     * @param string $certlang The activity language.
+     * @param string $courselang The course language.
+     * @param string $expected The language code expected.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(['fr', 'de', 'fr'], 'Activity language')]
+    #[\PHPUnit\Framework\Attributes\TestWith(['', 'de', 'de'], 'Course language')]
+    public function test_teacher_names_in_forced_language(string $certlang, string $courselang, string $expected): void {
+        [$customcert, $course, $student] = $this->create_multilang_certificate(
+            ['lang' => $courselang],
+            ['language' => $certlang, 'emailstudents' => 0, 'emailteachers' => 1],
+            'es'
+        );
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher', ['lang' => 'es']);
+
+        $emails = $this->issue_and_send($customcert, $student);
+
+        $this->assertSame([$teacher->email], array_keys($emails));
+        $this->assert_names_language($expected, $emails[$teacher->email], 'other');
+    }
+
+    /**
+     * An external address keeps the language in effect, including one forced before sending.
+     */
+    public function test_external_address_names_in_effective_language(): void {
+        [$customcert, , $student] = $this->create_multilang_certificate(
+            [],
+            ['emailstudents' => 0, 'emailothers' => 'other@example.com'],
+            'es'
+        );
+        $this->setUser($student);
+        force_current_language('de');
+
+        $emails = $this->issue_and_send($customcert, $student);
+
+        $this->assertSame(['other@example.com'], array_keys($emails));
+        $this->assert_names_language('de', $emails['other@example.com'], 'other');
+    }
+
+    /**
+     * The attachment filename keeps the names in the original language, not each recipient's.
+     *
+     * @param string $forcedlang The language forced before sending, or an empty string for none.
+     * @param string $expected The language code of the names expected in the filename.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(['', 'en'], 'No forced language')]
+    #[\PHPUnit\Framework\Attributes\TestWith(['de', 'de'], 'Forced language')]
+    public function test_attachment_filename_in_original_language(string $forcedlang, string $expected): void {
+        [$customcert, $course, $student] = $this->create_multilang_certificate(
+            [],
+            ['emailteachers' => 1, 'emailothers' => 'other@example.com'],
+            'es'
+        );
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher', ['lang' => 'fr']);
+        if ($forcedlang !== '') {
+            $this->setUser($student);
+            force_current_language($forcedlang);
+        }
+
+        $emails = $this->issue_and_send($customcert, $student);
+
+        $this->assertEqualsCanonicalizing([$student->email, $teacher->email, 'other@example.com'], array_keys($emails));
+        foreach ($emails as $email) {
+            $this->assertStringContainsString("Short {$expected}_Cert {$expected}.pdf", $email->body);
+        }
     }
 
     /**
