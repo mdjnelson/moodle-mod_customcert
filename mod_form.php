@@ -22,6 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use mod_customcert\service\certificate_issue_service;
 use mod_customcert\service\email_customisation;
 use mod_customcert\service\form_service;
 use mod_customcert\service\pdf_generation_service;
@@ -73,6 +74,22 @@ class mod_customcert_mod_form extends moodleform_mod {
         $mform->setType('customfilenamepattern', PARAM_TEXT);
         $mform->addHelpButton('customfilenamepattern', 'customfilenamepattern', 'customcert');
         $mform->disabledIf('customfilenamepattern', 'usecustomfilename', 'notchecked');
+
+        $codegenerationmethods = [
+            certificate_issue_service::CODE_METHOD_UPPER_LOWER_DIGITS =>
+                get_string('codegenerationmethod_upperlowerdigits', 'customcert'),
+            certificate_issue_service::CODE_METHOD_DIGITS_WITH_HYPHENS =>
+                get_string('codegenerationmethod_digitshyphens', 'customcert'),
+        ];
+        $mform->addElement(
+            'select',
+            'codegenerationmethod',
+            get_string('codegenerationmethod', 'customcert'),
+            $codegenerationmethods
+        );
+        $mform->setDefault('codegenerationmethod', certificate_issue_service::get_default_code_generation_method());
+        $mform->addHelpButton('codegenerationmethod', 'codegenerationmethod', 'customcert');
+        $mform->setType('codegenerationmethod', PARAM_INT);
 
         $mform->addElement('selectyesno', 'keeplocalcopy', get_string('keeplocalcopy', 'customcert'));
         $mform->setDefault('keeplocalcopy', get_config('customcert', 'keeplocalcopy'));

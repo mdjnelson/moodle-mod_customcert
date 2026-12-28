@@ -31,6 +31,7 @@ use mod_customcert\element\persistable_element_interface;
 use mod_customcert\element\renderable_element_interface;
 use mod_customcert\service\certificate_issue_service;
 use mod_customcert\service\certificate_repository;
+use dml_missing_record_exception;
 use MoodleQuickForm;
 use mod_customcert\element\stylable_payload;
 use mod_customcert\element_helper;
@@ -55,7 +56,7 @@ class element extends base_element implements
     #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
         if ($preview) {
-            $code = (certificate_issue_service::create())->generate_code();
+            $code = $this->generate_preview_code();
         } else {
             $customcert = (new certificate_repository())->get_by_page_id_or_fail($this->get_pageid());
             $issue = element_helper::get_issue_for_rendering((int)$customcert->id, (int)$user->id);
@@ -67,9 +68,25 @@ class element extends base_element implements
 
     #[\Override]
     public function render_html(): string {
-        $code = (certificate_issue_service::create())->generate_code();
+        $code = $this->generate_preview_code();
 
         return element_helper::render_html_content($this, $code);
+    }
+
+    /**
+     * Generates a sample code using the method of the activity this element belongs to, or the site default when the
+     * template has no activity. Nothing is persisted.
+     *
+     * @return string
+     */
+    private function generate_preview_code(): string {
+        try {
+            $certificateid = (int)(new certificate_repository())->get_by_page_id_or_fail($this->get_pageid())->id;
+        } catch (dml_missing_record_exception) {
+            $certificateid = null;
+        }
+
+        return (certificate_issue_service::create())->generate_code($certificateid);
     }
 
     /**

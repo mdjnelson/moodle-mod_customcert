@@ -76,7 +76,8 @@ class mod_customcert_generator extends testing_module_generator {
         return (int) $DB->insert_record('customcert_issues', (object) [
             'customcertid' => $cm->instance,
             'userid' => $record->userid,
-            'code' => $record->code ?? \mod_customcert\service\certificate_issue_service::create()->generate_code(),
+            'code' => $record->code
+                ?? \mod_customcert\service\certificate_issue_service::create()->generate_code((int)$cm->instance),
             'timecreated' => $record->timecreated ?? time(),
             'emailed' => $record->emailed ?? 0,
             'studentemailed' => $record->studentemailed ?? 0,

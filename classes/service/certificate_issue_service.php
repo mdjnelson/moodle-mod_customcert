@@ -42,6 +42,12 @@ final class certificate_issue_service {
      */
     private const int LOCK_TIMEOUT = 60;
 
+    /** Random upper and lower case letters and digits, e.g. 6aOdbLEuoC. */
+    public const int CODE_METHOD_UPPER_LOWER_DIGITS = 0;
+
+    /** Digits separated by hyphens, e.g. 0123-4567-8901. */
+    public const int CODE_METHOD_DIGITS_WITH_HYPHENS = 1;
+
     /**
      * @var \moodle_database
      */
@@ -121,7 +127,7 @@ final class certificate_issue_service {
             $issue = new stdClass();
             $issue->userid = $userid;
             $issue->customcertid = $certificateid;
-            $issue->code = $this->generate_code();
+            $issue->code = $this->generate_code($certificateid);
             $issue->emailed = 0;
             // Explicit 0 (retryable), not NULL, which is reserved for issues predating this field.
             $issue->studentemailed = 0;
@@ -224,19 +230,38 @@ final class certificate_issue_service {
     }
 
     /**
-     * Generates an unused code of random letters and numbers.
+     * Gets the site default code generation method, which new activities start with.
      *
+     * @return int One of the CODE_METHOD_* constants. Anything other than exactly the hyphens method, such as a
+     *     missing or malformed setting, gives the upper/lower/digits method.
+     */
+    public static function get_default_code_generation_method(): int {
+        $method = get_config('customcert', 'codegenerationmethod');
+
+        return $method === (string)self::CODE_METHOD_DIGITS_WITH_HYPHENS
+            ? self::CODE_METHOD_DIGITS_WITH_HYPHENS
+            : self::CODE_METHOD_UPPER_LOWER_DIGITS;
+    }
+
+    /**
+     * Generates an unused code.
+     *
+     * @param int|null $certificateid The certificate whose code generation method to use, or null for the site default.
      * @return string
      * @throws \moodle_exception If a unique code cannot be generated after the maximum number of attempts.
      */
-    public function generate_code(): string {
-        $method = get_config('customcert', 'codegenerationmethod');
+    public function generate_code(?int $certificateid = null): string {
+        $method = null;
+        if ($certificateid !== null) {
+            $stored = $this->db->get_field('customcert', 'codegenerationmethod', ['id' => $certificateid]);
+            $method = $stored === false ? null : (int)$stored;
+        }
+        $method ??= self::get_default_code_generation_method();
 
         $maxattempts = 10;
         for ($i = 0; $i < $maxattempts; $i++) {
             $code = match ($method) {
-                '0' => $this->generate_code_upper_lower_digits(),
-                '1' => $this->generate_code_digits_with_hyphens(),
+                self::CODE_METHOD_DIGITS_WITH_HYPHENS => $this->generate_code_digits_with_hyphens(),
                 default => $this->generate_code_upper_lower_digits(),
             };
             if (!$this->db->record_exists('customcert_issues', ['code' => $code])) {

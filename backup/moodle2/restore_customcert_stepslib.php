@@ -23,6 +23,7 @@
  */
 
 use mod_customcert\local\upgrade\row_migrator;
+use mod_customcert\service\certificate_issue_service;
 use mod_customcert\service\certificate_storage_service;
 use mod_customcert\service\email_customisation;
 
@@ -63,6 +64,8 @@ class restore_customcert_activity_structure_step extends restore_activity_struct
 
         $data = (object) $data;
         $data->course = $this->get_courseid();
+        // Backups from before the method was chosen per activity use the destination site's default.
+        $data->codegenerationmethod ??= certificate_issue_service::get_default_code_generation_method();
         $data->timecreated = $this->apply_date_offset($data->timecreated);
         $data->timemodified = $this->apply_date_offset($data->timemodified);
 

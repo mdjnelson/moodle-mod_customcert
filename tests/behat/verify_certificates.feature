@@ -36,6 +36,22 @@ Feature: Being able to verify that a certificate is valid or not
     And I should see "Not verified"
     And I verify the "Custom certificate 1" certificate for the user "student1"
 
+  Scenario: Verify a certificate after the code generation method of the activity changes
+    And I log in as "student1"
+    And I am on "Course 1" course homepage
+    And I follow "Custom certificate 1"
+    And I press "View certificate"
+    And I log out
+    And I am on the "Custom certificate 1" "customcert activity editing" page logged in as admin
+    And I set the field "codegenerationmethod" to "0123-4567-8901 (Digits with hyphens)"
+    And I press "Save and display"
+    And I log out
+    And I log in as "teacher1"
+    And I am on "Course 1" course homepage
+    And I follow "Custom certificate 1"
+    And I navigate to "Verify certificate" in current page administration
+    And I verify the "Custom certificate 1" certificate for the user "student1"
+
   Scenario: Attempt to verify a certificate as a non-user
     And I visit the verification url for the "Custom certificate 1" certificate
     # User should get redirected to log in as we do not allow non-users to verify.
