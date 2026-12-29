@@ -2540,6 +2540,57 @@ describe('Rearrange', () => {
                 },
             );
 
+            it('Save and continue keeps the editor open with the saved name, while Save closes it', async() => {
+                let loads = 0;
+                const fetchOne = jest.spyOn(Ajax, 'fetchOne').mockImplementation(async(request) => {
+                    if (request.methodname === 'core_get_fragment') {
+                        loads++;
+                        // The reloaded form offers the image uploaded and saved before it was reloaded.
+                        const uploaded = loads > 1 ? '<option value="9">logo.png</option>' : '';
+                        return {
+                            html: '<form id="editelementform"><input type="hidden" name="name" value="Renamed" />'
+                                + `<select id="id_fileid"><option value="0">None</option>${uploaded}</select>`
+                                + '<button type="submit" id="id_savechanges">Save</button>'
+                                + '<button type="submit" id="id_saveandcontinue">Save and continue</button></form>',
+                            javascript: '',
+                        };
+                    }
+                    if (request.methodname === 'mod_customcert_save_element') {
+                        return {id: 12, name: 'Renamed', posx: 40, posy: 60, width: 50, refpoint: 1, alignment: 'C', html: '<span>Renamed</span>'};
+                    }
+                    throw new Error(`Unexpected fetch request to method: ${request.methodname}`);
+                });
+                const fragmentLoads = () => fetchOne.mock.calls.filter(([request]) => request.methodname === 'core_get_fragment').length;
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                fireEvent.click(listItem(12));
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Edit element'}));
+                });
+
+                const dialog = await screen.findByRole('dialog');
+                const saveAndContinue = await within(dialog).findByRole('button', {name: 'Save and continue'});
+                expect(within(dialog).queryByRole('option', {name: 'logo.png'})).toBeNull();
+                await act(async() => {
+                    fireEvent.click(saveAndContinue);
+                });
+                await waitFor(() => {
+                    expect(fragmentLoads()).toBe(2);
+                });
+
+                expect(screen.getByRole('dialog')).toBeInTheDocument();
+                expect(await within(screen.getByRole('dialog')).findByRole('option', {name: 'logo.png'})).toBeInTheDocument();
+                expect(listItem(12)).toHaveTextContent('Renamed');
+
+                const save = await within(screen.getByRole('dialog')).findByRole('button', {name: 'Save'});
+                await act(async() => {
+                    fireEvent.click(save);
+                });
+                await waitFor(() => {
+                    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                });
+            });
+
             it('Edit element opens the form with the typed position', async() => {
                 jest.spyOn(Ajax, 'fetchOne').mockResolvedValue({
                     html: '<form id="editelementform"><input id="id_posx" value="40"><input id="id_posy" value="60">'

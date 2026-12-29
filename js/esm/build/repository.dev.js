@@ -15,7 +15,7 @@ import { requireAsync } from "@moodle/lms/core/amd";
 import config from "@moodle/lms/core/config";
 async function notifyException(error) {
   const notification = await requireAsync("core/notification");
-  notification.exception(error);
+  await notification.exception(error);
 }
 __name(notifyException, "notifyException");
 async function confirmDiscard(title, question, discardLabel) {

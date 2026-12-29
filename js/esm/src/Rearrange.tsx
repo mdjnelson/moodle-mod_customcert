@@ -1041,7 +1041,7 @@ export default function Rearrange(props: RearrangeProps) {
         setAddingType(null);
     }, [addingType]);
 
-    const handleSaved = useCallback((update: Partial<CertificateElementData> & {id: number}) => {
+    const handleSaved = useCallback((update: Partial<CertificateElementData> & {id: number}, continueEditing: boolean) => {
         setElements((current) => current.map((element) => (
             element.id === update.id ? {...element, ...update} : element
         )));
@@ -1057,7 +1057,9 @@ export default function Rearrange(props: RearrangeProps) {
         // Undo and redo must not change what the form saved. Coordinates it did not submit stay undoable.
         updateHistory(current => settlePersistedCoordinates(current, update.id, {posx: update.posx, posy: update.posy}));
 
-        setEditingId(null);
+        if (!continueEditing) {
+            setEditingId(null);
+        }
     }, [updateHistory]);
 
     const handleSavePositions = useCallback(async(closeAfterSave: boolean) => {

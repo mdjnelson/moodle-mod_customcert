@@ -36,7 +36,7 @@ export type FragmentResult = {
 };
 
 type NotificationModule = {
-    exception: (error: unknown) => void;
+    exception: (error: unknown) => void | Promise<void>;
     saveCancelPromise: (title: string, question: string, saveLabel: string) => Promise<unknown>;
 };
 
@@ -68,7 +68,7 @@ type FragmentModule = {
  */
 export async function notifyException(error: unknown): Promise<void> {
     const notification = await requireAsync<NotificationModule>('core/notification');
-    notification.exception(error);
+    await notification.exception(error);
 }
 
 /**
