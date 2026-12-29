@@ -27,6 +27,8 @@ declare(strict_types=1);
 namespace customcertelement_expiry;
 
 use mod_customcert\element as base_element;
+use core\clock;
+use core\di;
 use core_date;
 use customcertelement_date\element as date_element;
 use DateTimeImmutable;
@@ -548,30 +550,58 @@ class element extends base_element implements
      * class="customcertelement-expiry ok">Monday, 6 July 2026, 2:40 PM</span>'
      */
     public static function get_expiry_html(int $customcertid, int $userid, ?int $issueid = null): string {
+        return self::get_expiry_details($customcertid, $userid, $issueid)['html'] ?? '';
+    }
+
+    /**
+     * Return the expiry date HTML and status of an issue, calculated once from the same date and time.
+     *
+     * @param int $customcertid The certificate.
+     * @param int $userid The user who has been awarded this certificate.
+     * @param int|null $issueid The user's issue to calculate the expiry of, or null for the preferred issue.
+     * @return array|null Null if the certificate has no expiry element, otherwise the HTML fragment of
+     * {@see self::get_expiry_html()} and the status of {@see self::get_expiry_status()}, or '' and 'unavailable' when
+     * the expiry date is not available.
+     */
+    public static function get_expiry_details(int $customcertid, int $userid, ?int $issueid = null): ?array {
         global $OUTPUT;
         $element = self::find_reporting_element($customcertid);
-        $expiry = $element ? self::get_expiry_date_for_element($element, $customcertid, $userid, $issueid) : 0;
+        if (!$element) {
+            return null;
+        }
+        $expiry = self::get_expiry_date_for_element($element, $customcertid, $userid, $issueid);
 
         // This can happen if the 'startfrom' date is course completion and the
         // student hasn't completed the course but has been awarded a
         // certificate.
         if (empty($expiry)) {
-            return '';
+            return ['html' => '', 'status' => 'unavailable'];
         }
 
         $data = new stdClass();
         $data->date = self::format_reporting_date($expiry, (string)($element->get_payload()['dateformat'] ?? ''));
-        $expired = ($expiry - time()) / DAYSECS;
+        $data->expiry = self::get_expiry_status($expiry);
+
+        return [
+            'html' => $OUTPUT->render_from_template('customcertelement_expiry/date', $data),
+            'status' => $data->expiry,
+        ];
+    }
+
+    /**
+     * Return the status of an expiry date relative to the current time.
+     *
+     * @param int $expiry Expiry timestamp.
+     * @return string One of 'expired', 'expire-soon' (expires within 14 days) or 'ok'.
+     */
+    public static function get_expiry_status(int $expiry): string {
+        $expired = ($expiry - di::get(clock::class)->time()) / DAYSECS;
 
         if ($expired < 0) {
-            $data->expiry = "expired";
-        } else if ($expired < 14) {
-            $data->expiry = "expire-soon";
-        } else {
-            $data->expiry = "ok";
+            return 'expired';
         }
 
-        return $OUTPUT->render_from_template('customcertelement_expiry/date', $data);
+        return $expired < 14 ? 'expire-soon' : 'ok';
     }
 
     /**

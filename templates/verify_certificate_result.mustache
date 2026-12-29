@@ -17,13 +17,13 @@
 {{!
     @template mod_customcert/verify_certificate_result
 
-    The certificate verification result
+    A matching certificate shown as a credential details card
 
     Classes required for JS:
     * None
 
     Data attibutes required for JS:
-    * All data attributes are required
+    * None
 
     Context variables required for this template:
     * userprofileurl The URL to the user's profile
@@ -32,6 +32,14 @@
     * coursefullname The full name of the course
     * certificatename The name of the certificate
     * timeissuecreated The time the issue was created
+    * code The stored code of the issued certificate
+    * hascode Whether the stored code is not empty
+    * expiry The formatted expiry date (optional)
+    * hasexpirystatus Whether the certificate has an expiry element
+    * expired Whether the expiry date has passed
+    * expiresoon Whether the certificate expires soon
+    * notexpired Whether the expiry date has not passed
+    * expiryunavailable Whether the expiry date could not be determined
 
     Example context (json):
     {
@@ -40,15 +48,56 @@
         "courseurl": "http://www.example.com",
         "coursefullname": "Computing 101",
         "certificatename": "Ability to write 'Hello world' in Java.",
-        "timeissuecreated": "1762695493"
+        "timeissuecreated": "1762695493",
+        "code": "ABC123XYZ9",
+        "hascode": true,
+        "expiry": "<span class=\"customcertelement-expiry ok\">Thursday, 16 July 2026, 3:40 PM</span>",
+        "hasexpirystatus": true,
+        "expired": false,
+        "expiresoon": false,
+        "notexpired": true,
+        "expiryunavailable": false
     }
 }}
-<ul class="list-unstyled unstyled">
-    <li><strong>{{#str}}fullname{{/str}}:</strong> <a href="{{{userprofileurl}}}">{{userfullname}}</a></li>
-    <li><strong>{{#str}}course{{/str}}:</strong> <a href="{{{courseurl}}}">{{coursefullname}}</a></li>
-    <li><strong>{{#str}}certificate, customcert{{/str}}:</strong> {{certificatename}}</li>
-    {{#expiry}}
-        <li><strong>{{#str}}expireson, customcertelement_expiry{{/str}}:</strong> {{{.}}}</li>
-    {{/expiry}}
-    <li><strong>{{#str}}receiveddate, customcert{{/str}}:</strong> {{#userdate}} {{timeissuecreated}}, {{#str}} strftimedate, core_langconfig {{/str}} {{/userdate}}</li>
-</ul>
+<div class="mod_customcert-verify-card card">
+    <div class="card-body">
+        {{#hasexpirystatus}}
+            <p class="mb-2">
+                {{#expired}}<span class="badge text-bg-danger">{{#str}}expirystatusexpired, customcert{{/str}}</span>{{/expired}}
+                {{#expiresoon}}<span class="badge text-bg-warning">{{#str}}expirystatussoon, customcert{{/str}}</span>{{/expiresoon}}
+                {{#notexpired}}<span class="badge text-bg-success">{{#str}}expirystatusvalid, customcert{{/str}}</span>{{/notexpired}}
+                {{#expiryunavailable}}<span class="badge text-bg-secondary">{{#str}}expirystatusunavailable, customcert{{/str}}</span>{{/expiryunavailable}}
+            </p>
+        {{/hasexpirystatus}}
+        <h4 class="mod_customcert-verify-card-title card-title h3">{{certificatename}}</h4>
+        <p class="mod_customcert-verify-card-recipient mb-3">
+            <span class="text-muted">{{#str}}awardedto, customcert{{/str}}</span>
+            <a class="h5" href="{{{userprofileurl}}}">{{userfullname}}</a>
+        </p>
+        <dl class="mod_customcert-verify-details mb-0">
+            <div>
+                <dt>{{#str}}course{{/str}}</dt>
+                <dd><a href="{{{courseurl}}}">{{coursefullname}}</a></dd>
+            </div>
+            <div>
+                <dt>{{#str}}receiveddate, customcert{{/str}}</dt>
+                <dd>{{#userdate}} {{timeissuecreated}}, {{#str}} strftimedate, core_langconfig {{/str}} {{/userdate}}</dd>
+            </div>
+            {{#hascode}}
+                <div>
+                    <dt>{{#str}}verificationcode, customcert{{/str}}</dt>
+                    <dd class="mod_customcert-verify-code"><bdi dir="ltr">{{code}}</bdi></dd>
+                </div>
+            {{/hascode}}
+            {{#expiry}}
+                <div>
+                    <dt>{{#str}}expirydate, customcert{{/str}}</dt>
+                    <dd>{{{.}}}</dd>
+                </div>
+            {{/expiry}}
+        </dl>
+        {{#expiryunavailable}}
+            <p class="mod_customcert-verify-note text-muted small mt-3 mb-0">{{#str}}expiryunavailabledesc, customcert{{/str}}</p>
+        {{/expiryunavailable}}
+    </div>
+</div>

@@ -105,7 +105,7 @@ class behat_mod_customcert extends behat_base {
             MUST_EXIST
         );
 
-        $this->execute('behat_forms::i_set_the_field_to', [get_string('code', 'customcert'), $issue->code]);
+        $this->execute('behat_forms::i_set_the_field_to', [get_string('verificationcode', 'customcert'), $issue->code]);
         $this->execute('behat_forms::press_button', get_string('verify', 'customcert'));
         $this->execute('behat_general::assert_page_contains_text', get_string('verified', 'customcert'));
         $this->execute('behat_general::assert_page_not_contains_text', get_string('notverified', 'customcert'));
@@ -130,7 +130,7 @@ class behat_mod_customcert extends behat_base {
             MUST_EXIST
         );
 
-        $this->execute('behat_forms::i_set_the_field_to', [get_string('code', 'customcert'), $issue->code]);
+        $this->execute('behat_forms::i_set_the_field_to', [get_string('verificationcode', 'customcert'), $issue->code]);
         $this->execute('behat_forms::press_button', get_string('verify', 'customcert'));
         $this->execute('behat_general::assert_page_contains_text', get_string('notverified', 'customcert'));
         $this->execute('behat_general::assert_page_not_contains_text', get_string('verified', 'customcert'));
@@ -153,6 +153,76 @@ class behat_mod_customcert extends behat_base {
 
         $url = new moodle_url('/mod/customcert/verify_certificate.php', ['contextid' => $template->contextid]);
         $this->getSession()->visit($this->locate_path($url->out_as_local_url()));
+    }
+
+    /**
+     * Directs the user to the QR code URL for verifying the certificate issued to a user.
+     *
+     * @Given /^I visit the QR code url for the "(?P<cert>(?:[^"]|\\")*)" certificate of the user "(?P<user>(?:[^"]|\\")*)"$/
+     * @param string $cert
+     * @param string $user
+     */
+    public function i_visit_the_qr_code_url_for_custom_certificate_of_user($cert, $user) {
+        global $DB;
+
+        $certificate = $DB->get_record('customcert', ['name' => $cert], '*', MUST_EXIST);
+        $userrecord = $DB->get_record('user', ['username' => $user], '*', MUST_EXIST);
+        $issue = $DB->get_record(
+            'customcert_issues',
+            ['userid' => $userrecord->id, 'customcertid' => $certificate->id],
+            '*',
+            MUST_EXIST
+        );
+
+        $this->visit_qr_code_verification_url($certificate, $issue->code);
+    }
+
+    /**
+     * Directs the user to the QR code URL for verifying a certificate with the given code.
+     *
+     * @Given /^I visit the QR code url for the "(?P<cert>(?:[^"]|\\")*)" certificate with the code "(?P<code>(?:[^"]|\\")*)"$/
+     * @param string $cert
+     * @param string $code
+     */
+    public function i_visit_the_qr_code_url_for_custom_certificate_with_code($cert, $code) {
+        global $DB;
+
+        $certificate = $DB->get_record('customcert', ['name' => $cert], '*', MUST_EXIST);
+
+        $this->visit_qr_code_verification_url($certificate, $code);
+    }
+
+    /**
+     * Directs the user to the QR code URL for verifying a certificate, without a code.
+     *
+     * @Given /^I visit the QR code url for the "(?P<cert>(?:[^"]|\\")*)" certificate without a code$/
+     * @param string $cert
+     */
+    public function i_visit_the_qr_code_url_for_custom_certificate_without_a_code($cert) {
+        global $DB;
+
+        $certificate = $DB->get_record('customcert', ['name' => $cert], '*', MUST_EXIST);
+
+        $this->visit_qr_code_verification_url($certificate, null);
+    }
+
+    /**
+     * Visits the QR code verification URL of a certificate.
+     *
+     * @param \stdClass $certificate
+     * @param string|null $code The code, or null to leave it out.
+     */
+    private function visit_qr_code_verification_url(\stdClass $certificate, ?string $code): void {
+        global $DB;
+
+        $template = $DB->get_record('customcert_templates', ['id' => $certificate->templateid], '*', MUST_EXIST);
+
+        $params = ['contextid' => $template->contextid, 'qrcode' => 1];
+        if ($code !== null) {
+            $params['code'] = $code;
+        }
+        $url = new moodle_url('/mod/customcert/verify_certificate.php', $params);
+        $this->getSession()->visit($this->locate_path($url->out_as_local_url(false)));
     }
 
     /**

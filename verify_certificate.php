@@ -39,7 +39,7 @@ $context = context::instance_by_id($contextid);
 
 $pageurl = new moodle_url('/mod/customcert/verify_certificate.php', ['contextid' => $contextid]);
 
-if ($code) {
+if ('' !== $code) {
     $pageurl->param('code', $code);
 }
 
@@ -63,7 +63,8 @@ if ($context->contextlevel != CONTEXT_SYSTEM) {
     $checkallofsite = true;
 }
 
-page_helper::page_setup($pageurl, $context, $title);
+// Verification can be public, so do not use the template management navigation.
+page_helper::page_setup($pageurl, $context, $title, false);
 $PAGE->activityheader->set_attrs(['hidecompletion' => true,
             'description' => '']);
 
@@ -78,22 +79,30 @@ if ($checkallofsite) {
     $canverifyallcertificates = has_capability('mod/customcert:verifyallcertificates', $context);
     if (!$verifyallcertificates && !$canverifyallcertificates) {
         echo $OUTPUT->header();
+        echo html_writer::start_div('mod_customcert-verify');
+        echo $OUTPUT->heading(get_string('verifycertificate', 'customcert'), 2);
         echo $OUTPUT->notification(get_string('cannotverifyallcertificates', 'customcert'));
+        echo html_writer::end_div();
         echo $OUTPUT->footer();
         exit();
     }
 }
 
 $form = new verify_certificate_form($pageurl);
+if ($form->is_submitted()) {
+    // A submission is looked up with the code it validated, never with a code left in the form's action URL. A missing or
+    // unusable code is reported on the field instead.
+    $code = $form->get_data()->code ?? '';
+}
 
-if ($code) {
+if ('' !== $code) {
     $result = new stdClass();
     $result->issues = [];
 
     $userfields = helper::get_all_user_name_fields('u');
     $sql = "SELECT ci.id, u.id as userid, $userfields, co.id as courseid,
                    co.fullname as coursefullname, c.id as certificateid,
-                   c.name as certificatename, c.verifyany, ci.timecreated
+                   c.name as certificatename, c.verifyany, ci.code, ci.timecreated
               FROM {customcert} c
               JOIN {customcert_issues} ci
                 ON c.id = ci.customcertid
@@ -116,35 +125,41 @@ if ($code) {
 
     // It is possible (though unlikely) that there is the same code for issued certificates.
     if ($issues = $DB->get_records_sql($sql, $params)) {
-        foreach ($issues as $issue) {
-            if (
-                class_exists('\customcertelement_expiry\element') &&
-                        \customcertelement_expiry\element::has_expiry($issue->certificateid)
-            ) {
-                $issue->expiry = \customcertelement_expiry\element::get_expiry_html(
-                    (int)$issue->certificateid,
-                    (int)$issue->userid,
-                    (int)$issue->id
-                );
-            }
-        }
-
         $result->success = true;
         $result->issues = $issues;
     } else {
         // Can't find it, let's say it's not verified.
         $result->success = false;
     }
+} else if ($qrcode) {
+    // The form is not shown for QR codes, so there is no way to supply a missing or invalid code.
+    $result = new stdClass();
+    $result->success = false;
+    $result->issues = [];
+    $result->nocode = true;
 }
 
 echo $OUTPUT->header();
+echo html_writer::start_div('mod_customcert-verify');
+echo $OUTPUT->heading(get_string('verifycertificate', 'customcert'), 2);
 // Don't show the form if we are coming from a QR code.
 if (!$qrcode) {
-    echo $form->display();
+    echo html_writer::tag('p', get_string(
+        'verifycertificateinstructions',
+        'customcert',
+        format_string($SITE->fullname, true, ['context' => context_system::instance()])
+    ), ['class' => 'mod_customcert-verify-instructions']);
+    $form->set_data(['code' => $code]);
+    $form->display();
 }
 if (isset($result)) {
     $renderer = $PAGE->get_renderer('mod_customcert');
-    $result = new verify_certificate_results($result);
+    $tryagainurl = null;
+    if ($qrcode) {
+        $tryagainurl = (new moodle_url('/mod/customcert/verify_certificate.php', ['contextid' => $contextid]))->out(false);
+    }
+    $result = new verify_certificate_results($result, $tryagainurl);
     echo $renderer->render($result);
 }
+echo html_writer::end_div();
 echo $OUTPUT->footer();

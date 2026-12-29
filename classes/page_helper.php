@@ -46,8 +46,9 @@ class page_helper {
      * @param moodle_url $pageurl
      * @param context $context
      * @param string $title the page title
+     * @param bool $managing False for public pages, which must not use the template management layout and navigation.
      */
-    public static function page_setup(moodle_url $pageurl, context $context, string $title): void {
+    public static function page_setup(moodle_url $pageurl, context $context, string $title, bool $managing = true): void {
         global $COURSE, $PAGE, $SITE;
 
         $PAGE->set_url($pageurl);
@@ -56,11 +57,16 @@ class page_helper {
 
         // If we are in the system context then we are managing templates, and we want to show that in the navigation.
         if ($context->contextlevel == CONTEXT_SYSTEM) {
-            $PAGE->set_pagelayout('admin');
             $PAGE->set_heading($SITE->fullname);
 
-            $urloverride = new moodle_url('/admin/settings.php?section=modsettingcustomcert');
-            navigation_node::override_active_url($urloverride);
+            if ($managing) {
+                $PAGE->set_pagelayout('admin');
+
+                $urloverride = new moodle_url('/admin/settings.php?section=modsettingcustomcert');
+                navigation_node::override_active_url($urloverride);
+            } else {
+                $PAGE->set_pagelayout('standard');
+            }
         } else {
             $PAGE->set_heading(format_string($COURSE->fullname));
         }

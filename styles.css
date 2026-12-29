@@ -592,3 +592,79 @@
 .modal #editelementform fieldset.hidden {
     display: block;
 }
+
+.mod_customcert-verify .mod_customcert-verify-instructions {
+    max-width: 40rem;
+}
+
+.mod_customcert-verify .mod_customcert-verify-outcome {
+    align-items: flex-start;
+    display: flex;
+    gap: 1rem;
+}
+
+.mod_customcert-verify .mod_customcert-verify-outcome-icon .icon {
+    font-size: 1.75rem;
+    height: auto;
+    margin: 0;
+    width: auto;
+}
+
+.mod_customcert-verify .mform {
+    padding-inline-start: 0;
+}
+
+.mod_customcert-verify .mod_customcert-verify-issues {
+    display: grid;
+    gap: 1rem;
+    /* The min() keeps a column from being wider than a narrow container; csstree does not accept it in minmax(). */
+    /* stylelint-disable-next-line csstree/validator */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.mod_customcert-verify .mod_customcert-verify-issues > .card {
+    min-width: 0;
+}
+
+.mod_customcert-verify .mod_customcert-verify-details {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+}
+
+.mod_customcert-verify .mod_customcert-verify-details > div {
+    flex: 1 1 10rem;
+    min-width: 0;
+}
+
+.mod_customcert-verify .mod_customcert-verify-details > div:first-child {
+    flex-basis: 100%;
+}
+
+.mod_customcert-verify .mod_customcert-verify-card-recipient a {
+    color: var(--bs-link-color);
+    text-decoration: underline;
+}
+
+.mod_customcert-verify .mod_customcert-verify-details dt {
+    color: var(--bs-secondary-color, #6c757d);
+    font-size: 0.875rem;
+    font-weight: normal;
+}
+
+.mod_customcert-verify .mod_customcert-verify-details dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.mod_customcert-verify .mod_customcert-verify-code {
+    font-family: var(--bs-font-monospace, monospace);
+}
+
+.mod_customcert-verify .mod_customcert-verify-card-title {
+    overflow-wrap: anywhere;
+}
+
+.mod_customcert-verify .badge {
+    white-space: normal;
+}
