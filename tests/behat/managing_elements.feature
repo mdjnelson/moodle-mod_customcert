@@ -453,3 +453,248 @@ Feature: Being able to manage elements in a certificate template
     And I press "Cancel"
     And I add the element "User picture" to page "1" of the "Custom certificate 1" certificate template
     And "Save and continue" "button" should not be visible
+
+  @javascript @_file_upload
+  Scenario: Save and continue in the reposition editor keeps the editor open and offers the uploaded image
+    Given I add the element "Image" to page "1" of the "Custom certificate 1" certificate template
+    And I upload "mod/customcert/tests/fixtures/test1.jpg" file to "Upload image" filemanager
+    And I press "Save and continue"
+    And I select "Course image: test1.jpg" from the "Image" singleselect
+    And I press "Save changes"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    And I click on ".fp-btn-add a" "css_element" in the "Edit element" "dialogue"
+    And "File picker" "dialogue" should be visible
+    And I press the escape key
+    And "File picker" "dialogue" should not exist
+    And "Edit element" "dialogue" should be visible
+    And I upload "mod/customcert/tests/fixtures/test2.png" file to "Upload image" filemanager
+    When I click on "Save and continue" "button" in the "Edit element" "dialogue"
+    Then I should see "Course image: test2.png" in the "#id_fileid" "css_element"
+    And "Edit element" "dialogue" should be visible
+    And the focused element is "Element name" "field" in the "Edit element" "dialogue"
+    And I select "Course image: test2.png" from the "Image" singleselect
+    And I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And "Edit element" "dialogue" should not exist
+    And I click on "#pdf .element" "css_element"
+    And the field "Image" matches value "Course image: test2.png"
+    And I click on "Cancel" "button" in the "Edit element" "dialogue"
+    And "Edit element" "dialogue" should not exist
+    And I press "Save and close"
+
+  @javascript
+  Scenario: Save changes in the reposition editor saves the element and closes the editor
+    Given I add the element "Student name" to page "1" of the "Custom certificate 1" certificate template
+    And I press "Save changes"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    And I set the field "Element name" to "Renamed element"
+    When I click on "Save changes" "button" in the "Edit element" "dialogue"
+    Then "Edit element" "dialogue" should not exist
+    And I press "Save and close"
+    And I should see "Renamed element" in the "elementstable" "table"
+
+  @javascript
+  Scenario: Cancel and Escape in the reposition editor close it without saving
+    Given I add the element "Student name" to page "1" of the "Custom certificate 1" certificate template
+    And I press "Save changes"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    And I set the field "Element name" to "Cancelled name"
+    When I click on "Cancel" "button" in the "Edit element" "dialogue"
+    Then "Edit element" "dialogue" should not exist
+    And I click on "#pdf .element" "css_element"
+    And the field "Element name" matches value "Student name"
+    And I set the field "Element name" to "Dismissed name"
+    And I press the escape key
+    And "Edit element" "dialogue" should not exist
+    And I press "Save and close"
+    And I should see "Student name" in the "elementstable" "table"
+    And I should not see "Cancelled name" in the "elementstable" "table"
+    And I should not see "Dismissed name" in the "elementstable" "table"
+
+  @javascript
+  Scenario: Positions saved in the reposition editor are the positions saved by Save and close
+    Given the following config values are set as admin:
+      | showposxy | 1 | customcert |
+    And I add the element "Student name" to page "1" of the "Custom certificate 1" certificate template
+    And I press "Save changes"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    And I set the following fields to these values:
+      | Reference point location | Top right |
+      | Position X               | 95        |
+      | Position Y               | 40        |
+    When I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I press "Save and close"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    And the field "Reference point location" matches value "Top right"
+    And the field "Position X" matches value "95"
+    And the field "Position Y" matches value "40"
+    And I set the field "Reference point location" to "Center"
+    And I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I press "Save and close"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    And the field "Reference point location" matches value "Center"
+    And the field "Position X" matches value "95"
+    And the field "Position Y" matches value "40"
+
+  @javascript
+  Scenario Outline: Changing only the reference point in the reposition editor keeps the element where it is
+    # The position is not in the form, so the element stays where it is shown and the position that keeps it there is saved.
+    # The element has a fixed width of 20mm, so the saved position does not depend on fonts: an element that starts at 80
+    # on its left edge has its reference point at 90 when it is Center and at 100 when it is Top right.
+    Given the following config values are set as admin:
+      | showposxy | 1 | customcert |
+    And I add the element "Student name" to page "1" of the "Custom certificate 1" certificate template
+    And I press "Save changes"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    And I set the following fields to these values:
+      | Reference point location | Top left |
+      | Position X               | 80       |
+      | Position Y               | 35       |
+      | Width                    | 20       |
+    And I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I press "Save and close"
+    And the following config values are set as admin:
+      | showposxy | 0 | customcert |
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    And "Position X" "field" should not exist
+    And I set the field "Reference point location" to "<refpoint>"
+    When I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I press "Save and close"
+    And the following config values are set as admin:
+      | showposxy | 1 | customcert |
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    Then the field "Reference point location" matches value "<refpoint>"
+    And the field "Position X" matches value "<positionx>"
+    And the field "Position Y" matches value "35"
+
+    Examples:
+      | refpoint  | positionx |
+      | Center    | 90        |
+      | Top right | 100       |
+
+  @javascript
+  Scenario: A blank position in the reposition editor is saved as zero
+    Given the following config values are set as admin:
+      | showposxy | 1 | customcert |
+    And I add the element "Student name" to page "1" of the "Custom certificate 1" certificate template
+    And I press "Save changes"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    And I set the following fields to these values:
+      | Position X | 80 |
+      | Position Y | 35 |
+    And I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I click on "#pdf .element" "css_element"
+    And I set the following fields to these values:
+      | Position X |    |
+      | Position Y | 55 |
+    When I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I press "Save and close"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    Then the field "Position X" matches value "0"
+    And the field "Position Y" matches value "55"
+
+  @javascript
+  Scenario: Saving only the name in the reposition editor keeps an element that has been moved
+    Given the following config values are set as admin:
+      | showposxy | 0 | customcert |
+    And I add the element "Student name" to page "1" of the "Custom certificate 1" certificate template
+    And I press "Save changes"
+    And I follow "Reposition elements"
+    And I drag "#pdf .element" "css_element" and I drop it in "#pdf" "css_element"
+    And I click on "#pdf .element" "css_element"
+    And I set the field "Element name" to "Moved element"
+    When I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I press "Save and close"
+    And the following config values are set as admin:
+      | showposxy | 1 | customcert |
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    Then the field "Element name" matches value "Moved element"
+    And the field "Position X" does not match value "0"
+    And the field "Position Y" does not match value "0"
+
+  @javascript
+  Scenario Outline: Changing the width of an element in the reposition editor keeps its saved position
+    # The width is fixed in mm, so the position does not depend on fonts. The saved position is where the reference point is.
+    Given the following config values are set as admin:
+      | showposxy | 1 | customcert |
+    And I add the element "Student name" to page "1" of the "Custom certificate 1" certificate template
+    And I press "Save changes"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    And I set the following fields to these values:
+      | Reference point location | <refpoint> |
+      | Position X               | 80         |
+      | Position Y               | 35         |
+      | Width                    | 20         |
+    And I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I press "Save and close"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    And I set the field "Width" to "<width>"
+    When I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I press "Save and close"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element" "css_element"
+    Then the field "Width" matches value "<width>"
+    And the field "Position X" matches value "<positionx>"
+    And the field "Position Y" matches value "35"
+
+    Examples:
+      | refpoint  | width | positionx |
+      | Center    | 40    | 80        |
+      | Center    | 10    | 80        |
+      | Top right | 40    | 80        |
+      | Top right | 10    | 80        |
+
+  @javascript @_file_upload
+  Scenario: Saving an element in the reposition editor keeps another element that has been moved
+    Given the following config values are set as admin:
+      | showposxy | 1 | customcert |
+    And I add the element "Student name" to page "1" of the "Custom certificate 1" certificate template
+    And I press "Save changes"
+    And I add the element "Image" to page "1" of the "Custom certificate 1" certificate template
+    And I upload "mod/customcert/tests/fixtures/test1.jpg" file to "Upload image" filemanager
+    And I press "Save and continue"
+    And I select "Course image: test1.jpg" from the "Image" singleselect
+    And I press "Save changes"
+    And I follow "Reposition elements"
+    # The image is on top of the name, as both start in the corner.
+    And I click on "#pdf .element:nth-child(2)" "css_element"
+    And I set the following fields to these values:
+      | Position X | 30  |
+      | Position Y | 200 |
+    And I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I click on "#pdf .element:nth-child(1)" "css_element"
+    And I set the following fields to these values:
+      | Position X | 20 |
+      | Position Y | 20 |
+      | Width      | 20 |
+    And I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I drag "#pdf .element:nth-child(1)" "css_element" and I drop it in "#pdf" "css_element"
+    And I click on "#pdf .element:nth-child(2)" "css_element"
+    # A blank position is saved as zero, which only the reloaded form shows.
+    And I set the field "Position X" to ""
+    When I click on "Save and continue" "button" in the "Edit element" "dialogue"
+    Then the field "Position X" matches value "0"
+    And I set the field "Position X" to "50"
+    And I click on "Save changes" "button" in the "Edit element" "dialogue"
+    And I press "Save and close"
+    And I follow "Reposition elements"
+    And I click on "#pdf .element:nth-child(2)" "css_element"
+    And the field "Position X" matches value "50"
+    And the field "Position Y" matches value "200"
+    And I click on "Cancel" "button" in the "Edit element" "dialogue"
+    And I click on "#pdf .element:nth-child(1)" "css_element"
+    And the field "Position Y" does not match value "20"
+    And the field "Position X" does not match value "20"

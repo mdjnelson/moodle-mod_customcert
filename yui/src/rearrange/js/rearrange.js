@@ -94,27 +94,64 @@ Y.extend(Rearrange, Y.Base, {
     setpositions: function() {
         // Go through the elements and set their positions.
         for (var key in this.elements) {
+            this.setposition(this.elements[key]);
+        }
+    },
+
+    /**
+     * Sets the current position of an element from its record.
+     *
+     * @param {Object} element The element's record.
+     */
+    setposition: function(element) {
+        var posx = this.pdfx + element.posx * this.pixelsinmm;
+        var posy = this.pdfy + element.posy * this.pixelsinmm;
+        var nodewidth = parseFloat(Y.one('#element-' + element.id).getComputedStyle('width'));
+        var maxwidth = element.width * this.pixelsinmm;
+
+        if (maxwidth && (nodewidth > maxwidth)) {
+            nodewidth = maxwidth;
+        }
+
+        switch (element.refpoint) {
+            case '1': // Top-center.
+                posx -= nodewidth / 2;
+                break;
+            case '2': // Top-right.
+                posx = posx - nodewidth + 2;
+                break;
+        }
+
+        Y.one('#element-' + element.id).setX(posx);
+        Y.one('#element-' + element.id).setY(posy);
+    },
+
+    /**
+     * Updates the record of an element that has been saved, and places the element from it. The other elements,
+     * including any that have been moved but not saved, are left where they are. If the position was not saved with
+     * the element, the element is not placed, so it stays where it is, including any move that has not been saved.
+     *
+     * @param {Number} id The element id.
+     * @param {Number|null} posx The saved X position, or null if it was not saved with the element.
+     * @param {Number|null} posy The saved Y position, or null if it was not saved with the element.
+     * @param {Number|null} refpoint The saved reference point, or null if it was not saved with the element.
+     */
+    updateelement: function(id, posx, posy, refpoint) {
+        if (posx === null || posy === null) {
+            return;
+        }
+        for (var key in this.elements) {
             var element = this.elements[key];
-            var posx = this.pdfx + element.posx * this.pixelsinmm;
-            var posy = this.pdfy + element.posy * this.pixelsinmm;
-            var nodewidth = parseFloat(Y.one('#element-' + element.id).getComputedStyle('width'));
-            var maxwidth = element.width * this.pixelsinmm;
-
-            if (maxwidth && (nodewidth > maxwidth)) {
-                nodewidth = maxwidth;
+            if (String(element.id) !== String(id)) {
+                continue;
             }
-
-            switch (element.refpoint) {
-                case '1': // Top-center.
-                    posx -= nodewidth / 2;
-                    break;
-                case '2': // Top-right.
-                    posx = posx - nodewidth + 2;
-                    break;
+            element.posx = posx;
+            element.posy = posy;
+            if (refpoint !== null) {
+                element.refpoint = String(refpoint);
             }
-
-            Y.one('#element-' + element.id).setX(posx);
-            Y.one('#element-' + element.id).setY(posy);
+            this.setPdfDimensions();
+            this.setposition(element);
         }
     },
 
@@ -312,5 +349,5 @@ Y.extend(Rearrange, Y.Base, {
 });
 
 Y.namespace('M.mod_customcert.rearrange').init = function(templateid, page, elements) {
-    new Rearrange(templateid, page, elements);
+    Y.M.mod_customcert.rearrange.instance = new Rearrange(templateid, page, elements);
 };
