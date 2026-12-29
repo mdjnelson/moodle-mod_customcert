@@ -459,3 +459,22 @@ Feature: Being able to manage elements in a certificate template
     And "Save and close" "button" should be visible
     And I press "Save and close"
     Then I should see "Background image" in the "elementstable" "table"
+
+  @javascript @_file_upload
+  Scenario: Save and continue in the reposition editor keeps the editor open and offers the uploaded image
+    Given I add the element "Image" to page "1" of the "Custom certificate 1" certificate template
+    And I upload "mod/customcert/tests/fixtures/test1.jpg" file to "Upload image" filemanager
+    And I press "Save and continue"
+    And I select "Course image: test1.jpg" from the "Image" singleselect
+    And I press "Save changes"
+    And I follow "Reposition elements"
+    And I click on ".rearrange-pdf .element" "css_element"
+    And I upload "mod/customcert/tests/fixtures/test2.png" file to "Upload image" filemanager
+    When I click on "Save and continue" "button" in the ".modal.show.d-block .modal-content" "css_element"
+    Then I should see "Course image: test2.png" in the "#id_fileid" "css_element"
+    And ".modal.show.d-block .modal-content" "css_element" should exist
+    And I select "Course image: test2.png" from the "Image" singleselect
+    And I click on "Save changes" "button" in the ".modal.show.d-block .modal-content" "css_element"
+    And ".modal.show.d-block .modal-content" "css_element" should not exist
+    And I click on ".rearrange-pdf .element" "css_element"
+    And the field "Image" matches value "Course image: test2.png"

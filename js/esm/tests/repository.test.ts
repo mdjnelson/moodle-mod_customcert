@@ -21,7 +21,7 @@
  */
 
 import * as Ajax from '@moodle/lms/core/ajax';
-import {loadEditElementFragment, serializeForm} from '../src/repository';
+import {loadEditElementFragment, notifyException, serializeForm} from '../src/repository';
 
 describe('loadEditElementFragment', () => {
     it('processes the collected fragment javascript via core/fragment before returning it', async() => {
@@ -39,6 +39,16 @@ describe('loadEditElementFragment', () => {
         expect(processCollectedJavascript).toHaveBeenCalledWith('<script>collected script markup</script>');
         expect(result.javascript).toBe('processed js');
         expect(result.javascript).not.toBe('<script>collected script markup</script>');
+    });
+});
+
+describe('notifyException', () => {
+    it('waits for core/notification to display the exception, so its failures are not left unhandled', async() => {
+        const exception = jest.fn().mockRejectedValue(new Error('display failed'));
+        mockAmdModule('core/notification', {exception});
+
+        await expect(notifyException(new Error('save failed'))).rejects.toThrow('display failed');
+        expect(exception).toHaveBeenCalledTimes(1);
     });
 });
 

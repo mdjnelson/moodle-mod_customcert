@@ -85,9 +85,11 @@ function Rearrange(props) {
   const handleCloseEdit = useCallback(() => {
     setEditingId(null);
   }, []);
-  const handleSaved = useCallback((update) => {
+  const handleSaved = useCallback((update, continueEditing) => {
     setElements((current) => current.map((element) => element.id === update.id ? { ...element, ...update } : element));
-    setEditingId(null);
+    if (!continueEditing) {
+      setEditingId(null);
+    }
   }, []);
   const collectPositions = useCallback(() => {
     return elements.map((element) => ({
@@ -137,7 +139,7 @@ function Rearrange(props) {
         false,
         {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 180,
+          lineNumber: 182,
           columnNumber: 17
         },
         this
@@ -155,7 +157,7 @@ function Rearrange(props) {
         false,
         {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 188,
+          lineNumber: 190,
           columnNumber: 17
         },
         this
@@ -173,14 +175,14 @@ function Rearrange(props) {
         false,
         {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 196,
+          lineNumber: 198,
           columnNumber: 17
         },
         this
       )
     ] }, void 0, true, {
       fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-      lineNumber: 179,
+      lineNumber: 181,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV("div", { className: "rearrange-workspace", children: /* @__PURE__ */ jsxDEV("div", { className: "rearrange-canvas-wrap", children: /* @__PURE__ */ jsxDEV(
@@ -205,7 +207,7 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 217,
+              lineNumber: 219,
               columnNumber: 29
             },
             this
@@ -221,7 +223,7 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 224,
+              lineNumber: 226,
               columnNumber: 29
             },
             this
@@ -238,7 +240,7 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 231,
+              lineNumber: 233,
               columnNumber: 29
             },
             this
@@ -249,17 +251,17 @@ function Rearrange(props) {
       true,
       {
         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-        lineNumber: 207,
+        lineNumber: 209,
         columnNumber: 21
       },
       this
     ) }, void 0, false, {
       fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-      lineNumber: 206,
+      lineNumber: 208,
       columnNumber: 17
     }, this) }, void 0, false, {
       fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-      lineNumber: 205,
+      lineNumber: 207,
       columnNumber: 13
     }, this),
     editingElement && /* @__PURE__ */ jsxDEV(
@@ -277,14 +279,14 @@ function Rearrange(props) {
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-        lineNumber: 243,
+        lineNumber: 245,
         columnNumber: 17
       },
       this
     )
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-    lineNumber: 178,
+    lineNumber: 180,
     columnNumber: 9
   }, this);
 }

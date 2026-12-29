@@ -127,11 +127,13 @@ export default function Rearrange(props: RearrangeProps) {
         setEditingId(null);
     }, []);
 
-    const handleSaved = useCallback((update: Partial<CertificateElementData> & {id: number}) => {
+    const handleSaved = useCallback((update: Partial<CertificateElementData> & {id: number}, continueEditing: boolean) => {
         setElements((current) => current.map((element) => (
             element.id === update.id ? {...element, ...update} : element
         )));
-        setEditingId(null);
+        if (!continueEditing) {
+            setEditingId(null);
+        }
     }, []);
 
     const collectPositions = useCallback((): ElementPositionValue[] => {
