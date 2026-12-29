@@ -52,3 +52,17 @@ Feature: Being able to verify a certificate with an expiry element
     And I log in as "teacher1"
     And I visit the verification url for the "Custom certificate 1" certificate
     Then I verify the "Custom certificate 1" certificate for the user "student1"
+    And I should see "Not expired"
+    And I should see "Expiry date"
+    And I should not see "Verified, but expired"
+
+  Scenario: Verify a certificate that has expired
+    Given the following "mod_customcert > issues" exist:
+      | activity    | user     | code    | timecreated |
+      | customcert1 | student1 | EXPIRED | 1579089600  |
+    When I log in as "teacher1"
+    And I visit the verification url for the "Custom certificate 1" certificate
+    And I verify the "Custom certificate 1" certificate for the user "student1"
+    Then I should see "Verified, but expired"
+    And I should see "its expiry date has passed"
+    And I should see "Expired"

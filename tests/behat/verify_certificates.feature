@@ -31,7 +31,7 @@ Feature: Being able to verify that a certificate is valid or not
     And I am on "Course 1" course homepage
     And I follow "Custom certificate 1"
     And I navigate to "Verify certificate" in current page administration
-    And I set the field "Code" to "NOTAVALIDCODE"
+    And I set the field "Certificate code" to "NOTAVALIDCODE"
     And I press "Verify"
     And I should see "Not verified"
     And I verify the "Custom certificate 1" certificate for the user "student1"
@@ -65,7 +65,7 @@ Feature: Being able to verify that a certificate is valid or not
     And I press "View certificate"
     And I log out
     And I visit the verification url for the "Custom certificate 2" certificate
-    And I set the field "Code" to "NOTAVALIDCODE"
+    And I set the field "Certificate code" to "NOTAVALIDCODE"
     And I press "Verify"
     And I should see "Not verified"
     And I verify the "Custom certificate 2" certificate for the user "student1"
@@ -75,7 +75,10 @@ Feature: Being able to verify that a certificate is valid or not
       | verifyallcertificates | 0 | customcert |
     And I visit the verification url for the site
     # User should see an error message as we do not allow non-users to verify all certificates on the site.
+    And I should see "Verify certificate" in the "region-main" "region"
     And I should see "You do not have the permission to verify all certificates on the site"
+    And "Certificate code" "field" should not exist
+    And I should not see "Not verified"
 
   Scenario: Attempt to verify a certificate as a teacher using the site-wide URL
     And the following config values are set as admin:
@@ -99,7 +102,7 @@ Feature: Being able to verify that a certificate is valid or not
     And I log in as "admin"
     # The admin (or anyone with the capability 'mod/customcert:verifyallcertificates') can visit the URL regardless of the setting.
     And I visit the verification url for the site
-    And I set the field "Code" to "NOTAVALIDCODE"
+    And I set the field "Certificate code" to "NOTAVALIDCODE"
     And I press "Verify"
     And I should see "Not verified"
     # The admin (or anyone with the capability 'mod/customcert:verifyallcertificates') can verify any certificate regardless of the 'verifyany' setting.
@@ -118,8 +121,98 @@ Feature: Being able to verify that a certificate is valid or not
     And I press "View certificate"
     And I log out
     And I visit the verification url for the site
-    And I set the field "Code" to "NOTAVALIDCODE"
+    And I set the field "Certificate code" to "NOTAVALIDCODE"
     And I press "Verify"
     And I should see "Not verified"
     And I can not verify the "Custom certificate 1" certificate for the user "student1"
     And I verify the "Custom certificate 2" certificate for the user "student1"
+
+  Scenario: A certificate that is not verified shows guidance
+    And I visit the verification url for the "Custom certificate 2" certificate
+    And I should see "Verify certificate" in the "region-main" "region"
+    And I set the field "Certificate code" to "NOTAVALIDCODE"
+    And I press "Verify"
+    Then I should see "Not verified"
+    And I should see "We could not find a certificate with this code."
+    And I should see "Check that the code matches the one shown on the certificate exactly, then try again."
+
+  Scenario: A QR code visit shows the result without the form
+    Given I log in as "student1"
+    And I am on "Course 1" course homepage
+    And I follow "Custom certificate 2"
+    And I press "View certificate"
+    And I log out
+    When I visit the QR code url for the "Custom certificate 2" certificate of the user "student1"
+    Then I should see "Verified"
+    And I should see "Custom certificate 2"
+    And I should see "Student 1"
+    And I should not see "Not verified"
+    And "Certificate code" "field" should not exist
+    And I visit the QR code url for the "Custom certificate 2" certificate with the code "NOTAVALIDCODE"
+    And I should see "Not verified"
+    And "Certificate code" "field" should not exist
+    And I click on "Enter a code manually" "link"
+    And "Certificate code" "field" should exist
+
+  Scenario: A QR code visit without a code shows guidance instead of a failed verification
+    When I visit the QR code url for the "Custom certificate 2" certificate without a code
+    Then I should see "No certificate code found"
+    And I should see "did not include a certificate code, so no certificate has been checked"
+    And I should not see "Not verified"
+    And "Certificate code" "field" should not exist
+    And I click on "Enter a code manually" "link"
+    And "Certificate code" "field" should exist
+
+  Scenario: A certificate is not looked up when no code is entered
+    Given I visit the verification url for the "Custom certificate 2" certificate
+    And I should not see "Enter a certificate code using only letters, numbers, hyphens and underscores."
+    When I press "Verify"
+    Then I should see "Enter a certificate code using only letters, numbers, hyphens and underscores."
+    And I should not see "Not verified"
+    And I set the field "Certificate code" to "!!!"
+    And I press "Verify"
+    And I should see "Enter a certificate code using only letters, numbers, hyphens and underscores."
+    And I should not see "Not verified"
+    And I set the field "Certificate code" to "NOTAVALIDCODE"
+    And I press "Verify"
+    And I should not see "Enter a certificate code using only letters, numbers, hyphens and underscores."
+    And I should see "Not verified"
+
+  Scenario: A code is not looked up across the site when no code is entered
+    Given I log in as "admin"
+    And I visit the verification url for the site
+    And I should not see "Enter a certificate code using only letters, numbers, hyphens and underscores."
+    When I press "Verify"
+    Then I should see "Enter a certificate code using only letters, numbers, hyphens and underscores."
+    And I should not see "Not verified"
+    And I set the field "Certificate code" to "!!!"
+    And I press "Verify"
+    And I should see "Enter a certificate code using only letters, numbers, hyphens and underscores."
+    And I should not see "Not verified"
+
+  Scenario: A verified certificate shows the code that was issued
+    Given the following "mod_customcert > issues" exist:
+      | activity    | user     | code     | timecreated |
+      | customcert2 | student1 | ABCD1234 | 1579089600  |
+    When I visit the QR code url for the "Custom certificate 2" certificate with the code "ABCD1234"
+    Then I should see "Verified"
+    And I should see "ABCD1234" in the ".mod_customcert-verify-card" "css_element"
+
+  Scenario: A code of 0 is looked up like any other code
+    Given I visit the verification url for the "Custom certificate 2" certificate
+    When I set the field "Certificate code" to "0"
+    And I press "Verify"
+    Then I should see "Not verified"
+    And I should not see "Enter a certificate code using only letters, numbers, hyphens and underscores."
+    And I visit the QR code url for the "Custom certificate 2" certificate with the code "0"
+    And I should see "Not verified"
+    And I should not see "No certificate code found"
+
+  Scenario: A certificate with a code of 0 is verified
+    Given the following "mod_customcert > issues" exist:
+      | activity    | user     | code | timecreated |
+      | customcert2 | student1 | 0    | 1579089600  |
+    When I visit the QR code url for the "Custom certificate 2" certificate with the code "0"
+    Then I should see "Verified"
+    And I should see "0" in the ".mod_customcert-verify-code bdi" "css_element"
+    And I should not see "Not verified"

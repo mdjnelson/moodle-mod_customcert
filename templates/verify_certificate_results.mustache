@@ -17,27 +17,84 @@
 {{!
     @template mod_customcert/verify_certificate_results
 
-    The certificate verification results page
+    The certificate verification results
 
     Classes required for JS:
     * None
 
     Data attibutes required for JS:
-    * All data attributes are required
+    * None
 
     Context variables required for this template:
-    * None
+    * success Whether a matching certificate was found
+    * message The outcome heading
+    * description The outcome description
+    * attention Whether any matching certificate has expired or has an expiry date that is unavailable
+    * nocode Whether a code was expected but none was supplied (optional)
+    * issues The matching certificates, see mod_customcert/verify_certificate_result
+    * tryagainurl The URL to enter another code, when the form is not shown (optional)
 
     Example context (json):
     {
+        "success": true,
+        "message": "Verified",
+        "description": "A matching certificate was issued by Example site.",
+        "attention": false,
+        "nocode": false,
+        "issues": [
+            {
+                "userprofileurl": "http://www.example.com",
+                "userfullname": "Mark Smith",
+                "courseurl": "http://www.example.com",
+                "coursefullname": "Computing 101",
+                "certificatename": "Ability to write 'Hello world' in Java.",
+                "timeissuecreated": "1762695493",
+                "code": "ABC123XYZ9",
+                "hascode": true
+            }
+        ]
     }
 }}
+{{#nocode}}
+    <div class="mod_customcert-verify-outcome alert alert-warning" role="status">
+        <div class="mod_customcert-verify-outcome-icon">{{#pix}}i/warning, core{{/pix}}</div>
+        <div>
+            <h3 class="mod_customcert-verify-outcome-title h4 mb-1">{{#str}}verifynocode, customcert{{/str}}</h3>
+            <p class="mb-1">{{#str}}verifynocodedesc, customcert{{/str}}</p>
+            <p class="mb-0">{{#str}}verifynocodeguidance, customcert{{/str}}</p>
+        </div>
+    </div>
+{{/nocode}}
+{{^nocode}}
+    <div class="mod_customcert-verify-outcome alert {{#success}}{{#attention}}alert-warning{{/attention}}{{^attention}}alert-success{{/attention}}{{/success}}{{^success}}alert-danger{{/success}}" role="status">
+        <div class="mod_customcert-verify-outcome-icon">
+            {{#success}}
+                {{#attention}}{{#pix}}i/warning, core{{/pix}}{{/attention}}
+                {{^attention}}{{#pix}}i/checkedcircle, core{{/pix}}{{/attention}}
+            {{/success}}
+            {{^success}}{{#pix}}i/invalid, core{{/pix}}{{/success}}
+        </div>
+        <div>
+            <h3 class="mod_customcert-verify-outcome-title h4 mb-1">{{message}}</h3>
+            {{#success}}
+                <p class="mb-0">{{description}}</p>
+            {{/success}}
+            {{^success}}
+                <p class="mb-1">{{#str}}notverifieddesc, customcert{{/str}}</p>
+                <p class="mb-0">{{#str}}notverifiedguidance, customcert{{/str}}</p>
+            {{/success}}
+        </div>
+    </div>
+{{/nocode}}
 {{#success}}
-    {{#issues}}
-        {{> mod_customcert/verify_certificate_result }}
-    {{/issues}}
-    {{> core/notification_success}}
+    <div class="mod_customcert-verify-issues">
+        {{#issues}}
+            {{> mod_customcert/verify_certificate_result }}
+        {{/issues}}
+    </div>
 {{/success}}
 {{^success}}
-    {{> core/notification_error}}
+    {{#tryagainurl}}
+        <a class="btn btn-secondary" href="{{{.}}}">{{#str}}entercodemanually, customcert{{/str}}</a>
+    {{/tryagainurl}}
 {{/success}}

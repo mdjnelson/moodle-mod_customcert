@@ -49,6 +49,14 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
   reference point on a small page diagram. The reference point marker of an element shows when it is selected,
   hovered or focused. The page preview now shows the Border element, in its colour and width as the PDF draws it.
   Arrow keys move the selected element wherever focus is in the editor, and Escape clears the selection (#1304).
+- Redesigned the certificate verification page. It now has a clear heading and instructions, a labelled
+  certificate code field, and shows the outcome with an icon before the details of each matching certificate in a
+  separate card. Cards show whether the certificate is not expired, expires soon, has expired, or has an expiry date
+  that is unavailable, so an authentic certificate is not presented as currently valid when it has expired or its
+  expiry is unknown, and the outcome says so when any matching certificate has expired or is unconfirmed. A code
+  that is not found, or a QR code link without a code, shows guidance without revealing certificate details, an
+  empty or unusable code shows an error beside the field, each card shows the code stored for that certificate, and
+  the site-wide page uses the standard page layout and navigation instead of the admin ones (#1332).
 - The verification page and the issued certificates report now show the expiry date in the date format
   selected on the Expiry element. The `validfor` format and missing or unsupported formats keep Moodle's
   default date format, and downloads are unchanged. With several Expiry elements, the first by page and

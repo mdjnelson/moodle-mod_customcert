@@ -67,7 +67,18 @@ class verify_certificate_result implements renderable, templatable {
     /**
      * @var string|null The certificate's expiry date (optional).
      */
-    public ?string $expiry;
+    public ?string $expiry = null;
+
+    /**
+     * @var string|null The expiry status: 'ok', 'expire-soon', 'expired', 'unavailable', or null when the
+     *      certificate has no expiry element.
+     */
+    public ?string $expirystatus = null;
+
+    /**
+     * @var string The stored code of the issued certificate, empty when the result does not have one.
+     */
+    public string $code = '';
 
     /**
      * @var int The certificate's issue date.
@@ -90,11 +101,18 @@ class verify_certificate_result implements renderable, templatable {
         $this->coursefullname = format_string($result->coursefullname, true, ['context' => $context]);
         $this->certificatename = format_string($result->certificatename, true, ['context' => $context]);
         $this->timeissuecreated = $result->timecreated;
+        $this->code = (string)($result->code ?? '');
 
         if (property_exists($result, 'expiry')) {
             $this->expiry = $result->expiry;
-        } else {
-            $this->expiry = null;
+        } else if (property_exists($result, 'id') && class_exists('\customcertelement_expiry\element')) {
+            $details = \customcertelement_expiry\element::get_expiry_details(
+                (int)$result->certificateid,
+                (int)$result->userid,
+                (int)$result->id
+            );
+            $this->expiry = $details['html'] ?? null;
+            $this->expirystatus = $details['status'] ?? null;
         }
     }
 
@@ -107,10 +125,17 @@ class verify_certificate_result implements renderable, templatable {
         $result->courseurl = $this->courseurl;
         $result->certificatename = $this->certificatename;
         $result->timeissuecreated = $this->timeissuecreated;
+        $result->code = $this->code;
+        $result->hascode = '' !== $this->code;
 
         if (!empty($this->expiry)) {
             $result->expiry = $this->expiry;
         }
+        $result->hasexpirystatus = $this->expirystatus !== null;
+        $result->expired = $this->expirystatus === 'expired';
+        $result->expiresoon = $this->expirystatus === 'expire-soon';
+        $result->notexpired = $this->expirystatus === 'ok';
+        $result->expiryunavailable = $this->expirystatus === 'unavailable';
 
         return $result;
     }
