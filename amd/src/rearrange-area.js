@@ -47,7 +47,23 @@ define(['jquery',
      */
     var RearrangeArea = function(selector) {
         this._node = $(selector);
+        // Requested now, as it cannot be fetched once the server cannot be reached.
+        this._connectionString = str.get_string('serverconnection', 'error');
         this._setEvents();
+    };
+
+    /**
+     * Starts a request. An exception while starting it is treated like a failed request.
+     *
+     * @param {Function} request Starts the request and returns its promise.
+     * @returns {Promise}
+     */
+    var startRequest = function(request) {
+        try {
+            return request();
+        } catch (error) {
+            return $.Deferred().reject(error).promise();
+        }
     };
 
     RearrangeArea.prototype.CUSTOMCERT_REF_POINT_TOPLEFT = 0;
@@ -80,7 +96,7 @@ define(['jquery',
                     );
                 }.bind(this));
             }.bind(this));
-        }.bind(this)).fail(notification.exception);
+        }.bind(this)).fail(this._showError.bind(this));
     };
 
     RearrangeArea.prototype._editElementDialogueConfig = function(elementid, html, js, popup) {
@@ -93,38 +109,88 @@ define(['jquery',
 
         // Add events for when we save, close and cancel the page.
         var body = $(popup.getContent());
-        body.on('click', '#id_savechanges', function(e) {
-            // Do not want to ask the user if they wish to stay on page after saving.
-            FormChangeChecker.resetAllFormDirtyStates();
-            // Save the data.
-            this._saveElement(elementid).then(function() {
-                // Update the DOM to reflect the adjusted value.
-                this._getElementHTML(elementid).done(function(html) {
-                    var elementNode = this._node.find('#element-' + elementid);
-                    var refpoint = parseInt($('#id_refpoint').val());
-                    var refpointClass = '';
-                    if (refpoint == this.CUSTOMCERT_REF_POINT_TOPLEFT) {
-                        refpointClass = 'refpoint-left';
-                    } else if (refpoint == this.CUSTOMCERT_REF_POINT_TOPCENTER) {
-                        refpointClass = 'refpoint-center';
-                    } else if (refpoint == this.CUSTOMCERT_REF_POINT_TOPRIGHT) {
-                        refpointClass = 'refpoint-right';
-                    }
-                    elementNode.empty().append(html);
-                    // Update the ref point.
-                    elementNode.removeClass();
-                    elementNode.addClass('element ' + refpointClass);
-                    elementNode.attr('data-refpoint', refpoint);
-                    // Move the element.
-                    var posx = $('#editelementform #id_posx').val();
-                    var posy = $('#editelementform #id_posy').val();
-                    this._setPosition(elementid, refpoint, posx, posy);
-                    // All done.
-                    popup.close();
-                }.bind(this));
-            }.bind(this)).fail(notification.exception);
+        var busy = false;
+        // Requested up front, so the retry button is available as soon as a reload fails.
+        var retryString = str.get_string('retry', 'core');
+
+        // While a save or reload is pending, the form cannot be changed and the dialogue cannot be closed.
+        var setBusy = function(state) {
+            busy = state;
+            body.prop('inert', state).attr('aria-busy', state ? 'true' : 'false');
+        };
+        popup.yuiDialogue.on('visibleChange', function(e) {
+            if (busy && !e.newVal) {
+                e.preventDefault();
+                // Hiding the dialogue has already released the scroll lock, so lock it again as the dialogue does.
+                popup.yuiDialogue.lockScroll.updateScrollLock(popup.yuiDialogue.shouldResizeFullscreen());
+            }
+        });
+        // Remove the dialogue however it is closed, so a hidden form is not left behind to be found by later lookups.
+        popup.yuiDialogue.after('visibleChange', function(e) {
+            if (!e.newVal) {
+                popup.yuiDialogue.destroy();
+            }
+        });
+
+        // Reloads the form from the saved state, which includes any uploaded files.
+        var reload = function() {
+            // The form is about to be replaced, so stop it being tracked.
+            try {
+                FormChangeChecker.unWatchForm(body.find('#editelementform')[0]);
+            } catch (error) {
+                // Ignored.
+            }
+            this._reloadEditForm(elementid, popup, retryString).always(function() {
+                setBusy(false);
+                this._focusFirstControl(popup, body);
+            }.bind(this)).fail(this._showError.bind(this));
+        }.bind(this);
+
+        body.on('click', '#id_savechanges, #id_saveandcontinue', function(e) {
             e.preventDefault();
+            if (busy) {
+                return;
+            }
+            var button = $(e.currentTarget);
+            var continueEditing = button.attr('id') === 'id_saveandcontinue';
+            // Read the submitted values now, as the form is replaced when we continue editing.
+            var saved = this._getSavedValues(body);
+            setBusy(true);
+            // Save the data.
+            startRequest(function() {
+                return this._saveElement(elementid);
+            }.bind(this)).done(function() {
+                // Do not want to ask the user if they wish to stay on page after saving. This is best effort, as the
+                // element is saved and the dialogue must carry on even if it fails.
+                try {
+                    FormChangeChecker.resetAllFormDirtyStates();
+                } catch (error) {
+                    // Ignored.
+                }
+                // The element is saved, so carry on even if it could not be redrawn.
+                this._updateElement(elementid, saved).always(function() {
+                    if (continueEditing) {
+                        reload();
+                    } else {
+                        setBusy(false);
+                        popup.close();
+                    }
+                });
+            }.bind(this)).fail(function(error) {
+                setBusy(false);
+                button.trigger('focus');
+                this._showError(error);
+            }.bind(this));
         }.bind(this));
+
+        // The save has already happened, so a failed reload leaves the dialogue open to be retried.
+        body.on('click', '[data-action="retry"]', function(e) {
+            e.preventDefault();
+            if (!busy) {
+                setBusy(true);
+                reload();
+            }
+        });
 
         body.on('click', '#id_cancel', function(e) {
             popup.close();
@@ -132,29 +198,109 @@ define(['jquery',
         });
     };
 
-    RearrangeArea.prototype._setPosition = function(elementid, refpoint, posx, posy) {
-        var element = Y.one('#element-' + elementid);
-
-        posx = Y.one('#pdf').getX() + posx * this.PIXELSINMM;
-        posy = Y.one('#pdf').getY() + posy * this.PIXELSINMM;
-        var nodewidth = parseFloat(element.getComputedStyle('width'));
-        var maxwidth = element.width * this.PIXELSINMM;
-
-        if (maxwidth && (nodewidth > maxwidth)) {
-            nodewidth = maxwidth;
+    /**
+     * Shows a failed request. A request that does not reach the server is rejected with a plain, often empty, string,
+     * which the exception dialogue shows as a blank message.
+     *
+     * @param {Object|String} error The rejection value.
+     */
+    RearrangeArea.prototype._showError = function(error) {
+        if (error && typeof error === 'object') {
+            notification.exception(error);
+            return;
         }
+        this._connectionString.done(function(message) {
+            notification.exception(new Error(error ? message + ' (' + error + ')' : message));
+        });
+    };
 
-        switch (refpoint) {
-            case this.CUSTOMCERT_REF_POINT_TOPCENTER:
-                posx -= nodewidth / 2;
-                break;
-            case this.CUSTOMCERT_REF_POINT_TOPRIGHT:
-                posx = posx - nodewidth + 2;
-                break;
+    RearrangeArea.prototype._focusFirstControl = function(popup, body) {
+        var control = body.find('input:not([type="hidden"]), select, textarea, button, a[href]')
+            .not(':disabled').filter(':visible').first();
+        if (control.length) {
+            control.trigger('focus');
+        } else {
+            popup.yuiDialogue.applyAndTrapFocus();
         }
+    };
 
-        element.setX(posx);
-        element.setY(posy);
+    RearrangeArea.prototype._getSavedValues = function(body) {
+        // The server stores these as integers, the way PHP casts them (a blank field is 0).
+        var toInt = function(value) {
+            var number = Math.trunc(parseFloat(value));
+            return isFinite(number) ? number : 0;
+        };
+        var refpoint = body.find('#id_refpoint');
+        var posx = body.find('#id_posx');
+        var posy = body.find('#id_posy');
+
+        return {
+            refpoint: refpoint.length ? toInt(refpoint.val()) : null,
+            posx: posx.length && posy.length ? toInt(posx.val()) : null,
+            posy: posx.length && posy.length ? toInt(posy.val()) : null
+        };
+    };
+
+    RearrangeArea.prototype._updateElement = function(elementid, saved) {
+        return startRequest(function() {
+            return this._getElementHTML(elementid);
+        }.bind(this)).then(function(html) {
+            this._applyElement(elementid, saved, html);
+        }.bind(this)).then(null, function(error) {
+            // The element is saved even though its preview could not be shown, so still move it to what was saved.
+            try {
+                this._applyElement(elementid, saved);
+            } finally {
+                this._showError(error);
+            }
+        }.bind(this));
+    };
+
+    RearrangeArea.prototype._applyElement = function(elementid, saved, html) {
+        var elementNode = this._node.find('#element-' + elementid);
+        if (html !== undefined) {
+            elementNode.empty().append(html);
+        }
+        // Update the ref point, unless the form has no such field.
+        if (saved.refpoint !== null) {
+            var refpointClass = '';
+            if (saved.refpoint == this.CUSTOMCERT_REF_POINT_TOPLEFT) {
+                refpointClass = 'refpoint-left';
+            } else if (saved.refpoint == this.CUSTOMCERT_REF_POINT_TOPCENTER) {
+                refpointClass = 'refpoint-center';
+            } else if (saved.refpoint == this.CUSTOMCERT_REF_POINT_TOPRIGHT) {
+                refpointClass = 'refpoint-right';
+            }
+            elementNode.removeClass();
+            elementNode.addClass('element ' + refpointClass);
+            elementNode.attr('data-refpoint', saved.refpoint);
+        }
+        // Move the element, using the saved values. Nothing moves if the position was not part of the form.
+        Y.M.mod_customcert.rearrange.instance.updateelement(elementid, saved.posx, saved.posy, saved.refpoint);
+    };
+
+    RearrangeArea.prototype._reloadEditForm = function(elementid, popup, retryString) {
+        var body = $(popup.getContent());
+        var params = {
+            'elementid': elementid,
+            'templateid': this._node.attr('data-templateid')
+        };
+
+        return startRequest(function() {
+            return fragment.loadFragment('mod_customcert', 'editelement', this._node.attr('data-contextid'), params);
+        }.bind(this))
+            .then(function(html, js) {
+                // The saved element is shown as is, including its coordinates.
+                return template.replaceNodeContents(body, html, js);
+            })
+            .fail(function() {
+                // Remove the stale form, so the saved draft cannot be submitted again, and offer a retry.
+                var button = $('<button type="button" class="btn btn-secondary" data-action="retry">Retry</button>');
+                body.empty().append(button);
+                retryString.done(function(retry) {
+                    button.text(retry);
+                });
+            });
     };
 
     RearrangeArea.prototype._setPositionInForm = function(elementid) {
