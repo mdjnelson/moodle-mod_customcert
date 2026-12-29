@@ -26,6 +26,7 @@ import {
     confirmDiscard,
     loadAddElementFragment,
     loadEditElementFragment,
+    notifyException,
     savePositions,
     serializeForm,
 } from '../src/repository';
@@ -165,6 +166,16 @@ describe('confirmDiscard', () => {
         mockAmdModule('core/notification', {saveCancelPromise: jest.fn().mockRejectedValue(undefined)});
 
         await expect(confirmDiscard('Title', 'Question', 'Discard')).resolves.toBe(false);
+    });
+});
+
+describe('notifyException', () => {
+    it('waits for core/notification to display the exception, so its failures are not left unhandled', async() => {
+        const exception = jest.fn().mockRejectedValue(new Error('display failed'));
+        mockAmdModule('core/notification', {exception});
+
+        await expect(notifyException(new Error('save failed'))).rejects.toThrow('display failed');
+        expect(exception).toHaveBeenCalledTimes(1);
     });
 });
 
