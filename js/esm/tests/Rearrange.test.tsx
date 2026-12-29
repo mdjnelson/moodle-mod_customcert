@@ -20,7 +20,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import * as Ajax from '@moodle/lms/core/ajax';
 import Rearrange from '../src/Rearrange';
 import type {RearrangeProps, SaveElementResult} from '../src/types';
@@ -292,5 +292,83 @@ describe('Rearrange', () => {
         expect(updated).toHaveClass('align-right');
         expect(updated?.style.maxWidth).toBe('120mm');
         expect(screen.getByText('Updated student name')).toBeInTheDocument();
+    });
+
+    it('keeps the editor open with the saved state on Save and continue, while Save closes it', async() => {
+        let loads = 0;
+        jest.spyOn(Ajax, 'fetchOne').mockImplementation(async(request) => {
+            if (request.methodname === 'core_get_fragment') {
+                loads++;
+                // The reloaded form offers the image uploaded and saved before it was reloaded.
+                const uploaded = loads > 1 ? '<option value="9">logo.png</option>' : '';
+                return {
+                    html: '<form id="editelementform"><input type="hidden" name="name" value="Student name" />'
+                        + `<select id="id_fileid"><option value="0">None</option>${uploaded}</select>`
+                        + '<button type="submit" id="id_savechanges">Save</button>'
+                        + '<button type="submit" id="id_saveandcontinue">Save element and continue</button></form>',
+                    javascript: '',
+                };
+            }
+            if (request.methodname === 'mod_customcert_save_element') {
+                return savedElement;
+            }
+            throw new Error(`Unexpected fetch request to method: ${request.methodname}`);
+        });
+        render(<Rearrange {...baseProps} />);
+
+        await act(async() => {
+            fireEvent.click(screen.getByRole('button', {name: 'Student name'}));
+        });
+        const dialog = await screen.findByRole('dialog');
+        expect(within(dialog).queryByRole('option', {name: 'logo.png'})).toBeNull();
+        await act(async() => {
+            fireEvent.click(within(dialog).getByRole('button', {name: 'Save element and continue'}));
+        });
+
+        expect(await within(screen.getByRole('dialog')).findByRole('option', {name: 'logo.png'})).toBeInTheDocument();
+        expect(loads).toBe(2);
+        expect(screen.getByText('Updated student name')).toBeInTheDocument();
+
+        await act(async() => {
+            fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Save'}));
+        });
+        await waitFor(() => {
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        });
+    });
+
+    it('keeps a canvas move on Save and continue when the form does not submit the position', async() => {
+        jest.spyOn(Ajax, 'fetchOne').mockImplementation(async(request) => {
+            if (request.methodname === 'core_get_fragment') {
+                return {
+                    html: '<form id="editelementform"><input type="hidden" name="name" value="Student name" />'
+                        + '<button type="submit" id="id_saveandcontinue">Save element and continue</button></form>',
+                    javascript: '',
+                };
+            }
+            if (request.methodname === 'mod_customcert_save_element') {
+                // The server returns the stored position, which the form never changed.
+                return {...savedElement, posx: 40, posy: 60, width: 50, refpoint: 1, alignment: 'C'};
+            }
+            throw new Error(`Unexpected fetch request to method: ${request.methodname}`);
+        });
+        render(<Rearrange {...baseProps} />);
+        const node = screen.getByRole('button', {name: 'Student name'});
+        const initialLeft = node.style.left;
+
+        fireEvent.keyDown(node, {key: 'ArrowRight'});
+        const movedLeft = node.style.left;
+        expect(movedLeft).not.toBe(initialLeft);
+
+        await act(async() => {
+            fireEvent.click(node);
+        });
+        const dialog = await screen.findByRole('dialog');
+        await act(async() => {
+            fireEvent.click(within(dialog).getByRole('button', {name: 'Save element and continue'}));
+        });
+        await screen.findByRole('dialog');
+
+        expect(document.getElementById('element-12')?.style.left).toBe(movedLeft);
     });
 });
