@@ -112,6 +112,42 @@ class element_helper {
     }
 
     /**
+     * Get the width TCPDF needs to lay out text when it writes it to a cell.
+     *
+     * With a core font, GetStringWidth() measures, through GetArrStringWidth(), a character outside Latin-1 such as a
+     * bullet by the width of the character it is encoded as in the core font encoding. Write() fits each line using
+     * the width of every Unicode code point, which can be wider. A cell sized from GetStringWidth() alone then wraps
+     * the text onto a second line.
+     *
+     * The text is prepared as TCPDF prepares it before Write() lays it out: getHtmlDomArray() escapes backslashes,
+     * collapses and trims whitespace, decodes entities and then removes the escaping, writeHTML() trims the start of
+     * the line, and Write() removes carriage returns. The width is never less than the width the text is drawn at,
+     * so text that already fits keeps its position.
+     *
+     * @param pdf $pdf the pdf object
+     * @param string $text the plain text
+     * @param float $drawnwidth the width GetStringWidth() gives for the text
+     * @return float
+     */
+    private static function get_text_width(pdf $pdf, string $text, float $drawnwidth): float {
+        if ($pdf->isUnicodeFont()) {
+            return $drawnwidth;
+        }
+        $text = strtr(preg_replace('/\r\n?/', "\n", $text), ["\t" => ' ', "\x0B" => ' ', "\n" => ' ', '\\' => '\\\\']);
+        $text = trim(preg_replace('/(?!\xa0)[\s\p{Z}]+/u', ' ', $text) ?? $text, ' ');
+        $text = stripslashes(html_entity_decode($text, ENT_QUOTES, 'UTF-8'));
+        $text = str_replace("\r", '', preg_replace('/^(?!\xa0)[\s\p{Z}]+/u', '', $text) ?? $text);
+        $adjustment = 0;
+        foreach (preg_split('//u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $char) {
+            $code = mb_ord($char, 'UTF-8');
+            if ($code > 255) {
+                $adjustment += $pdf->GetCharWidth($code, false) - $pdf->GetStringWidth($char);
+            }
+        }
+        return max($drawnwidth, $pdf->GetStringWidth($text) + max(0, $adjustment));
+    }
+
+    /**
      * Common behaviour for rendering specified content on the pdf.
      *
      * @param pdf $pdf the pdf object
@@ -135,12 +171,28 @@ class element_helper {
         $w = $layoutelement->get_width();
         $refpoint = $layoutelement->get_refpoint();
         $cleanedcontent = clean_param($content, PARAM_NOTAGS);
+        // The cell holds the width TCPDF lays the text out by, which can be wider than the width the text is drawn at.
         $actualwidth = $pdf->GetStringWidth($cleanedcontent);
+        // TCPDF lays out the text of each tag separately, so only untagged content is adjusted. Both drop null bytes.
+        $cellwidth = $cleanedcontent === str_replace("\0", '', $content) ?
+            self::get_text_width($pdf, $cleanedcontent, $actualwidth) : $actualwidth;
         $alignment = $layoutelement->get_alignment() ?? 'L';
 
         if ($w && $w < $actualwidth) {
-            $actualwidth = $w;
+            $actualwidth = $cellwidth = $w;
+        } else if ($w && $w + 0.0001 < $cellwidth) {
+            // The text wraps in a width this small (the cell gets 0.0001 more), so place it as it was placed before.
+            $cellwidth = $actualwidth;
         }
+
+        // TCPDF moves the drawn text within the cell by its alignment, so move the cell back by the same amount, as far as
+        // the page allows.
+        $extrawidth = $cellwidth - $actualwidth;
+        $shift = match ($alignment) {
+            element::ALIGN_CENTER => $extrawidth / 2,
+            element::ALIGN_RIGHT => $extrawidth,
+            default => 0,
+        };
 
         switch ($refpoint) {
             case self::CUSTOMCERT_REF_POINT_TOPRIGHT:
@@ -149,7 +201,8 @@ class element_helper {
                     $x = 0;
                     $w = $layoutelement->get_posx();
                 } else {
-                    $w = $actualwidth;
+                    $x = max(0, $x - $shift);
+                    $w = $cellwidth;
                 }
                 break;
             case self::CUSTOMCERT_REF_POINT_TOPCENTER:
@@ -158,7 +211,8 @@ class element_helper {
                     $x = 0;
                     $w = $layoutelement->get_posx() * 2;
                 } else {
-                    $w = $actualwidth;
+                    $x = max(0, $x - $shift);
+                    $w = $cellwidth;
                 }
                 break;
         }
