@@ -25,6 +25,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Fixed certificate emails ignoring the student's preferred language when neither the course nor the certificate forces a language (#1313).
 - Fixed course and certificate names in certificate emails not being shown in the recipient's language when the multilang filter is used (#1327).
 - Fixed Save and continue when editing an element from the reposition elements page. It now saves the element and keeps the editor open, with newly uploaded files available to select, instead of discarding the changes (#924).
+- Fixed bullet characters in certificate text causing the text to wrap onto a second line in certificate PDFs (#719).
 
 ## [5.2.16] - 2026-12-23
 
