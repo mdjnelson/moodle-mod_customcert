@@ -725,6 +725,760 @@ final class element_helper_test extends advanced_testcase {
     }
 
     /**
+     * Data provider for the reference point and font a bullet is rendered with.
+     *
+     * @return array
+     */
+    public static function render_content_bullet_provider(): array {
+        $cases = [];
+        foreach (['helvetica', 'times', 'freeserif'] as $font) {
+            $cases[$font . ' top left'] = [$font, element_helper::CUSTOMCERT_REF_POINT_TOPLEFT];
+            $cases[$font . ' top centre'] = [$font, element_helper::CUSTOMCERT_REF_POINT_TOPCENTER];
+            $cases[$font . ' top right'] = [$font, element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT];
+        }
+        return $cases;
+    }
+
+    /**
+     * Test that render_content() keeps text containing a bullet, with or without a backslash, on one line.
+     *
+     * @param string $font Font name.
+     * @param int $refpoint Reference point.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_bullet_provider')]
+    public function test_render_content_does_not_wrap_a_bullet(string $font, int $refpoint): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $lineheights = [];
+        foreach (['CA-SP', 'CA•SP', 'CA\\•SP'] as $firstname) {
+            $element = $this->create_studentname_element($font, $refpoint);
+            $pdf = new pdf();
+            $pdf->AddPage();
+            $user = $this->getDataGenerator()->create_user(['firstname' => $firstname, 'lastname' => 'Self-defense']);
+            $element->render($pdf, false, $user);
+            $lineheights[] = $pdf->getLastH();
+        }
+
+        $this->assertEqualsWithDelta($lineheights[0], $lineheights[1], 0.01);
+        $this->assertEqualsWithDelta($lineheights[0], $lineheights[2], 0.01);
+    }
+
+    /**
+     * Test that render_content() keeps text containing a bullet on one line when a null byte is in the content.
+     *
+     * Both clean_param() and TCPDF drop the null byte, so it must not disable the width correction.
+     *
+     * @param string $font Font name.
+     * @param int $refpoint Reference point.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_bullet_provider')]
+    public function test_render_content_does_not_wrap_a_bullet_after_a_null_byte(string $font, int $refpoint): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $lineheights = [];
+        foreach (['CA-SP Self-defense', "CA\0•SP Self-defense"] as $content) {
+            $element = $this->create_studentname_element($font, $refpoint);
+            $pdf = new pdf();
+            $pdf->AddPage();
+            element_helper::render_content($pdf, $element, $content);
+            $lineheights[] = $pdf->getLastH();
+        }
+
+        $this->assertEqualsWithDelta($lineheights[0], $lineheights[1], 0.01);
+    }
+
+    /**
+     * Data provider for the font and reference point text containing an em dash is rendered with.
+     *
+     * @return array
+     */
+    public static function render_content_em_dash_provider(): array {
+        $cases = [];
+        foreach (['helvetica', 'helveticab', 'times', 'timesb'] as $font) {
+            $cases[$font . ' top centre'] = [$font, element_helper::CUSTOMCERT_REF_POINT_TOPCENTER];
+            $cases[$font . ' top right'] = [$font, element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT];
+        }
+        return $cases;
+    }
+
+    /**
+     * Test that render_content() sizes and positions text containing an em dash from its measured width.
+     *
+     * The em dash is measured by TCPDF no wider when written than by GetStringWidth(), so the width must not shrink.
+     *
+     * @param string $font Font name.
+     * @param int $refpoint Reference point.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_em_dash_provider')]
+    public function test_render_content_does_not_narrow_an_em_dash(string $font, int $refpoint): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $element = $this->create_studentname_element($font, $refpoint);
+        $pdf = new pdf();
+        $pdf->AddPage();
+        $user = $this->getDataGenerator()->create_user(['firstname' => '—ABC', 'lastname' => 'ABC—']);
+        $element->render($pdf, false, $user);
+
+        $measure = new pdf();
+        $measure->AddPage();
+        [$family, $style] = element_helper::get_font($element);
+        $measure->setFont($family, $style, 30);
+        $width = $measure->GetStringWidth('—ABC ABC—');
+
+        // The cell ends at the anchor for a right reference point, and half the text width past it for a centre one.
+        $expectedend = $refpoint === element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT ? 100 : 100 + $width / 2;
+        $this->assertEqualsWithDelta($expectedend, $pdf->GetX(), 0.001);
+        $this->assertEqualsWithDelta(13.229, $pdf->getLastH(), 0.01);
+    }
+
+    /**
+     * Data provider for text whose characters outside Latin-1 are measured narrower when written.
+     *
+     * @return array
+     */
+    public static function render_content_narrower_characters_provider(): array {
+        $cases = [];
+        foreach (['helvetica', 'times'] as $font) {
+            $cases[$font . ' top centre'] = [$font, element_helper::CUSTOMCERT_REF_POINT_TOPCENTER];
+            $cases[$font . ' top right'] = [$font, element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT];
+        }
+        return $cases;
+    }
+
+    /**
+     * Test that render_content() leaves the position and width of text without a wider character unchanged.
+     *
+     * @param string $font Font name.
+     * @param int $refpoint Reference point.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_narrower_characters_provider')]
+    public function test_render_content_keeps_the_position_of_narrower_characters(string $font, int $refpoint): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $element = $this->create_studentname_element($font, $refpoint, 150);
+        $args = [];
+        $pdf = $this->create_recording_pdf($args);
+        $user = $this->getDataGenerator()->create_user(['firstname' => '“Course”', 'lastname' => '— 2026']);
+        $element->render($pdf, false, $user);
+
+        $measure = new pdf();
+        $measure->AddPage();
+        $measure->setFont($font, '', 30);
+        $width = $measure->GetStringWidth('“Course” — 2026');
+        $divisor = $refpoint === element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT ? 1 : 2;
+
+        $this->assertEqualsWithDelta(150 - $width / $divisor, $args[2], 0.001);
+        $this->assertEqualsWithDelta($width + 0.0001, $args[0], 0.001);
+    }
+
+    /**
+     * Test that render_content() keeps the position of text with an escaped character that already fits.
+     *
+     * TCPDF decodes the entity before writing, so the cell only needs to hold the decoded text.
+     *
+     * @param string $font Font name.
+     * @param int $refpoint Reference point.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_narrower_characters_provider')]
+    public function test_render_content_keeps_the_position_of_text_with_an_entity(string $font, int $refpoint): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $element = $this->create_studentname_element($font, $refpoint, 150);
+        $args = [];
+        $pdf = $this->create_recording_pdf($args);
+        $content = '“Course” &amp; Training';
+        element_helper::render_content($pdf, $element, $content);
+
+        $measure = new pdf();
+        $measure->AddPage();
+        $measure->setFont($font, '', 30);
+        $width = $measure->GetStringWidth($content);
+        $divisor = $refpoint === element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT ? 1 : 2;
+
+        $this->assertEqualsWithDelta(150 - $width / $divisor, $args[2], 0.001);
+        $this->assertEqualsWithDelta($width + 0.0001, $args[0], 0.001);
+    }
+
+    /**
+     * Data provider for text whose whitespace TCPDF collapses before it lays the text out.
+     *
+     * @return array
+     */
+    public static function render_content_whitespace_provider(): array {
+        $texts = [
+            'multiple spaces' => '“Course”   Training',
+            'tabs' => "“Course”\t\tTraining",
+            'narrow no-break space' => "«\u{202F}Premiers secours\u{202F}»",
+            'padded' => '  “Course” Training  ',
+        ];
+        $cases = [];
+        foreach ($texts as $name => $text) {
+            foreach (self::render_content_narrower_characters_provider() as $case => $args) {
+                $cases[$name . ' ' . $case] = [$text, ...$args];
+            }
+        }
+        return $cases;
+    }
+
+    /**
+     * Data provider for text with an entity that TCPDF removes or trims after decoding it.
+     *
+     * @return array
+     */
+    public static function render_content_entity_provider(): array {
+        $texts = [
+            'space' => '&#32;“A” “B” “C” “D” “E” “F” “G”',
+            'backslash' => '&#92;“A” “B” “C” “D” “E” “F” “G”',
+            'carriage return' => '“A” “B” “C” “D” “E” “F” “G”&#13;',
+        ];
+        $cases = [];
+        foreach ($texts as $name => $text) {
+            $cases['entity ' . $name . ' top centre'] = [$text, 'helvetica', element_helper::CUSTOMCERT_REF_POINT_TOPCENTER];
+            $cases['entity ' . $name . ' top right'] = [$text, 'helvetica', element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT];
+        }
+        return $cases;
+    }
+
+    /**
+     * Data provider for text containing inline tags, which TCPDF lays out as separate runs.
+     *
+     * @return array
+     */
+    public static function render_content_tagged_provider(): array {
+        $cases = [];
+        foreach (self::render_content_narrower_characters_provider() as $case => $args) {
+            $cases['span ' . $case] = ['<span>CA•SP</span> Self-defense', ...$args];
+        }
+        return $cases;
+    }
+
+    /**
+     * Test that render_content() keeps the position of text that already fits on one line.
+     *
+     * @param string $content The content.
+     * @param string $font Font name.
+     * @param int $refpoint Reference point.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_whitespace_provider')]
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_entity_provider')]
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_tagged_provider')]
+    public function test_render_content_keeps_the_position_of_text_that_fits(
+        string $content,
+        string $font,
+        int $refpoint
+    ): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $element = $this->create_studentname_element($font, $refpoint, 150);
+        $args = [];
+        $pdf = $this->create_recording_pdf($args);
+        element_helper::render_content($pdf, $element, $content);
+
+        $measure = new pdf();
+        $measure->AddPage();
+        $measure->setFont($font, '', 30);
+        $width = $measure->GetStringWidth(clean_param($content, PARAM_NOTAGS));
+        $divisor = $refpoint === element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT ? 1 : 2;
+
+        $this->assertEqualsWithDelta(150 - $width / $divisor, $args[2], 0.001);
+        $this->assertEqualsWithDelta($width + 0.0001, $args[0], 0.001);
+    }
+
+    /**
+     * Test that render_content() keeps bold text containing em dashes on one line.
+     */
+    public function test_render_content_does_not_wrap_bold_em_dashes(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $element = $this->create_studentname_element('helvetica', element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT, 150);
+        $pdf = new pdf();
+        $pdf->AddPage();
+        element_helper::render_content($pdf, $element, '<b>—ABC—</b>');
+
+        $this->assertEqualsWithDelta(13.229, $pdf->getLastH(), 0.01);
+    }
+
+    /**
+     * Data provider for text that wraps within an explicitly configured width.
+     *
+     * @return array
+     */
+    public static function render_content_configured_width_provider(): array {
+        $texts = [
+            'plain text' => 'Alpha Beta Gamma Delta Epsilon',
+            'bullets' => 'Alpha • Beta • Gamma • Delta • Epsilon',
+        ];
+        $refpoints = [
+            'top left' => element_helper::CUSTOMCERT_REF_POINT_TOPLEFT,
+            'top centre' => element_helper::CUSTOMCERT_REF_POINT_TOPCENTER,
+            'top right' => element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT,
+        ];
+        $cases = [];
+        foreach (['helvetica', 'times'] as $font) {
+            foreach ($texts as $textname => $text) {
+                foreach ($refpoints as $refname => $refpoint) {
+                    $cases[$font . ' ' . $textname . ' ' . $refname] = [$text, $font, $refpoint];
+                }
+            }
+        }
+        return $cases;
+    }
+
+    /**
+     * Test that render_content() still wraps text wider than the configured width, in a cell of that width.
+     *
+     * @param string $content The content.
+     * @param string $font Font name.
+     * @param int $refpoint Reference point.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_configured_width_provider')]
+    public function test_render_content_wraps_text_wider_than_the_configured_width(
+        string $content,
+        string $font,
+        int $refpoint
+    ): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $element = $this->create_studentname_element($font, $refpoint, 150, 40);
+        $pdf = new pdf();
+        $pdf->AddPage();
+        element_helper::render_content($pdf, $element, $content);
+        $this->assertGreaterThan(2 * 13.229 - 0.01, $pdf->getLastH());
+
+        $args = [];
+        $pdf = $this->create_recording_pdf($args);
+        element_helper::render_content($pdf, $element, $content);
+        $offsets = [
+            element_helper::CUSTOMCERT_REF_POINT_TOPLEFT => 0,
+            element_helper::CUSTOMCERT_REF_POINT_TOPCENTER => 20,
+            element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT => 40,
+        ];
+        $this->assertEqualsWithDelta(40.0001, $args[0], 0.0001);
+        $this->assertEqualsWithDelta(150 - $offsets[$refpoint], $args[2], 0.001);
+    }
+
+    /**
+     * Test that render_content() keeps text with a bullet that fits the configured width on one line, within that width.
+     *
+     * @param string $font Font name.
+     * @param int $refpoint Reference point.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_bullet_provider')]
+    public function test_render_content_keeps_a_bullet_within_the_configured_width(string $font, int $refpoint): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $content = 'Alpha • Beta';
+        $element = $this->create_studentname_element($font, $refpoint, 150, 120);
+        $pdf = new pdf();
+        $pdf->AddPage();
+        element_helper::render_content($pdf, $element, $content);
+        $this->assertEqualsWithDelta(13.229, $pdf->getLastH(), 0.01);
+
+        $args = [];
+        $pdf = $this->create_recording_pdf($args);
+        element_helper::render_content($pdf, $element, $content);
+        if ($refpoint === element_helper::CUSTOMCERT_REF_POINT_TOPLEFT) {
+            $this->assertEqualsWithDelta(120.0001, $args[0], 0.0001);
+        } else {
+            $measure = new pdf();
+            $measure->AddPage();
+            $measure->setFont($font, '', 30);
+            $divisor = $refpoint === element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT ? 1 : 2;
+            $this->assertLessThan(120, $args[0]);
+            $this->assertEqualsWithDelta(150 - $measure->GetStringWidth($content) / $divisor, $args[2], 0.001);
+        }
+    }
+
+    /**
+     * Data provider for the alignment, reference point, font and number of bullets the drawn text is positioned for.
+     *
+     * @return array
+     */
+    public static function render_content_bullet_position_provider(): array {
+        $cases = [];
+        foreach (self::render_content_narrower_characters_provider() as $case => [$font, $refpoint]) {
+            foreach (['L' => 'left', 'C' => 'centre', 'R' => 'right'] as $alignment => $alignmentname) {
+                $cases[$case . ' ' . $alignmentname . ' one bullet'] = [$font, $refpoint, $alignment, 'A•B'];
+                $cases[$case . ' ' . $alignmentname . ' ten bullets'] = [$font, $refpoint, $alignment, 'A•B•C•D•E•F•G•H•I•J•K'];
+            }
+        }
+        return $cases;
+    }
+
+    /**
+     * Test that render_content() draws text with bullets where its drawn width places it, for any alignment.
+     *
+     * TCPDF draws a bullet at the width GetStringWidth() measures, but lays it out wider, so the cell is wider than the
+     * text. It then moves the drawn text within the cell by the alignment: none for left, half of the extra width for
+     * centre and all of it for right.
+     *
+     * @param string $font Font name.
+     * @param int $refpoint Reference point.
+     * @param string $alignment Alignment.
+     * @param string $content The content.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_bullet_position_provider')]
+    public function test_render_content_positions_bullets_by_their_drawn_width(
+        string $font,
+        int $refpoint,
+        string $alignment,
+        string $content
+    ): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $element = $this->create_studentname_element($font, $refpoint, 150, 0, $alignment);
+        $args = [];
+        $pdf = $this->create_recording_pdf($args);
+        element_helper::render_content($pdf, $element, $content);
+        $this->assertSame($alignment, $args[9]);
+
+        $measure = new pdf();
+        $measure->AddPage();
+        $measure->setFont($font, '', 30);
+        $drawnwidth = $measure->GetStringWidth($content);
+        $laidoutwidth = 0;
+        foreach (mb_str_split($content) as $char) {
+            $laidoutwidth += $measure->GetCharWidth(mb_ord($char), false);
+        }
+        $divisor = $refpoint === element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT ? 1 : 2;
+        $fraction = ['L' => 0, 'C' => 0.5, 'R' => 1][$alignment];
+        $drawnstart = $args[2] + $fraction * ($args[0] - 0.0001 - $drawnwidth);
+
+        $this->assertGreaterThan($drawnwidth + 1, $laidoutwidth);
+        $this->assertEqualsWithDelta($laidoutwidth + 0.0001, $args[0], 0.001);
+        $this->assertEqualsWithDelta(150 - $drawnwidth / $divisor, $drawnstart, 0.001);
+    }
+
+    /**
+     * Data provider for the reference point and alignment of text with bullets and a configured width.
+     *
+     * @return array
+     */
+    public static function render_content_wrapped_bullet_provider(): array {
+        $refpoints = [
+            'top centre' => element_helper::CUSTOMCERT_REF_POINT_TOPCENTER,
+            'top right' => element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT,
+        ];
+        $cases = [];
+        foreach ($refpoints as $refname => $refpoint) {
+            foreach (['L', 'C', 'R'] as $alignment) {
+                $cases[$refname . ' ' . $alignment] = [$refpoint, $alignment];
+            }
+        }
+        return $cases;
+    }
+
+    /**
+     * Test that render_content() places text with bullets that wraps in a configured width where it was placed before.
+     *
+     * The width is between the drawn and the laid out width of the text, so the text wraps. The cell stays the drawn
+     * width of the text, so the wrapped lines do not move past the position they have always had.
+     *
+     * @param int $refpoint Reference point.
+     * @param string $alignment Alignment.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_wrapped_bullet_provider')]
+    public function test_render_content_places_wrapped_bullets_in_a_configured_width_as_before(
+        int $refpoint,
+        string $alignment
+    ): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $content = 'Safety • CPR • First Aid • AED';
+        $toprightref = $refpoint === element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT;
+        $posx = $toprightref ? 150 : 139;
+        $element = $this->create_studentname_element('helvetica', $refpoint, $posx, 146, $alignment);
+        $pdf = new pdf();
+        $pdf->AddPage();
+        element_helper::render_content($pdf, $element, $content);
+        $this->assertGreaterThan(2 * 13.229 - 0.01, $pdf->getLastH());
+
+        $args = [];
+        $pdf = $this->create_recording_pdf($args);
+        element_helper::render_content($pdf, $element, $content);
+
+        $measure = new pdf();
+        $measure->AddPage();
+        $measure->setFont('helvetica', '', 30);
+        $drawnwidth = $measure->GetStringWidth($content);
+        $laidoutwidth = 0;
+        foreach (mb_str_split($content) as $char) {
+            $laidoutwidth += $measure->GetCharWidth(mb_ord($char), false);
+        }
+        $this->assertGreaterThan($drawnwidth, 146);
+        $this->assertLessThan($laidoutwidth, 146);
+
+        // The cell is the drawn width of the text, or the space left of the position when it does not fit there.
+        $this->assertEqualsWithDelta($drawnwidth + 0.0001, $args[0], 0.001);
+        $this->assertEqualsWithDelta($posx - ($toprightref ? $drawnwidth : $drawnwidth / 2), $args[2], 0.001);
+        $this->assertLessThanOrEqual($pdf->getPageWidth(), $args[2] + $args[0]);
+    }
+
+    /**
+     * Data provider for the configured width around the laid out width of text with bullets, and how the text is placed.
+     *
+     * @return array
+     */
+    public static function render_content_boundary_width_provider(): array {
+        $cases = [];
+        foreach (self::render_content_wrapped_bullet_provider() as $case => [$refpoint, $alignment]) {
+            // The drawn width is 125.27mm and the laid out width 127mm.
+            $cases[$case . ' below the drawn width'] = [$refpoint, $alignment, 125, 'capped'];
+            $cases[$case . ' between the widths'] = [$refpoint, $alignment, 126, 'wrapped'];
+            $cases[$case . ' at the laid out width'] = [$refpoint, $alignment, 127, 'fits'];
+            $cases[$case . ' above the laid out width'] = [$refpoint, $alignment, 128, 'fits'];
+        }
+        return $cases;
+    }
+
+    /**
+     * Test that render_content() keeps text with bullets on one line in a configured width that equals its laid out width.
+     *
+     * The laid out width is calculated as 127.00000000000001mm, and TCPDF fits the text in a cell 0.0001mm wider than
+     * the configured width.
+     *
+     * @param int $refpoint Reference point.
+     * @param string $alignment Alignment.
+     * @param int $width Configured width.
+     * @param string $expected Whether the width is capped, wraps the text in the drawn width, or fits the text.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_boundary_width_provider')]
+    public function test_render_content_places_bullets_around_the_laid_out_width(
+        int $refpoint,
+        string $alignment,
+        int $width,
+        string $expected
+    ): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $content = '@@w@%WWW• %WWW';
+        $element = $this->create_studentname_element('helvetica', $refpoint, 150, $width, $alignment);
+        $renderedpdf = new pdf();
+        $renderedpdf->AddPage();
+        element_helper::render_content($renderedpdf, $element, $content);
+        $args = [];
+        $pdf = $this->create_recording_pdf($args);
+        element_helper::render_content($pdf, $element, $content);
+
+        $measure = new pdf();
+        $measure->AddPage();
+        $measure->setFont('helvetica', '', 30);
+        $drawnwidth = $measure->GetStringWidth($content);
+        $laidoutwidth = 0;
+        foreach (mb_str_split($content) as $char) {
+            $laidoutwidth += $measure->GetCharWidth(mb_ord($char), false);
+        }
+        $this->assertEqualsWithDelta(127, $laidoutwidth, 0.000001);
+        $divisor = $refpoint === element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT ? 1 : 2;
+
+        if ($expected === 'fits') {
+            $fraction = ['L' => 0, 'C' => 0.5, 'R' => 1][$alignment];
+            $drawnstart = $args[2] + $fraction * ($args[0] - 0.0001 - $drawnwidth);
+            $this->assertEqualsWithDelta($laidoutwidth + 0.0001, $args[0], 0.001);
+            $this->assertEqualsWithDelta(150 - $drawnwidth / $divisor, $drawnstart, 0.001);
+            $this->assertEqualsWithDelta(13.229, $renderedpdf->getLastH(), 0.01);
+            return;
+        }
+        $this->assertGreaterThan(2 * 13.229 - 0.01, $renderedpdf->getLastH());
+        $cellwidth = $expected === 'capped' ? $width : $drawnwidth;
+        $this->assertEqualsWithDelta($cellwidth + 0.0001, $args[0], 0.001);
+        $this->assertEqualsWithDelta(150 - $cellwidth / $divisor, $args[2], 0.001);
+    }
+
+    /**
+     * Data provider for the reference point, position, configured width and alignment of text with bullets near the left
+     * edge of the page.
+     *
+     * @return array
+     */
+    public static function render_content_bullet_near_edge_provider(): array {
+        $positions = [
+            'top centre 64mm width 127' => [element_helper::CUSTOMCERT_REF_POINT_TOPCENTER, 64, 127],
+            'top centre 63mm no width' => [element_helper::CUSTOMCERT_REF_POINT_TOPCENTER, 63, 0],
+            'top right 126mm width 127' => [element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT, 126, 127],
+            'top right 126mm no width' => [element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT, 126, 0],
+        ];
+        $cases = [];
+        foreach ($positions as $name => [$refpoint, $posx, $width]) {
+            foreach (['L', 'C', 'R'] as $alignment) {
+                $cases[$name . ' ' . $alignment] = [$refpoint, $posx, $width, $alignment];
+            }
+        }
+        return $cases;
+    }
+
+    /**
+     * Test that render_content() keeps text with bullets on one line when moving the cell for its alignment reaches the page edge.
+     *
+     * The text is drawn 125.27mm wide and laid out 127mm wide. Moving the cell back by the difference would put it left of
+     * the page, so it starts at the edge. It keeps the laid out width, never the width of the space left of the position.
+     *
+     * @param int $refpoint Reference point.
+     * @param int $posx Horizontal position.
+     * @param int $width Configured width.
+     * @param string $alignment Alignment.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_bullet_near_edge_provider')]
+    public function test_render_content_keeps_bullets_on_one_line_near_the_page_edge(
+        int $refpoint,
+        int $posx,
+        int $width,
+        string $alignment
+    ): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $content = '@@w@%WWW• %WWW';
+        $element = $this->create_studentname_element('helvetica', $refpoint, $posx, $width, $alignment);
+        $renderedpdf = new pdf();
+        $renderedpdf->AddPage();
+        element_helper::render_content($renderedpdf, $element, $content);
+        $this->assertEqualsWithDelta(13.229, $renderedpdf->getLastH(), 0.01);
+
+        $args = [];
+        $pdf = $this->create_recording_pdf($args);
+        element_helper::render_content($pdf, $element, $content);
+
+        $measure = new pdf();
+        $measure->AddPage();
+        $measure->setFont('helvetica', '', 30);
+        $drawnwidth = $measure->GetStringWidth($content);
+        $laidoutwidth = 0;
+        foreach (mb_str_split($content) as $char) {
+            $laidoutwidth += $measure->GetCharWidth(mb_ord($char), false);
+        }
+        $this->assertEqualsWithDelta(127, $laidoutwidth, 0.000001);
+        $divisor = $refpoint === element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT ? 1 : 2;
+        $fraction = ['L' => 0, 'C' => 0.5, 'R' => 1][$alignment];
+
+        $cellx = $posx - $drawnwidth / $divisor - $fraction * ($laidoutwidth - $drawnwidth);
+        $this->assertEqualsWithDelta($laidoutwidth + 0.0001, $args[0], 0.001);
+        $this->assertEqualsWithDelta(max(0, $cellx), $args[2], 0.001);
+    }
+
+    /**
+     * Data provider for the reference point and position of text with bullets that is wider than the space left of its position.
+     *
+     * @return array
+     */
+    public static function render_content_bullet_wider_than_edge_provider(): array {
+        $positions = [
+            'top centre' => [element_helper::CUSTOMCERT_REF_POINT_TOPCENTER, 60, 120],
+            'top right' => [element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT, 100, 100],
+        ];
+        $cases = [];
+        foreach ($positions as $name => [$refpoint, $posx, $expectedwidth]) {
+            foreach (['L', 'C', 'R'] as $alignment) {
+                $cases[$name . ' ' . $alignment] = [$refpoint, $posx, $expectedwidth, $alignment];
+            }
+        }
+        return $cases;
+    }
+
+    /**
+     * Test that render_content() keeps text with bullets that is drawn wider than the space left of its position in that space.
+     *
+     * The text is drawn 125.27mm wide, so it is placed as it always has been, whatever its alignment.
+     *
+     * @param int $refpoint Reference point.
+     * @param int $posx Horizontal position.
+     * @param int $expectedwidth The space left of the position.
+     * @param string $alignment Alignment.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('render_content_bullet_wider_than_edge_provider')]
+    public function test_render_content_keeps_bullets_wider_than_the_page_edge_in_the_space_left(
+        int $refpoint,
+        int $posx,
+        int $expectedwidth,
+        string $alignment
+    ): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $this->resetAfterTest();
+
+        $element = $this->create_studentname_element('helvetica', $refpoint, $posx, 0, $alignment);
+        $args = [];
+        $pdf = $this->create_recording_pdf($args);
+        element_helper::render_content($pdf, $element, '@@w@%WWW• %WWW');
+
+        $this->assertEqualsWithDelta(0, $args[2], 0.001);
+        $this->assertEqualsWithDelta($expectedwidth + 0.0001, $args[0], 0.001);
+    }
+
+    /**
+     * Creates a student name element to render content with.
+     *
+     * @param string $font Font name.
+     * @param int $refpoint Reference point.
+     * @param int $posx Horizontal position.
+     * @param int $width Configured width, or 0 for none.
+     * @param string $alignment Alignment.
+     * @return \customcertelement_studentname\element
+     */
+    private function create_studentname_element(
+        string $font,
+        int $refpoint,
+        int $posx = 100,
+        int $width = 0,
+        string $alignment = 'L'
+    ): \customcertelement_studentname\element {
+        return new \customcertelement_studentname\element((object) [
+            'id' => 1,
+            'pageid' => 1,
+            'name' => 'Student name',
+            'element' => 'studentname',
+            'data' => json_encode(['font' => $font, 'fontsize' => 30, 'width' => $width]),
+            'posx' => $posx,
+            'posy' => 10,
+            'refpoint' => $refpoint,
+            'alignment' => $alignment,
+            'sequence' => 1,
+            'timecreated' => time(),
+            'timemodified' => time(),
+        ]);
+    }
+
+    /**
+     * Creates a pdf with a page that records the arguments writeHTMLCell() is called with, without writing anything.
+     *
+     * @param array $args Set to the arguments of the last call: the cell width first and the x position third.
+     * @return pdf
+     */
+    private function create_recording_pdf(array &$args): pdf {
+        $pdf = $this->getMockBuilder(pdf::class)->onlyMethods(['writeHTMLCell'])->getMock();
+        $pdf->method('writeHTMLCell')->willReturnCallback(function (...$callargs) use (&$args) {
+            $args = $callargs;
+        });
+        $pdf->AddPage();
+        return $pdf;
+    }
+
+    /**
      * Data provider for the array TCPDF is given for a stored colour.
      *
      * @return array
