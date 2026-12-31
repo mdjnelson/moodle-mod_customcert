@@ -13,6 +13,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 ### Changed
 
 - The Date element's Enrolment start date now uses the earliest enrolment when a user has several, so it matches the Expiry element's start date. A saved date that is no longer offered is now kept, shown as "Unavailable date (select another)", instead of silently changing to the issued date when the element is saved (#1018).
+- Certificate PDFs now include the template name as a readable document title, in the recipient's language, and ask PDF viewers to show it instead of the file name. The PDF language now matches the certificate language. Tagged PDF structure and image alt text are not supported by the bundled PDF library and are not changed (#776).
 
 ### Fixed
 
