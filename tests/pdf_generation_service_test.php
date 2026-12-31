@@ -27,6 +27,7 @@ use mod_customcert\tests\fixtures\fake_language_packs;
 use mod_customcert\tests\fixtures\language_recording_template;
 use mod_customcert\tests\fixtures\throwing_template;
 use context_system;
+use filter_manager;
 use pdf;
 use ReflectionProperty;
 use stdClass;
@@ -53,15 +54,24 @@ require_once(__DIR__ . '/fixtures/fake_language_packs.php');
 final class pdf_generation_service_test extends advanced_testcase {
     use fake_language_packs;
 
+    /** @var array Shutdown callbacks registered before the test, which create_preview_pdf() may add to. */
+    private array $originalshutdowncallbacks = [];
+
     #[\Override]
     public function setUp(): void {
         $this->resetAfterTest();
 
         parent::setUp();
+        $this->originalshutdowncallbacks = (new ReflectionProperty(\core_shutdown_manager::class, 'callbacks'))->getValue();
     }
 
     #[\Override]
     public function tearDown(): void {
+        global $SESSION;
+
+        // Do not leave a preview's language, or its shutdown restore, behind for other tests.
+        (new ReflectionProperty(\core_shutdown_manager::class, 'callbacks'))->setValue(null, $this->originalshutdowncallbacks);
+        unset($SESSION->forcelang);
         $this->remove_fake_language_packs();
         parent::tearDown();
     }
@@ -448,6 +458,49 @@ final class pdf_generation_service_test extends advanced_testcase {
     }
 
     /**
+     * The caller's language is restored at once, with no shutdown restore, when create_preview_pdf() fails.
+     *
+     * @param string $originalforcelang
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('original_forcelang_provider')]
+    public function test_create_preview_pdf_restores_language_on_exception(string $originalforcelang): void {
+        global $SESSION;
+
+        require_once(__DIR__ . '/fixtures/throwing_template.php');
+
+        $this->install_fake_languages(['fr', 'de']);
+        $user = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $this->setUser($user);
+        // The fixture expects the preview to have switched to English, and throws while the PDF title is set.
+        $SESSION->lang = 'fr';
+        unset($SESSION->forcelang);
+        $customcert = $this->create_certificate('en');
+        $base = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        $template = new throwing_template($base->get_id(), $base->get_name(), $base->get_contextid());
+        force_current_language($originalforcelang);
+        $languagebefore = current_language();
+
+        $callbacks = new ReflectionProperty(\core_shutdown_manager::class, 'callbacks');
+        $originalcallbacks = $callbacks->getValue();
+        try {
+            pdf_generation_service::create()->create_preview_pdf($template, $user);
+            $this->fail('Expected exception was not thrown.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Intentional test exception', $exception->getMessage());
+            $this->assertSame($originalforcelang, $SESSION->forcelang ?? '');
+            $this->assertSame($languagebefore, current_language());
+            $registered = array_filter(
+                array_slice($callbacks->getValue(), count($originalcallbacks)),
+                fn(array $registered): bool => $registered[0] === 'mod_customcert_restore_runtime_language'
+            );
+            $this->assertSame([], $registered, 'Nothing is left to restore at shutdown.');
+        } finally {
+            $callbacks->setValue(null, $originalcallbacks);
+            unset($SESSION->forcelang);
+        }
+    }
+
+    /**
      * A multilingual Text element renders in the session language, not the stored profile language.
      */
     public function test_multilingual_text_element_uses_session_language(): void {
@@ -550,6 +603,170 @@ final class pdf_generation_service_test extends advanced_testcase {
 
         $this->assertIsString($pdfstring);
         $this->assertNotEmpty($pdfstring);
+        $this->assertDebuggingNotCalled();
+    }
+
+    /**
+     * Get a text entry (such as /Title or /Lang) stored in a PDF string.
+     *
+     * @param string $pdfstring
+     * @param string $key The entry name, without the slash.
+     * @return string|null The value as UTF-8, or null if the PDF has no such entry.
+     */
+    private function get_pdf_text(string $pdfstring, string $key): ?string {
+        if (!preg_match('~/' . $key . ' \(((?:\\\\.|[^\\\\)])*)\)~s', $pdfstring, $matches)) {
+            return null;
+        }
+        // The value is a UTF-16BE string with a byte order mark, escaped as a PDF string.
+        $raw = preg_replace('~\\\\([()\\\\])~', '$1', $matches[1]);
+        return mb_convert_encoding(substr($raw, 2), 'UTF-8', 'UTF-16BE');
+    }
+
+    /**
+     * Get the document title stored in a PDF string.
+     *
+     * @param string $pdfstring
+     * @return string|null The title as UTF-8, or null if the PDF has no title.
+     */
+    private function get_pdf_title(string $pdfstring): ?string {
+        return $this->get_pdf_text($pdfstring, 'Title');
+    }
+
+    /**
+     * Rendered and preview PDFs ask viewers to show a readable title, not the file name.
+     */
+    public function test_pdfs_request_display_of_document_title(): void {
+        global $DB, $USER;
+
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $name = 'Zoë & Co certificate';
+        $customcert = $this->getDataGenerator()->create_module('customcert', [
+            'course' => $course->id,
+            'name' => $name,
+            'usecustomfilename' => 1,
+            'customfilenamepattern' => 'Award-{LAST_NAME}',
+        ]);
+        $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        $recipient = $this->getDataGenerator()->create_user(['lastname' => 'Lovelace']);
+        $DB->insert_record('customcert_issues', (object) [
+            'customcertid' => $customcert->id,
+            'userid' => $recipient->id,
+            'code' => 'CODE123',
+            'timecreated' => time(),
+            'emailed' => 0,
+        ]);
+
+        $service = pdf_generation_service::create();
+        $preview = $service->create_preview_pdf($template, $USER);
+        $preview->AddPage();
+
+        $pdfs = [
+            'generated' => $service->generate_pdf($template, false, (int)$recipient->id, true),
+            'generated preview' => $service->generate_pdf($template, true, (int)$USER->id, true),
+            'editor preview' => $preview->Output('preview.pdf', 'S'),
+        ];
+        foreach ($pdfs as $type => $pdfstring) {
+            $this->assertMatchesRegularExpression('~/ViewerPreferences <<[^>]*/DisplayDocTitle true~', $pdfstring, $type);
+            $this->assertSame($name, $this->get_pdf_title($pdfstring), $type);
+        }
+
+        // The file name still follows the custom pattern, and does not leak into the title.
+        $this->assertSame('Award-Lovelace.pdf', $service->compute_filename_for_user($template, $recipient, $customcert));
+        $this->assertDebuggingNotCalled();
+    }
+
+    /**
+     * The document title and language use the language of the recipient, or the one forced on the certificate.
+     */
+    public function test_pdf_title_uses_recipient_language(): void {
+        global $CFG;
+
+        $this->install_fake_languages(['fr']);
+        $CFG->stringfilters = 'multilang';
+        $CFG->filterall = 1;
+        filter_set_global_state('multilang', TEXTFILTER_ON);
+        filter_manager::reset_caches();
+
+        $this->setAdminUser();
+        $customcert = $this->getDataGenerator()->create_module('customcert', [
+            'course' => $this->getDataGenerator()->create_course()->id,
+            'name' => '<span lang="en" class="multilang">English title</span>'
+                . '<span lang="fr" class="multilang">Titre français</span>',
+        ]);
+        $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        $french = $this->getDataGenerator()->create_user(['lang' => 'fr']);
+        $english = $this->getDataGenerator()->create_user(['lang' => 'en']);
+
+        $forced = $this->getDataGenerator()->create_module('customcert', [
+            'course' => $this->getDataGenerator()->create_course()->id,
+            'name' => $customcert->name,
+            'language' => 'fr',
+        ]);
+        $forcedtemplate = template::from_record((new template_repository())->get_by_id_or_fail((int)$forced->templateid));
+
+        $service = pdf_generation_service::create();
+        $cases = [
+            'french recipient' => [$template, $french, 'Titre français', 'fr'],
+            'english recipient' => [$template, $english, 'English title', 'en'],
+            'forced language' => [$forcedtemplate, $english, 'Titre français', 'fr'],
+        ];
+        foreach ($cases as $case => [$casetemplate, $recipient, $title, $lang]) {
+            $generated = $service->generate_pdf($casetemplate, true, (int)$recipient->id, true);
+            $this->assertSame($title, $this->get_pdf_title($generated), "$case: generated title");
+            $this->assertSame($lang, $this->get_pdf_text($generated, 'Lang'), "$case: generated language");
+
+            $preview = $service->create_preview_pdf($casetemplate, $recipient);
+            $preview->AddPage();
+            $previewstring = $preview->Output('preview.pdf', 'S');
+            $this->assertSame($title, $this->get_pdf_title($previewstring), "$case: editor preview title");
+            $this->assertSame($lang, $this->get_pdf_text($previewstring, 'Lang'), "$case: editor preview language");
+        }
+        $this->assertDebuggingNotCalled();
+    }
+
+    /**
+     * Provides activity names that are not plain text, and the PDF title expected for each.
+     *
+     * @return array
+     */
+    public static function plain_text_title_provider(): array {
+        return [
+            'markup and entities' => ['<strong>Annual &amp; Awards</strong>', 'Annual & Awards'],
+            'quotes' => ['&quot;Quoted&quot; &#039;title&#039;', '"Quoted" \'title\''],
+            'nothing left after stripping' => ['<em></em>', null],
+        ];
+    }
+
+    /**
+     * The document title is plain text, even when the site keeps HTML in activity names.
+     *
+     * @param string $name
+     * @param string|null $expected The expected title, or null for the localised default.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('plain_text_title_provider')]
+    public function test_pdf_title_is_plain_text(string $name, ?string $expected): void {
+        global $CFG, $USER;
+
+        $CFG->formatstringstriptags = false;
+        $this->setAdminUser();
+        $customcert = $this->getDataGenerator()->create_module('customcert', [
+            'course' => $this->getDataGenerator()->create_course()->id,
+            'name' => $name,
+        ]);
+        $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        $service = pdf_generation_service::create();
+
+        $preview = $service->create_preview_pdf($template, $USER);
+        $preview->AddPage();
+        $pdfs = [
+            'generated' => $service->generate_pdf($template, true, (int)$USER->id, true),
+            'editor preview' => $preview->Output('preview.pdf', 'S'),
+        ];
+        foreach ($pdfs as $type => $pdfstring) {
+            $this->assertSame($expected ?? get_string('certificate', 'customcert'), $this->get_pdf_title($pdfstring), $type);
+        }
         $this->assertDebuggingNotCalled();
     }
 
