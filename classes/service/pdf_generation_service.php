@@ -502,7 +502,7 @@ final class pdf_generation_service {
         }
 
         // The filename is computed in the certificate's language, as it is when the PDF is rendered.
-        $previousforcelang = $this->apply_runtime_language_for_user($customcert, $user, false, $usesessionlang);
+        $previousforcelang = $this->apply_runtime_language_for_user($customcert, $user, $usesessionlang);
         try {
             $filename = $this->compute_filename_for_user($template, $user, $customcert, $issue);
         } finally {
@@ -543,15 +543,15 @@ final class pdf_generation_service {
             return null;
         }
 
-        $pdf = new pdf();
-
-        $previousforcelang = $this->apply_runtime_language_for_user($customcert, $user, false, $usesessionlang);
+        $previousforcelang = $this->apply_runtime_language_for_user($customcert, $user, $usesessionlang);
         try {
+            // The PDF captures the current language for its /Lang metadata when it is created.
+            $pdf = new pdf();
             $this->configure_pdf_for_customcert($pdf, $customcert);
 
             $render = function () use ($template, $customcert, $pages, $pdf, $user, $preview): string {
+                $this->set_pdf_title($pdf, $template);
                 $filename = $this->compute_filename_for_user($template, $user, $customcert);
-                $pdf->SetTitle($filename);
 
                 $previewrenderer = preview_renderer::create();
                 foreach ($pages as $page) {
@@ -602,11 +602,22 @@ final class pdf_generation_service {
         require_once($CFG->libdir . '/pdflib.php');
         require_once($CFG->dirroot . '/mod/customcert/lib.php');
 
-        $pdf = new pdf();
         $customcert = $this->certificates->get_by_template_id($template->get_id());
 
-        $this->apply_runtime_language_for_user($customcert, $user, true, $usesessionlang);
-        $this->configure_pdf_for_customcert($pdf, $customcert);
+        $previousforcelang = $this->apply_runtime_language_for_user($customcert, $user, $usesessionlang);
+        try {
+            // The PDF captures the current language for its /Lang metadata when it is created.
+            $pdf = new pdf();
+            $this->configure_pdf_for_customcert($pdf, $customcert);
+            $this->set_pdf_title($pdf, $template);
+        } catch (\Throwable $exception) {
+            $this->restore_runtime_language($previousforcelang);
+            throw $exception;
+        }
+
+        if ($previousforcelang !== null) {
+            \core_shutdown_manager::register_function('mod_customcert_restore_runtime_language', [$previousforcelang]);
+        }
 
         return $pdf;
     }
@@ -679,11 +690,10 @@ final class pdf_generation_service {
     }
 
     /**
-     * Apply runtime language for this certificate/user and register a shutdown restore.
+     * Apply runtime language for this certificate/user.
      *
      * @param stdClass|null $customcert
      * @param stdClass $user
-     * @param bool $registershutdown When true, register a shutdown handler to restore language.
      * @param bool $usesessionlang Honour the session language (the resolver restricts this to the current user).
      * @return string|null The previous forced-language override ('' if none) when the language was switched,
      *                     otherwise null.
@@ -691,7 +701,6 @@ final class pdf_generation_service {
     private function apply_runtime_language_for_user(
         ?stdClass $customcert,
         stdClass $user,
-        bool $registershutdown = true,
         bool $usesessionlang = false
     ): ?string {
         global $DB, $SESSION;
@@ -705,9 +714,6 @@ final class pdf_generation_service {
             : null;
         $uselang = mod_customcert_get_language_to_use($customcert, $user, $courselang ?: null, $usesessionlang);
         $switched = mod_customcert_apply_runtime_language($uselang);
-        if ($switched && $registershutdown) {
-            \core_shutdown_manager::register_function('mod_customcert_restore_runtime_language', [$previousforcelang]);
-        }
         return $switched ? $previousforcelang : null;
     }
 
@@ -738,5 +744,23 @@ final class pdf_generation_service {
         $pdf->setPrintHeader(false);
         $pdf->setPrintFooter(false);
         $pdf->SetAutoPageBreak(true, 0);
+    }
+
+    /**
+     * Set the PDF title to the readable, plain-text template name and ask viewers to show it instead of the file name.
+     *
+     * DisplayDocTitle is a viewer preference, so viewers are free to ignore it.
+     *
+     * Must be called while the runtime language is applied so that multilang names resolve for the recipient.
+     *
+     * @param pdf $pdf
+     * @param template $template
+     * @return void
+     */
+    private function set_pdf_title(pdf $pdf, template $template): void {
+        $title = format_string($template->get_name(), true, ['context' => $template->get_context(), 'escape' => false]);
+        $title = trim(html_entity_decode(strip_tags($title), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $pdf->SetTitle($title !== '' ? $title : get_string('certificate', 'customcert'));
+        $pdf->setViewerPreferences(['DisplayDocTitle' => true]);
     }
 }
