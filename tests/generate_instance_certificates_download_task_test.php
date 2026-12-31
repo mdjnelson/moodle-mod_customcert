@@ -24,6 +24,7 @@ use mod_customcert\privacy\provider;
 use mod_customcert\service\certificate_download_service;
 use mod_customcert\service\certificate_issue_service;
 use mod_customcert\service\issue_repository;
+use mod_customcert\service\pdf_generation_service;
 use mod_customcert\service\template_repository;
 use mod_customcert\service\template_service;
 use mod_customcert\task\cleanup_site_certificates_downloads_task;
@@ -85,6 +86,19 @@ final class generate_instance_certificates_download_task_test extends advanced_t
         [$course, $cm, $learners] = $this->create_activity(NOGROUPS, ['Ada Lovelace', 'Grace Hopper']);
         $DB->set_field('customcert', 'usecustomfilename', 1, ['id' => $cm->instance]);
         $DB->set_field('customcert', 'customfilenamepattern', '{FIRST_NAME} {LAST_NAME}', ['id' => $cm->instance]);
+        $template = template::from_record((new template_repository())->get_by_id_or_fail(
+            (int) $DB->get_field('customcert', 'templateid', ['id' => $cm->instance])
+        ));
+        $page = $DB->get_record('customcert_pages', ['templateid' => $template->get_id()], '*', IGNORE_MULTIPLE);
+        $DB->insert_record('customcert_elements', (object) [
+            'pageid' => $page->id,
+            'element' => 'studentname',
+            'name' => 'Student name',
+            'sequence' => 1,
+            'timecreated' => time(),
+            'timemodified' => time(),
+            'data' => '',
+        ]);
         $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
         $this->setUser($teacher);
 
@@ -98,14 +112,32 @@ final class generate_instance_certificates_download_task_test extends advanced_t
         $files = $this->get_stored_files($cm, (int) $teacher->id);
         $entries = $this->read_zip_entries(reset($files));
         $this->assertCount(2, $entries);
-        foreach (['ada_lovelace' => 'Ada Lovelace', 'grace_hopper' => 'Grace Hopper'] as $directory => $name) {
-            // The PDF title is the learner's name, as UTF-16BE or plain text.
-            $pdf = $entries[$directory . '/certificate.pdf'];
-            $this->assertTrue(
-                str_contains($pdf, mb_convert_encoding($name, 'UTF-16BE', 'UTF-8')) || str_contains($pdf, $name),
-                "The certificate in $directory is not for $name"
+        $service = pdf_generation_service::create();
+        $expected = [];
+        foreach ([0 => 'ada_lovelace', 1 => 'grace_hopper'] as $index => $directory) {
+            $expected[$directory] = $this->get_pdf_content(
+                $service->generate_pdf($template, false, (int) $learners[$index]->id, true)
             );
         }
+        $this->assertNotSame($expected['ada_lovelace'], $expected['grace_hopper']);
+        foreach ($expected as $directory => $content) {
+            $this->assertSame(
+                $content,
+                $this->get_pdf_content($entries[$directory . '/certificate.pdf']),
+                "The certificate in $directory is not for the right learner"
+            );
+        }
+    }
+
+    /**
+     * Get the decompressed page content of a PDF, which holds what is shown on its pages.
+     *
+     * @param string $pdf
+     * @return string
+     */
+    private function get_pdf_content(string $pdf): string {
+        preg_match_all('~stream\r?\n(.*?)endstream~s', $pdf, $matches);
+        return implode("\n", array_filter(array_map(static fn(string $stream) => @gzuncompress($stream), $matches[1])));
     }
 
     /**
