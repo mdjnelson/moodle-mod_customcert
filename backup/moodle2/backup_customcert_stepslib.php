@@ -40,7 +40,7 @@ class backup_customcert_activity_structure_step extends backup_activity_structur
             'deliveryoption', 'usecustomfilename', 'customfilenamepattern', 'emailstudents',
             'notifystudents', 'emailteachers', 'emailothers', 'emailstudentsubject', 'emailstudentmessage',
             'emailnonstudentsubject', 'emailnonstudentmessage', 'issueautomatically', 'completionemailed', 'protection',
-            'language', 'keeplocalcopy', 'codegenerationmethod', 'timecreated', 'timemodified']);
+            'language', 'keeplocalcopy', 'codegenerationmethod', 'codeprefix', 'codesuffix', 'timecreated', 'timemodified']);
 
         $template = new backup_nested_element('template', ['id'], [
             'name', 'contextid', 'timecreated', 'timemodified']);

@@ -500,4 +500,213 @@ final class code_generation_method_test extends advanced_testcase {
 
         $this->assertSame(1, $this->get_method((int)$newcm->instance));
     }
+
+    /**
+     * Get the code prefix and suffix stored on an activity.
+     *
+     * @param int $customcertid
+     * @return string[]
+     */
+    private function get_affixes(int $customcertid): array {
+        global $DB;
+
+        $record = $DB->get_record('customcert', ['id' => $customcertid], 'codeprefix, codesuffix', MUST_EXIST);
+
+        return [$record->codeprefix, $record->codesuffix];
+    }
+
+    /**
+     * A new activity starts with the site default prefix and suffix, and an existing one keeps its own.
+     */
+    public function test_new_activity_starts_with_site_default_affixes(): void {
+        set_config('codeprefix', 'CERT-', 'customcert');
+        set_config('codesuffix', '-X', 'customcert');
+        $customcert = $this->create_certificate();
+        $custom = $this->create_certificate(['codeprefix' => 'UK', 'codesuffix' => '']);
+
+        $this->assertSame(['CERT-', '-X'], $this->get_affixes((int)$customcert->id));
+        $this->assertSame(['UK', ''], $this->get_affixes((int)$custom->id));
+
+        set_config('codeprefix', 'NEW', 'customcert');
+        set_config('codesuffix', '', 'customcert');
+        $this->assertSame(['CERT-', '-X'], $this->get_affixes((int)$customcert->id));
+        $this->assertSame(['NEW', ''], $this->get_affixes((int)$this->create_certificate()->id));
+    }
+
+    /**
+     * Without a prefix or suffix, codes have the same format as before.
+     */
+    public function test_codes_have_no_affixes_by_default(): void {
+        $this->assertSame(['', ''], $this->get_affixes((int)$this->create_certificate()->id));
+
+        foreach ([0 => self::ALPHANUMERIC, 1 => self::HYPHENS] as $method => $pattern) {
+            $customcert = $this->create_certificate(['codegenerationmethod' => $method]);
+            [, $issue] = $this->issue_to_new_user($customcert);
+            $this->assertMatchesRegularExpression($pattern, $issue->code);
+        }
+    }
+
+    /**
+     * Issued codes have the prefix and suffix of the activity around the generated code, with either method.
+     */
+    public function test_issued_codes_include_prefix_and_suffix(): void {
+        $alphanumeric = $this->create_certificate([
+            'codegenerationmethod' => 0,
+            'codeprefix' => 'ACME-',
+            'codesuffix' => '_2027',
+        ]);
+        $hyphens = $this->create_certificate([
+            'codegenerationmethod' => 1,
+            'codeprefix' => 'ABCDEFGHIJ',
+            'codesuffix' => '0123456789',
+        ]);
+        $prefixonly = $this->create_certificate(['codegenerationmethod' => 0, 'codeprefix' => 'P', 'codesuffix' => '']);
+        $suffixonly = $this->create_certificate(['codegenerationmethod' => 0, 'codeprefix' => '', 'codesuffix' => 'S']);
+
+        [, $issue] = $this->issue_to_new_user($alphanumeric);
+        $this->assertMatchesRegularExpression('/^ACME-[A-Za-z0-9]{10}_2027$/', $issue->code);
+        $this->assert_code_still_verifies($alphanumeric, $issue);
+
+        // The longest prefix and suffix with the longest generated code fit the code field.
+        [, $issue] = $this->issue_to_new_user($hyphens);
+        $this->assertMatchesRegularExpression('/^ABCDEFGHIJ\d{4}-\d{4}-\d{4}0123456789$/', $issue->code);
+        $this->assertLessThanOrEqual(40, strlen($issue->code));
+        $this->assert_code_still_verifies($hyphens, $issue);
+
+        [, $issue] = $this->issue_to_new_user($prefixonly);
+        $this->assertMatchesRegularExpression('/^P[A-Za-z0-9]{10}$/', $issue->code);
+        [, $issue] = $this->issue_to_new_user($suffixonly);
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{10}S$/', $issue->code);
+    }
+
+    /**
+     * Every issued code can be found by the verification lookup, and is cleaned to itself by the parameter type
+     * of the verification page.
+     */
+    public function test_codes_with_affixes_are_accepted_by_verification(): void {
+        $customcert = $this->create_certificate(['codeprefix' => 'a_b-', 'codesuffix' => '-Z_9']);
+
+        for ($i = 0; $i < 3; $i++) {
+            [, $issue] = $this->issue_to_new_user($customcert);
+            $this->assertSame($issue->code, clean_param($issue->code, PARAM_ALPHANUMEXT));
+            $this->assert_code_still_verifies($customcert, $issue);
+        }
+    }
+
+    /**
+     * Stored or site values that are not safe in a code are cleaned and shortened when codes are generated.
+     */
+    public function test_unsafe_affixes_are_cleaned_when_generating_codes(): void {
+        global $DB;
+
+        $customcert = $this->create_certificate();
+        $DB->set_field('customcert', 'codeprefix', '<b> A.B/', ['id' => $customcert->id]);
+        $DB->set_field('customcert', 'codesuffix', '%3Cx?&Z;', ['id' => $customcert->id]);
+        $service = certificate_issue_service::create();
+
+        $this->assertMatchesRegularExpression('/^bAB[A-Za-z0-9]{10}3CxZ$/', $service->generate_code((int)$customcert->id));
+
+        set_config('codeprefix', 'ABCDEFGHIJKLMNOP', 'customcert');
+        set_config('codesuffix', "x y\n'\"<script>", 'customcert');
+        $this->assertSame('ABCDEFGHIJ', certificate_issue_service::get_default_code_prefix());
+        $this->assertSame('xyscript', certificate_issue_service::get_default_code_suffix());
+        $this->assertMatchesRegularExpression('/^ABCDEFGHIJ[A-Za-z0-9]{10}xyscript$/', $service->generate_code());
+
+        unset_config('codeprefix', 'customcert');
+        unset_config('codesuffix', 'customcert');
+        $this->assertSame('', certificate_issue_service::get_default_code_prefix());
+        $this->assertSame('', certificate_issue_service::get_default_code_suffix());
+    }
+
+    /**
+     * Without an activity, or for an unknown one, codes use the site default prefix and suffix.
+     */
+    public function test_generate_code_without_activity_uses_site_default_affixes(): void {
+        $service = certificate_issue_service::create();
+        $customcert = $this->create_certificate(['codeprefix' => '', 'codesuffix' => '']);
+
+        set_config('codeprefix', 'SITE', 'customcert');
+        set_config('codesuffix', 'END', 'customcert');
+
+        $this->assertMatchesRegularExpression('/^SITE[A-Za-z0-9]{10}END$/', $service->generate_code());
+        $this->assertMatchesRegularExpression('/^SITE[A-Za-z0-9]{10}END$/', $service->generate_code(99999));
+        $this->assertMatchesRegularExpression(self::ALPHANUMERIC, $service->generate_code((int)$customcert->id));
+    }
+
+    /**
+     * Changing the prefix and suffix of an activity leaves issued codes alone, and updating without them keeps them.
+     */
+    public function test_changing_affixes_keeps_issued_codes(): void {
+        global $DB;
+
+        $customcert = $this->create_certificate(['codeprefix' => 'OLD']);
+        [, $first] = $this->issue_to_new_user($customcert);
+
+        instance_callbacks::update_instance((object)['instance' => $customcert->id, 'name' => 'Renamed'], null);
+        $this->assertSame(['OLD', ''], $this->get_affixes((int)$customcert->id));
+
+        instance_callbacks::update_instance((object)[
+            'instance' => $customcert->id,
+            'codeprefix' => 'NEW',
+            'codesuffix' => 'END',
+        ], null);
+        $this->assertSame(['NEW', 'END'], $this->get_affixes((int)$customcert->id));
+
+        $this->assertSame($first->code, $DB->get_field('customcert_issues', 'code', ['id' => $first->id]));
+        $this->assert_code_still_verifies($customcert, $first);
+        [, $second] = $this->issue_to_new_user($customcert);
+        $this->assertMatchesRegularExpression('/^NEW[A-Za-z0-9]{10}END$/', $second->code);
+    }
+
+    /**
+     * A Code element previews with the prefix and suffix of the activity.
+     */
+    public function test_code_element_preview_includes_affixes(): void {
+        global $DB;
+
+        $customcert = $this->create_certificate(['codeprefix' => 'PRE-', 'codesuffix' => '-SUF']);
+        [$elementid] = $this->add_code_elements((int)$customcert->templateid);
+        $element = element_factory::build_with_defaults()
+            ->create_from_record($DB->get_record('customcert_elements', ['id' => $elementid], '*', MUST_EXIST));
+
+        $this->assertMatchesRegularExpression('/>PRE-[A-Za-z0-9]{10}-SUF</', $element->render_html());
+        $this->assertSame(0, $DB->count_records('customcert_issues'));
+    }
+
+    /**
+     * The prefix and suffix survive a backup and restore, and a backup without them uses the site defaults.
+     */
+    public function test_backup_restore_preserves_affixes(): void {
+        global $DB;
+
+        $this->setAdminUser();
+        set_config('codeprefix', 'SITE', 'customcert');
+        set_config('codesuffix', '', 'customcert');
+        $customcert = $this->create_certificate(['codeprefix' => 'KEEP', 'codesuffix' => 'ME']);
+        $course = $DB->get_record('course', ['id' => $customcert->course], '*', MUST_EXIST);
+
+        $restored = $this->backup_and_restore($course, 'ccaffix1');
+        $this->assertSame(['KEEP', 'ME'], $this->get_affixes((int)$restored->id));
+
+        $strip = function (string $xml): string {
+            $stripped = preg_replace('#<code(prefix|suffix)>.*?</code(prefix|suffix)>#s', '', $xml, -1, $count);
+            $this->assertSame(2, $count);
+
+            return $stripped;
+        };
+        $restored = $this->backup_and_restore($course, 'ccaffix2', $strip);
+        $this->assertSame(['SITE', ''], $this->get_affixes((int)$restored->id));
+    }
+
+    /**
+     * A duplicated activity keeps the prefix and suffix of the original.
+     */
+    public function test_duplicate_keeps_the_affixes(): void {
+        $this->setAdminUser();
+        $customcert = $this->create_certificate(['codeprefix' => 'DUP', 'codesuffix' => 'LIC']);
+
+        $newcm = \core_courseformat\formatactions::cm((int)$customcert->course)->duplicate((int)$customcert->cmid);
+
+        $this->assertSame(['DUP', 'LIC'], $this->get_affixes((int)$newcm->instance));
+    }
 }

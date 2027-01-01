@@ -547,5 +547,20 @@ function xmldb_customcert_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122601, 'customcert');
     }
 
+    if ($oldversion < 2026122602) {
+        // Optional code prefix and suffix (#682). Existing activities have none, so their codes are unchanged.
+        $table = new xmldb_table('customcert');
+        $previous = 'codegenerationmethod';
+        foreach (['codeprefix', 'codesuffix'] as $name) {
+            $field = new xmldb_field($name, XMLDB_TYPE_CHAR, '10', null, null, null, null, $previous);
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+            $previous = $name;
+        }
+
+        upgrade_mod_savepoint(true, 2026122602, 'customcert');
+    }
+
     return true;
 }

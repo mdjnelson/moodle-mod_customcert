@@ -31,6 +31,8 @@
         <FIELD NAME="language" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="Force certificate to render with specified langauge"/>
         <FIELD NAME="keeplocalcopy" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Store a copy of each certificate PDF when it is first generated"/>
         <FIELD NAME="codegenerationmethod" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Method used to generate the codes of new issues: 0 = upper/lower/digits, 1 = digits with hyphens"/>
+        <FIELD NAME="codeprefix" TYPE="char" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Text added before the codes of new issues"/>
+        <FIELD NAME="codesuffix" TYPE="char" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Text added after the codes of new issues"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>

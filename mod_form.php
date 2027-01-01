@@ -91,6 +91,19 @@ class mod_customcert_mod_form extends moodleform_mod {
         $mform->addHelpButton('codegenerationmethod', 'codegenerationmethod', 'customcert');
         $mform->setType('codegenerationmethod', PARAM_INT);
 
+        $maxlength = certificate_issue_service::CODE_AFFIX_MAX_LENGTH;
+        $codeaffixdefaults = [
+            'codeprefix' => certificate_issue_service::get_default_code_prefix(),
+            'codesuffix' => certificate_issue_service::get_default_code_suffix(),
+        ];
+        foreach ($codeaffixdefaults as $name => $default) {
+            $mform->addElement('text', $name, get_string($name, 'customcert'), ['size' => $maxlength, 'maxlength' => $maxlength]);
+            $mform->setType($name, PARAM_ALPHANUMEXT);
+            $mform->setDefault($name, $default);
+            $mform->addRule($name, get_string('maximumchars', '', $maxlength), 'maxlength', $maxlength, 'client');
+            $mform->addHelpButton($name, $name, 'customcert');
+        }
+
         $mform->addElement('selectyesno', 'keeplocalcopy', get_string('keeplocalcopy', 'customcert'));
         $mform->setDefault('keeplocalcopy', get_config('customcert', 'keeplocalcopy'));
         $mform->addHelpButton('keeplocalcopy', 'keeplocalcopy', 'customcert');

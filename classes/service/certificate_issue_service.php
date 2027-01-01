@@ -49,6 +49,12 @@ final class certificate_issue_service {
     public const int CODE_METHOD_DIGITS_WITH_HYPHENS = 1;
 
     /**
+     * Longest code prefix or suffix. With the longest generated code, 14 characters, the code stays within the 40
+     * characters of the issue code field.
+     */
+    public const int CODE_AFFIX_MAX_LENGTH = 10;
+
+    /**
      * @var \moodle_database
      */
     private \moodle_database $db;
@@ -244,26 +250,60 @@ final class certificate_issue_service {
     }
 
     /**
-     * Generates an unused code.
+     * Gets the site default code prefix, which new activities start with.
      *
-     * @param int|null $certificateid The certificate whose code generation method to use, or null for the site default.
+     * @return string A prefix that is safe to use in a code, or an empty string.
+     */
+    public static function get_default_code_prefix(): string {
+        return self::clean_code_affix(get_config('customcert', 'codeprefix'));
+    }
+
+    /**
+     * Gets the site default code suffix, which new activities start with.
+     *
+     * @return string A suffix that is safe to use in a code, or an empty string.
+     */
+    public static function get_default_code_suffix(): string {
+        return self::clean_code_affix(get_config('customcert', 'codesuffix'));
+    }
+
+    /**
+     * Limits a code prefix or suffix to the characters the verification page accepts, and to the longest length that
+     * keeps the code within the issue code field.
+     *
+     * @param mixed $affix The stored value.
+     * @return string
+     */
+    private static function clean_code_affix(mixed $affix): string {
+        return \core_text::substr(clean_param((string)$affix, PARAM_ALPHANUMEXT), 0, self::CODE_AFFIX_MAX_LENGTH);
+    }
+
+    /**
+     * Generates an unused code, including the prefix and suffix of the certificate.
+     *
+     * @param int|null $certificateid The certificate whose code settings to use, or null for the site defaults.
      * @return string
      * @throws \moodle_exception If a unique code cannot be generated after the maximum number of attempts.
      */
     public function generate_code(?int $certificateid = null): string {
-        $method = null;
+        $settings = null;
         if ($certificateid !== null) {
-            $stored = $this->db->get_field('customcert', 'codegenerationmethod', ['id' => $certificateid]);
-            $method = $stored === false ? null : (int)$stored;
+            $settings = $this->db->get_record(
+                'customcert',
+                ['id' => $certificateid],
+                'codegenerationmethod, codeprefix, codesuffix'
+            );
         }
-        $method ??= self::get_default_code_generation_method();
+        $method = $settings ? (int)$settings->codegenerationmethod : self::get_default_code_generation_method();
+        $prefix = $settings ? self::clean_code_affix($settings->codeprefix) : self::get_default_code_prefix();
+        $suffix = $settings ? self::clean_code_affix($settings->codesuffix) : self::get_default_code_suffix();
 
         $maxattempts = 10;
         for ($i = 0; $i < $maxattempts; $i++) {
-            $code = match ($method) {
+            $code = $prefix . match ($method) {
                 self::CODE_METHOD_DIGITS_WITH_HYPHENS => $this->generate_code_digits_with_hyphens(),
                 default => $this->generate_code_upper_lower_digits(),
-            };
+            } . $suffix;
             if (!$this->db->record_exists('customcert_issues', ['code' => $code])) {
                 return $code;
             }

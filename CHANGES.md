@@ -37,6 +37,9 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Added a Code generation method setting to each certificate activity. The site setting is now the default for
   new certificates, and existing certificates keep the method in use on upgrade. New codes use the certificate's
   method whether or not it has a Code element, and codes already issued are unchanged (#1293).
+- Added optional Code prefix and Code suffix settings, of up to 10 letters, digits, hyphens or underscores, to each
+  certificate activity. The site settings are the defaults for new certificates, existing certificates have none,
+  and codes already issued are unchanged (#682).
 
 ### Changed
 

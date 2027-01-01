@@ -264,6 +264,37 @@ final class upgrade_lts_path_test extends advanced_testcase {
     }
 
     /**
+     * Existing activities get no code prefix or suffix when the fields are added, and the step can be repeated.
+     */
+    public function test_codeaffix_upgrade_step_adds_empty_fields_and_is_repeatable(): void {
+        global $CFG, $DB;
+
+        $customcert = $this->getDataGenerator()->create_module('customcert', [
+            'course' => $this->getDataGenerator()->create_course()->id,
+        ]);
+        $dbman = $DB->get_manager();
+        $table = new xmldb_table('customcert');
+        $dbman->drop_field($table, new xmldb_field('codeprefix'));
+        $dbman->drop_field($table, new xmldb_field('codesuffix'));
+        set_config('codeprefix', 'SITE', 'customcert');
+        set_config('version', 2026122601, 'mod_customcert');
+
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/customcert/db/upgrade.php');
+        $this->run_customcert_upgrade(2026122601);
+
+        $this->assertTrue($dbman->field_exists($table, new xmldb_field('codeprefix')));
+        $this->assertTrue($dbman->field_exists($table, new xmldb_field('codesuffix')));
+        $this->assertEmpty($DB->get_field('customcert', 'codeprefix', ['id' => $customcert->id]));
+        $this->assertEmpty($DB->get_field('customcert', 'codesuffix', ['id' => $customcert->id]));
+
+        $DB->set_field('customcert', 'codeprefix', 'KEEP', ['id' => $customcert->id]);
+        set_config('version', 2026122601, 'mod_customcert');
+        $this->run_customcert_upgrade(2026122601);
+        $this->assertSame('KEEP', $DB->get_field('customcert', 'codeprefix', ['id' => $customcert->id]));
+    }
+
+    /**
      * Run the upgrade while suppressing incidental CLI output from subplugin removal,
      * which would otherwise mark the test risky.
      *
@@ -439,9 +470,11 @@ final class upgrade_lts_path_test extends advanced_testcase {
             $dbman->drop_field($certtable, $keeplocalcopy);
         }
 
-        $codegenerationmethod = new xmldb_field('codegenerationmethod');
-        if ($dbman->field_exists($certtable, $codegenerationmethod)) {
-            $dbman->drop_field($certtable, $codegenerationmethod);
+        foreach (['codegenerationmethod', 'codeprefix', 'codesuffix'] as $name) {
+            $field = new xmldb_field($name);
+            if ($dbman->field_exists($certtable, $field)) {
+                $dbman->drop_field($certtable, $field);
+            }
         }
 
         $issuestable = new xmldb_table('customcert_issues');
@@ -569,6 +602,8 @@ final class upgrade_lts_path_test extends advanced_testcase {
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('issueautomatically')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('keeplocalcopy')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('codegenerationmethod')));
+        $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('codeprefix')));
+        $this->assertTrue($dbman->field_exists(new xmldb_table('customcert'), new xmldb_field('codesuffix')));
         $this->assertTrue($dbman->field_exists(new xmldb_table('customcert_issues'), new xmldb_field('studentemailed')));
     }
 
@@ -618,6 +653,9 @@ final class upgrade_lts_path_test extends advanced_testcase {
         $this->assertSame(0, (int)$cert->issueautomatically);
         $this->assertSame(0, (int)$cert->keeplocalcopy);
         $this->assertSame(0, (int)$cert->codegenerationmethod);
+        // Existing activities have no code prefix or suffix, so their codes are unchanged.
+        $this->assertEmpty($cert->codeprefix);
+        $this->assertEmpty($cert->codesuffix);
 
         $issue = $DB->get_record('customcert_issues', ['id' => $issueid], '*', MUST_EXIST);
         // Studentemailed is nullable with no default: pre-existing issues stay NULL.

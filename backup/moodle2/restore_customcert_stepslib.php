@@ -66,6 +66,8 @@ class restore_customcert_activity_structure_step extends restore_activity_struct
         $data->course = $this->get_courseid();
         // Backups from before the method was chosen per activity use the destination site's default.
         $data->codegenerationmethod ??= certificate_issue_service::get_default_code_generation_method();
+        $data->codeprefix ??= certificate_issue_service::get_default_code_prefix();
+        $data->codesuffix ??= certificate_issue_service::get_default_code_suffix();
         $data->timecreated = $this->apply_date_offset($data->timecreated);
         $data->timemodified = $this->apply_date_offset($data->timemodified);
 

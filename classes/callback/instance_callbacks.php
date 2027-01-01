@@ -58,6 +58,8 @@ class instance_callbacks {
         $data->templateid = $template->get_id();
         $data->protection = form_service::set_protection($data);
         $data->codegenerationmethod ??= certificate_issue_service::get_default_code_generation_method();
+        $data->codeprefix ??= certificate_issue_service::get_default_code_prefix();
+        $data->codesuffix ??= certificate_issue_service::get_default_code_suffix();
         $data->timecreated = time();
         $data->timemodified = $data->timecreated;
         $data->id = $DB->insert_record('customcert', $data);

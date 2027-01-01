@@ -25,6 +25,7 @@
 defined('MOODLE_INTERNAL') || die;
 
 use mod_customcert\admin_setting_link;
+use mod_customcert\service\certificate_issue_service;
 use mod_customcert\service\email_customisation;
 
 $url = $CFG->wwwroot . '/mod/customcert/verify_certificate.php';
@@ -135,6 +136,18 @@ $settings->add(new admin_setting_configselect(
         1 => get_string('codegenerationmethod_digitshyphens', 'customcert'),
     ]
 ));
+
+foreach (['codeprefix', 'codesuffix'] as $name) {
+    $settings->add(new admin_setting_configtext_with_maxlength(
+        'customcert/' . $name,
+        get_string($name, 'customcert'),
+        get_string($name . '_desc', 'customcert'),
+        '',
+        PARAM_ALPHANUMEXT,
+        10,
+        certificate_issue_service::CODE_AFFIX_MAX_LENGTH
+    ));
+}
 
 $yesnooptions = [
     0 => get_string('no'),
