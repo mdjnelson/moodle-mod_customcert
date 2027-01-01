@@ -51,7 +51,8 @@ import {
   stepZoom,
   topPxFromPosyMm
 } from "./position";
-import { confirmDiscard, notifyException, savePositions } from "./repository";
+import { confirmDiscard } from "./repository";
+import { useSavePositions } from "./useSavePositions";
 function cssPixels(value) {
   const pixels = Number(value.replace("px", ""));
   return Number.isNaN(pixels) ? 0 : pixels;
@@ -136,7 +137,6 @@ function Rearrange(props) {
   const [savedPositions, setSavedPositions] = useState(() => Object.fromEntries(
     initialElements.map((element) => [element.id, { posx: element.posx, posy: element.posy }])
   ));
-  const [saveResult, setSaveResult] = useState(null);
   const [history, setHistory] = useState(EMPTY_HISTORY);
   const historyReference = useRef(EMPTY_HISTORY);
   const updateHistory = useCallback((update) => {
@@ -151,9 +151,6 @@ function Rearrange(props) {
     setTypedPending(pending);
   }, []);
   const unsaved = hasUnsavedPositions(elements, savedPositions) || typedPending;
-  if (!unsaved && saveResult === "failed") {
-    setSaveResult(null);
-  }
   const elementsReference = useRef(elements);
   const leavingReference = useRef(false);
   useEffect(() => {
@@ -163,8 +160,6 @@ function Rearrange(props) {
   const [addingType, setAddingType] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
   const [saveAndCloseLabel, setSaveAndCloseLabel] = useState("Save and close");
   const [saveAndContinueLabel, setSaveAndContinueLabel] = useState("Save and continue");
   const [cancelLabel, setCancelLabel] = useState("Cancel");
@@ -207,6 +202,34 @@ function Rearrange(props) {
   const [sizes, setSizes] = useState({});
   const [dragPreview, setDragPreview] = useState(null);
   const activeDragsReference = useRef(/* @__PURE__ */ new Set());
+  const getElements = useCallback(() => elementsReference.current, []);
+  const getMoveSequence = useCallback(() => moveSequenceReference.current, []);
+  const hasPendingInput = useCallback(
+    () => typedPendingReference.current || activeDragsReference.current.size > 0,
+    []
+  );
+  const onPersisted = useCallback((positions, savedThrough) => {
+    setSavedPositions((current) => ({
+      ...current,
+      ...Object.fromEntries(positions.map(({ id, posx, posy }) => [id, { posx, posy }]))
+    }));
+    updateHistory((existing) => forgetSavedMoves(existing, savedThrough));
+  }, [updateHistory]);
+  const onLeave = useCallback(() => {
+    leavingReference.current = true;
+  }, []);
+  const { saving, saveResult, clearFailure, isSaving, save } = useSavePositions({
+    templateid,
+    editurl,
+    getElements,
+    getMoveSequence,
+    hasPendingInput,
+    onPersisted,
+    onLeave
+  });
+  if (!unsaved && saveResult === "failed") {
+    clearFailure();
+  }
   const [positionFeedback, setPositionFeedback] = useState(null);
   const [feedbackSelectionId, setFeedbackSelectionId] = useState(null);
   if (feedbackSelectionId !== selectedId) {
@@ -481,7 +504,7 @@ function Rearrange(props) {
   const selectedElement = selectedId === null ? null : elements.find((element) => element.id === selectedId) ?? null;
   const handlePositionInput = useCallback((posx, posy) => {
     if (!selectedElement) {
-      return elements;
+      return;
     }
     const size = sizes[selectedElement.id] ?? { width: 0, height: 0 };
     const target = constrainPosition(
@@ -493,22 +516,24 @@ function Rearrange(props) {
       page
     );
     handlePositionChange(selectedElement.id, target.posx, target.posy, target.constrained);
-    return elements.map((element) => element.id === selectedElement.id ? { ...element, posx: target.posx, posy: target.posy } : element);
-  }, [elements, handlePositionChange, page, selectedElement, sizes]);
+  }, [handlePositionChange, page, selectedElement, sizes]);
   const commitPendingPosition = useCallback(() => {
     const pending = inspectorReference.current?.commitPending() ?? null;
     if (pending === "invalid") {
-      return null;
+      return false;
     }
-    return pending === null ? elements : handlePositionInput(pending.posx, pending.posy);
-  }, [elements, handlePositionInput]);
+    if (pending !== null) {
+      handlePositionInput(pending.posx, pending.posy);
+    }
+    return true;
+  }, [handlePositionInput]);
   const applyHistoryMove = useCallback((id, position) => {
     setElementPosition(id, position.posx, position.posy);
     setPositionFeedback(null);
     setSelectedId(id);
   }, [setElementPosition]);
   const handleUndo = useCallback(() => {
-    if (!historyAvailable || activeDragsReference.current.size > 0 || commitPendingPosition() === null) {
+    if (!historyAvailable || activeDragsReference.current.size > 0 || !commitPendingPosition()) {
       return false;
     }
     const result = undoMove(historyReference.current);
@@ -520,7 +545,7 @@ function Rearrange(props) {
     return true;
   }, [applyHistoryMove, commitPendingPosition, historyAvailable, updateHistory]);
   const handleRedo = useCallback(() => {
-    if (!historyAvailable || activeDragsReference.current.size > 0 || commitPendingPosition() === null) {
+    if (!historyAvailable || activeDragsReference.current.size > 0 || !commitPendingPosition()) {
       return false;
     }
     const result = redoMove(historyReference.current);
@@ -665,7 +690,7 @@ function Rearrange(props) {
     setSelectedId(null);
   }, []);
   const handleEditSelected = useCallback(() => {
-    if (selectedId === null || commitPendingPosition() === null) {
+    if (selectedId === null || !commitPendingPosition()) {
       return;
     }
     setEditingId(selectedId);
@@ -674,13 +699,13 @@ function Rearrange(props) {
     setEditingId(null);
   }, []);
   const handleAddElement = useCallback((type) => {
-    if (savingRef.current || commitPendingPosition() === null) {
+    if (isSaving() || !commitPendingPosition()) {
       return;
     }
     pickerToggleReference.current?.focus();
     setPickerOpen(false);
     setAddingType(type);
-  }, [commitPendingPosition]);
+  }, [commitPendingPosition, isSaving]);
   const handlePickerKeyDown = useCallback((event) => {
     if (event.key !== "Escape" || !pickerOpen) {
       return;
@@ -729,7 +754,8 @@ function Rearrange(props) {
     setAddingType(null);
   }, [addingType]);
   const handleSaved = useCallback((update, continueEditing) => {
-    setElements((current) => current.map((element) => element.id === update.id ? { ...element, ...update } : element));
+    elementsReference.current = elementsReference.current.map((element) => element.id === update.id ? { ...element, ...update } : element);
+    setElements(elementsReference.current);
     setSavedPositions((current) => {
       const saved = current[update.id];
       return saved === void 0 ? current : { ...current, [update.id]: { posx: update.posx ?? saved.posx, posy: update.posy ?? saved.posy } };
@@ -739,53 +765,12 @@ function Rearrange(props) {
       setEditingId(null);
     }
   }, [updateHistory]);
-  const handleSavePositions = useCallback(async (closeAfterSave) => {
-    if (savingRef.current) {
-      return;
-    }
-    const current = commitPendingPosition();
-    if (current === null) {
-      return;
-    }
-    const positions = current.map((element) => ({
-      id: element.id,
-      posx: element.posx,
-      posy: element.posy
-    }));
-    const savedThrough = moveSequenceReference.current;
-    savingRef.current = true;
-    setSaving(true);
-    setSaveResult(null);
-    try {
-      await savePositions(templateid, positions);
-    } catch (error) {
-      savingRef.current = false;
-      setSaving(false);
-      setSaveResult("failed");
-      await notifyException(error);
-      return;
-    }
-    setSavedPositions(Object.fromEntries(positions.map(({ id, posx, posy }) => [id, { posx, posy }])));
-    updateHistory((existing) => forgetSavedMoves(existing, savedThrough));
-    setSaveResult("saved");
-    const movedWhileSaving = elementsReference.current.some((element) => {
-      const sent = positions.find(({ id }) => id === element.id);
-      return sent !== void 0 && (sent.posx !== element.posx || sent.posy !== element.posy);
-    });
-    if (closeAfterSave && !movedWhileSaving && !typedPendingReference.current && activeDragsReference.current.size === 0) {
-      leavingReference.current = true;
-      redirect(editurl);
-      return;
-    }
-    savingRef.current = false;
-    setSaving(false);
-  }, [commitPendingPosition, editurl, templateid, updateHistory]);
   const handleSaveAndClose = useCallback(() => {
-    void handleSavePositions(true);
-  }, [handleSavePositions]);
+    void save(true, commitPendingPosition);
+  }, [commitPendingPosition, save]);
   const handleSaveAndContinue = useCallback(() => {
-    void handleSavePositions(false);
-  }, [handleSavePositions]);
+    void save(false, commitPendingPosition);
+  }, [commitPendingPosition, save]);
   const handleCancel = useCallback(async () => {
     if (unsaved && !await confirmDiscard(saveLabels.discardTitle, saveLabels.discardQuestion, saveLabels.discard)) {
       return;
@@ -840,12 +825,12 @@ function Rearrange(props) {
             children: [
               /* @__PURE__ */ jsxDEV("span", { className: "rearrange-save-status-reserve", "aria-hidden": "true", children: saveLabels.failed }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                lineNumber: 1195,
+                lineNumber: 1168,
                 columnNumber: 25
               }, this),
               /* @__PURE__ */ jsxDEV("span", { className: "rearrange-save-status-text", children: saveStatus }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                lineNumber: 1196,
+                lineNumber: 1169,
                 columnNumber: 25
               }, this)
             ]
@@ -854,7 +839,7 @@ function Rearrange(props) {
           true,
           {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 1190,
+            lineNumber: 1163,
             columnNumber: 21
           },
           this
@@ -874,7 +859,7 @@ function Rearrange(props) {
           false,
           {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 1198,
+            lineNumber: 1171,
             columnNumber: 21
           },
           this
@@ -892,7 +877,7 @@ function Rearrange(props) {
           false,
           {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 1209,
+            lineNumber: 1182,
             columnNumber: 21
           },
           this
@@ -910,14 +895,14 @@ function Rearrange(props) {
           false,
           {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 1217,
+            lineNumber: 1190,
             columnNumber: 21
           },
           this
         )
       ] }, void 0, true, {
         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-        lineNumber: 1189,
+        lineNumber: 1162,
         columnNumber: 17
       }, this),
       /* @__PURE__ */ jsxDEV("div", { className: "rearrange-toolbar", role: "toolbar", "aria-label": toolLabels.tools, children: [
@@ -938,7 +923,7 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 1229,
+              lineNumber: 1202,
               columnNumber: 25
             },
             this
@@ -959,14 +944,14 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 1240,
+              lineNumber: 1213,
               columnNumber: 25
             },
             this
           )
         ] }, void 0, true, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 1228,
+          lineNumber: 1201,
           columnNumber: 21
         }, this),
         /* @__PURE__ */ jsxDEV("div", { className: "rearrange-zoom-controls", role: "group", "aria-label": zoomLabels.group, children: [
@@ -985,7 +970,7 @@ function Rearrange(props) {
               },
               children: /* @__PURE__ */ jsxDEV("span", { "aria-hidden": "true", children: "\u2212" }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                lineNumber: 1265,
+                lineNumber: 1238,
                 columnNumber: 29
               }, this)
             },
@@ -993,7 +978,7 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 1253,
+              lineNumber: 1226,
               columnNumber: 25
             },
             this
@@ -1010,17 +995,17 @@ function Rearrange(props) {
               children: [
                 /* @__PURE__ */ jsxDEV("option", { value: "page", children: zoomOptionLabel("page") }, void 0, false, {
                   fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                  lineNumber: 1275,
+                  lineNumber: 1248,
                   columnNumber: 29
                 }, this),
                 /* @__PURE__ */ jsxDEV("option", { value: "width", children: zoomOptionLabel("width") }, void 0, false, {
                   fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                  lineNumber: 1276,
+                  lineNumber: 1249,
                   columnNumber: 29
                 }, this),
                 ZOOM_STEPS.map((step) => /* @__PURE__ */ jsxDEV("option", { value: String(step), children: zoomOptionLabel(step) }, step, false, {
                   fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                  lineNumber: 1278,
+                  lineNumber: 1251,
                   columnNumber: 33
                 }, this))
               ]
@@ -1029,14 +1014,14 @@ function Rearrange(props) {
             true,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 1267,
+              lineNumber: 1240,
               columnNumber: 25
             },
             this
           ),
           /* @__PURE__ */ jsxDEV("span", { className: "visually-hidden", "aria-live": "polite", "aria-atomic": "true", children: zoomOptionLabel(zoomMode) }, void 0, false, {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 1282,
+            lineNumber: 1255,
             columnNumber: 25
           }, this),
           /* @__PURE__ */ jsxDEV(
@@ -1054,7 +1039,7 @@ function Rearrange(props) {
               },
               children: /* @__PURE__ */ jsxDEV("span", { "aria-hidden": "true", children: "+" }, void 0, false, {
                 fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                lineNumber: 1295,
+                lineNumber: 1268,
                 columnNumber: 29
               }, this)
             },
@@ -1062,14 +1047,14 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 1283,
+              lineNumber: 1256,
               columnNumber: 25
             },
             this
           )
         ] }, void 0, true, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 1252,
+          lineNumber: 1225,
           columnNumber: 21
         }, this),
         hasMarginGuides && /* @__PURE__ */ jsxDEV("div", { className: "form-check form-switch rearrange-guides-toggle", children: [
@@ -1089,34 +1074,34 @@ function Rearrange(props) {
             false,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 1300,
+              lineNumber: 1273,
               columnNumber: 29
             },
             this
           ),
           /* @__PURE__ */ jsxDEV("label", { htmlFor: guidesId, className: "form-check-label small", children: toolLabels.guides }, void 0, false, {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 1310,
+            lineNumber: 1283,
             columnNumber: 29
           }, this)
         ] }, void 0, true, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 1299,
+          lineNumber: 1272,
           columnNumber: 25
         }, this)
       ] }, void 0, true, {
         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-        lineNumber: 1227,
+        lineNumber: 1200,
         columnNumber: 17
       }, this)
     ] }, void 0, true, {
       fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-      lineNumber: 1188,
+      lineNumber: 1161,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV("p", { id: selectionStatusId, className: "visually-hidden", "aria-live": "polite", children: selectedElement ? selectionLabels.selected.replace("{$a}", () => elementLabel(selectedElement)) : selectionLabels.none }, void 0, false, {
       fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-      lineNumber: 1316,
+      lineNumber: 1289,
       columnNumber: 13
     }, this),
     /* @__PURE__ */ jsxDEV("div", { className: "rearrange-workspace", children: [
@@ -1124,7 +1109,7 @@ function Rearrange(props) {
         /* @__PURE__ */ jsxDEV("div", { className: "rearrange-panel-header", children: [
           /* @__PURE__ */ jsxDEV("h4", { id: panelHeadingId, className: "rearrange-panel-heading", children: elementsLabel }, void 0, false, {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 1324,
+            lineNumber: 1297,
             columnNumber: 25
           }, this),
           /* @__PURE__ */ jsxDEV(
@@ -1150,7 +1135,7 @@ function Rearrange(props) {
                     children: [
                       /* @__PURE__ */ jsxDEV("span", { "aria-hidden": "true", children: "+" }, void 0, false, {
                         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                        lineNumber: 1342,
+                        lineNumber: 1315,
                         columnNumber: 33
                       }, this),
                       " ",
@@ -1161,7 +1146,7 @@ function Rearrange(props) {
                   true,
                   {
                     fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                    lineNumber: 1331,
+                    lineNumber: 1304,
                     columnNumber: 29
                   },
                   this
@@ -1187,13 +1172,13 @@ function Rearrange(props) {
                       false,
                       {
                         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                        lineNumber: 1352,
+                        lineNumber: 1325,
                         columnNumber: 45
                       },
                       this
                     ) }, type, false, {
                       fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                      lineNumber: 1351,
+                      lineNumber: 1324,
                       columnNumber: 41
                     }, this))
                   },
@@ -1201,7 +1186,7 @@ function Rearrange(props) {
                   false,
                   {
                     fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                    lineNumber: 1345,
+                    lineNumber: 1318,
                     columnNumber: 33
                   },
                   this
@@ -1212,19 +1197,19 @@ function Rearrange(props) {
             true,
             {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 1325,
+              lineNumber: 1298,
               columnNumber: 25
             },
             this
           )
         ] }, void 0, true, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 1323,
+          lineNumber: 1296,
           columnNumber: 21
         }, this),
         elements.length === 0 ? /* @__PURE__ */ jsxDEV("p", { className: "rearrange-elements-empty", children: noElementsLabel }, void 0, false, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 1369,
+          lineNumber: 1342,
           columnNumber: 27
         }, this) : /* @__PURE__ */ jsxDEV("ul", { className: "rearrange-elements-list list-unstyled", children: elements.map((element) => /* @__PURE__ */ jsxDEV("li", { children: /* @__PURE__ */ jsxDEV(
           "button",
@@ -1246,22 +1231,22 @@ function Rearrange(props) {
           false,
           {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 1374,
+            lineNumber: 1347,
             columnNumber: 41
           },
           this
         ) }, element.id, false, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 1373,
+          lineNumber: 1346,
           columnNumber: 37
         }, this)) }, void 0, false, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 1371,
+          lineNumber: 1344,
           columnNumber: 29
         }, this)
       ] }, void 0, true, {
         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-        lineNumber: 1322,
+        lineNumber: 1295,
         columnNumber: 17
       }, this),
       /* @__PURE__ */ jsxDEV(
@@ -1293,7 +1278,7 @@ function Rearrange(props) {
         false,
         {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 1399,
+          lineNumber: 1372,
           columnNumber: 17
         },
         this
@@ -1328,7 +1313,7 @@ function Rearrange(props) {
                     false,
                     {
                       fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                      lineNumber: 1442,
+                      lineNumber: 1415,
                       columnNumber: 37
                     },
                     this
@@ -1344,7 +1329,7 @@ function Rearrange(props) {
                     false,
                     {
                       fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                      lineNumber: 1449,
+                      lineNumber: 1422,
                       columnNumber: 37
                     },
                     this
@@ -1369,7 +1354,7 @@ function Rearrange(props) {
                       false,
                       {
                         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                        lineNumber: 1457,
+                        lineNumber: 1430,
                         columnNumber: 41
                       },
                       this
@@ -1385,19 +1370,19 @@ function Rearrange(props) {
                       false,
                       {
                         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                        lineNumber: 1475,
+                        lineNumber: 1448,
                         columnNumber: 45
                       },
                       this
                     )
                   ] }, element.id, true, {
                     fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                    lineNumber: 1456,
+                    lineNumber: 1429,
                     columnNumber: 37
                   }, this)),
                   /* @__PURE__ */ jsxDEV("div", { ref: setSelectionLayer, className: "rearrange-selection-layer", "aria-hidden": "true" }, void 0, false, {
                     fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                    lineNumber: 1483,
+                    lineNumber: 1456,
                     columnNumber: 33
                   }, this)
                 ]
@@ -1406,13 +1391,13 @@ function Rearrange(props) {
               true,
               {
                 fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-                lineNumber: 1431,
+                lineNumber: 1404,
                 columnNumber: 29
               },
               this
             ) }, void 0, false, {
               fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-              lineNumber: 1430,
+              lineNumber: 1403,
               columnNumber: 25
             }, this)
           },
@@ -1420,24 +1405,24 @@ function Rearrange(props) {
           false,
           {
             fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-            lineNumber: 1425,
+            lineNumber: 1398,
             columnNumber: 21
           },
           this
         ),
         /* @__PURE__ */ jsxDEV("p", { className: "rearrange-page-size small text-body-secondary", children: toolLabels.size }, void 0, false, {
           fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-          lineNumber: 1487,
+          lineNumber: 1460,
           columnNumber: 21
         }, this)
       ] }, void 0, true, {
         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-        lineNumber: 1424,
+        lineNumber: 1397,
         columnNumber: 17
       }, this)
     ] }, void 0, true, {
       fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-      lineNumber: 1321,
+      lineNumber: 1294,
       columnNumber: 13
     }, this),
     editingElement && /* @__PURE__ */ jsxDEV(
@@ -1455,7 +1440,7 @@ function Rearrange(props) {
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-        lineNumber: 1491,
+        lineNumber: 1464,
         columnNumber: 17
       },
       this
@@ -1473,14 +1458,14 @@ function Rearrange(props) {
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-        lineNumber: 1502,
+        lineNumber: 1475,
         columnNumber: 17
       },
       this
     )
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/Rearrange.tsx",
-    lineNumber: 1187,
+    lineNumber: 1160,
     columnNumber: 9
   }, this);
 }
