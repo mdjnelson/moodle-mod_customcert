@@ -204,3 +204,18 @@ Keep the final summary brief.
 - Mention the tests performed.
 - Identify any remaining limitations or risks.
 - Do not provide a lengthy file-by-file summary unless requested.
+
+## Temporary files and disk usage
+
+- Reuse existing development tools and dependencies where possible.
+- Avoid repeatedly installing XO, TypeScript and other npm tools
+  into temporary directories.
+- Remove task-specific `node_modules`, temporary Moodle installations,
+  Behat data and generated test artifacts after completing a task,
+  including review-only tasks.
+- Clean up only temporary files and directories created by the
+  current task.
+- Preserve uncommitted work and required review artifacts.
+- Do not modify or delete shared environments or another agent's
+  temporary files.
+- Clean up temporary environments even when tests fail.
