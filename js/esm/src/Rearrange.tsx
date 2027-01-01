@@ -71,13 +71,14 @@ import {
     type ConstrainedPosition,
     type PositionMm,
 } from './position';
-import {confirmDiscard, notifyException, savePositions} from './repository';
+import {confirmDiscard} from './repository';
 import type {
     CertificateElement as CertificateElementData,
     CertificatePage,
     ElementPositionValue,
     RearrangeProps,
 } from './types';
+import {useSavePositions} from './useSavePositions';
 
 /**
  * A computed CSS length in pixels.
@@ -261,7 +262,6 @@ export default function Rearrange(props: RearrangeProps) {
     const [savedPositions, setSavedPositions] = useState<SavedPositions>(() => Object.fromEntries(
         initialElements.map(element => [element.id, {posx: element.posx, posy: element.posy}]),
     ));
-    const [saveResult, setSaveResult] = useState<'saved' | 'failed' | null>(null);
     // Undo and redo for unsaved moves. Only moves are recorded, never the saved positions, so the baseline is untouched.
     const [history, setHistory] = useState<PositionHistory>(EMPTY_HISTORY);
     // The latest history, so a typed coordinate committed just before an undo or redo is already part of it.
@@ -279,10 +279,6 @@ export default function Rearrange(props: RearrangeProps) {
         setTypedPending(pending);
     }, []);
     const unsaved = hasUnsavedPositions(elements, savedPositions) || typedPending;
-    // An old failure no longer applies once the editor is back to its saved state.
-    if (!unsaved && saveResult === 'failed') {
-        setSaveResult(null);
-    }
 
     // Latest elements for a save that completes after more moves were made, and a flag that stops the
     // leave-page prompt once leaving has been decided.
@@ -296,9 +292,6 @@ export default function Rearrange(props: RearrangeProps) {
     const [addingType, setAddingType] = useState<string | null>(null);
     const [pickerOpen, setPickerOpen] = useState(false);
     const [selectedId, setSelectedId] = useState<number | null>(null);
-    const [saving, setSaving] = useState(false);
-    // Ref guards against duplicate saves before React re-renders disabled buttons.
-    const savingRef = useRef(false);
     const [saveAndCloseLabel, setSaveAndCloseLabel] = useState('Save and close');
     const [saveAndContinueLabel, setSaveAndContinueLabel] = useState('Save and continue');
     const [cancelLabel, setCancelLabel] = useState('Cancel');
@@ -347,6 +340,38 @@ export default function Rearrange(props: RearrangeProps) {
     // Elements being dragged, as separate pointers can drag different elements at once. A save finishing
     // must not interrupt a drag by leaving the page.
     const activeDragsReference = useRef(new Set<number>());
+    const getElements = useCallback(() => elementsReference.current, []);
+    const getMoveSequence = useCallback(() => moveSequenceReference.current, []);
+    const hasPendingInput = useCallback(
+        () => typedPendingReference.current || activeDragsReference.current.size > 0,
+        [],
+    );
+    const onPersisted = useCallback((positions: ElementPositionValue[], savedThrough: number) => {
+        setSavedPositions(current => ({
+            ...current,
+            ...Object.fromEntries(positions.map(({id, posx, posy}) => [id, {posx, posy}])),
+        }));
+        updateHistory(existing => forgetSavedMoves(existing, savedThrough));
+    }, [updateHistory]);
+    const onLeave = useCallback(() => {
+        leavingReference.current = true;
+    }, []);
+    // Called here because the code below needs `saving`. commitPendingPosition is declared after that, so it
+    // is passed to save() rather than as an option.
+    const {saving, saveResult, clearFailure, isSaving, save} = useSavePositions({
+        templateid,
+        editurl,
+        getElements,
+        getMoveSequence,
+        hasPendingInput,
+        onPersisted,
+        onLeave,
+    });
+    // An old failure no longer applies once the editor is back to its saved state.
+    if (!unsaved && saveResult === 'failed') {
+        clearFailure();
+    }
+
     const [positionFeedback, setPositionFeedback] = useState<{id: number; feedback: PositionFeedback} | null>(null);
     const [feedbackSelectionId, setFeedbackSelectionId] = useState<number | null>(null);
     // Rejected typed values are discarded with the inspector when the selection changes, so drop their error too.
@@ -694,9 +719,9 @@ export default function Rearrange(props: RearrangeProps) {
         ? null
         : elements.find(element => element.id === selectedId) ?? null;
 
-    const handlePositionInput = useCallback((posx: number, posy: number): CertificateElementData[] => {
+    const handlePositionInput = useCallback((posx: number, posy: number) => {
         if (!selectedElement) {
-            return elements;
+            return;
         }
 
         const size = sizes[selectedElement.id] ?? {width: 0, height: 0};
@@ -709,26 +734,26 @@ export default function Rearrange(props: RearrangeProps) {
             page,
         );
         handlePositionChange(selectedElement.id, target.posx, target.posy, target.constrained);
-
-        return elements.map(element => (
-            element.id === selectedElement.id ? {...element, posx: target.posx, posy: target.posy} : element
-        ));
-    }, [elements, handlePositionChange, page, selectedElement, sizes]);
+    }, [handlePositionChange, page, selectedElement, sizes]);
 
     /**
      * Apply a typed position that was not confirmed with Enter or blur, which browsers do not always fire
      * before a button click.
      *
-     * @returns The elements including that position, or null when a typed value was rejected.
+     * @returns False when a typed value was rejected, otherwise true.
      */
-    const commitPendingPosition = useCallback((): CertificateElementData[] | null => {
+    const commitPendingPosition = useCallback((): boolean => {
         const pending = inspectorReference.current?.commitPending() ?? null;
         if (pending === 'invalid') {
-            return null;
+            return false;
         }
 
-        return pending === null ? elements : handlePositionInput(pending.posx, pending.posy);
-    }, [elements, handlePositionInput]);
+        if (pending !== null) {
+            handlePositionInput(pending.posx, pending.posy);
+        }
+
+        return true;
+    }, [handlePositionInput]);
 
     const applyHistoryMove = useCallback((id: number, position: PositionMm) => {
         setElementPosition(id, position.posx, position.posy);
@@ -740,7 +765,7 @@ export default function Rearrange(props: RearrangeProps) {
     // browsers do not always blur the field before a button click. It becomes the latest move, so an
     // undo reverses it and a redo has nothing left to redo. A rejected value is reported and nothing runs.
     const handleUndo = useCallback((): boolean => {
-        if (!historyAvailable || activeDragsReference.current.size > 0 || commitPendingPosition() === null) {
+        if (!historyAvailable || activeDragsReference.current.size > 0 || !commitPendingPosition()) {
             return false;
         }
 
@@ -756,7 +781,7 @@ export default function Rearrange(props: RearrangeProps) {
     }, [applyHistoryMove, commitPendingPosition, historyAvailable, updateHistory]);
 
     const handleRedo = useCallback((): boolean => {
-        if (!historyAvailable || activeDragsReference.current.size > 0 || commitPendingPosition() === null) {
+        if (!historyAvailable || activeDragsReference.current.size > 0 || !commitPendingPosition()) {
             return false;
         }
 
@@ -956,7 +981,7 @@ export default function Rearrange(props: RearrangeProps) {
     }, []);
 
     const handleEditSelected = useCallback(() => {
-        if (selectedId === null || commitPendingPosition() === null) {
+        if (selectedId === null || !commitPendingPosition()) {
             return;
         }
 
@@ -968,7 +993,7 @@ export default function Rearrange(props: RearrangeProps) {
     }, []);
 
     const handleAddElement = useCallback((type: string) => {
-        if (savingRef.current || commitPendingPosition() === null) {
+        if (isSaving() || !commitPendingPosition()) {
             return;
         }
 
@@ -976,7 +1001,7 @@ export default function Rearrange(props: RearrangeProps) {
         pickerToggleReference.current?.focus();
         setPickerOpen(false);
         setAddingType(type);
-    }, [commitPendingPosition]);
+    }, [commitPendingPosition, isSaving]);
 
     const handlePickerKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
         if (event.key !== 'Escape' || !pickerOpen) {
@@ -1042,9 +1067,10 @@ export default function Rearrange(props: RearrangeProps) {
     }, [addingType]);
 
     const handleSaved = useCallback((update: Partial<CertificateElementData> & {id: number}, continueEditing: boolean) => {
-        setElements((current) => current.map((element) => (
+        elementsReference.current = elementsReference.current.map((element) => (
             element.id === update.id ? {...element, ...update} : element
-        )));
+        ));
+        setElements(elementsReference.current);
         // The form has already persisted this element, including the position it returned. That cannot be
         // undone from here, so it becomes the saved position; other elements' unsaved moves are untouched.
         setSavedPositions(current => {
@@ -1062,66 +1088,13 @@ export default function Rearrange(props: RearrangeProps) {
         }
     }, [updateHistory]);
 
-    const handleSavePositions = useCallback(async(closeAfterSave: boolean) => {
-        if (savingRef.current) {
-            return;
-        }
-
-        const current = commitPendingPosition();
-        if (current === null) {
-            return;
-        }
-
-        const positions: ElementPositionValue[] = current.map((element) => ({
-            id: element.id,
-            posx: element.posx,
-            posy: element.posy,
-        }));
-        // Every move up to here, including a typed value just applied, is part of this save.
-        const savedThrough = moveSequenceReference.current;
-        savingRef.current = true;
-        setSaving(true);
-        setSaveResult(null);
-        try {
-            await savePositions(templateid, positions);
-        } catch (error) {
-            // The unsaved changes stay in the editor, so the save can be retried.
-            savingRef.current = false;
-            setSaving(false);
-            setSaveResult('failed');
-            await notifyException(error);
-
-            return;
-        }
-
-        // What was sent is now persisted. Anything moved while the request was in flight is not, so it
-        // stays unsaved rather than being lost or reported as saved.
-        setSavedPositions(Object.fromEntries(positions.map(({id, posx, posy}) => [id, {posx, posy}])));
-        updateHistory(existing => forgetSavedMoves(existing, savedThrough));
-        setSaveResult('saved');
-        const movedWhileSaving = elementsReference.current.some((element) => {
-            const sent = positions.find(({id}) => id === element.id);
-
-            return sent !== undefined && (sent.posx !== element.posx || sent.posy !== element.posy);
-        });
-        if (closeAfterSave && !movedWhileSaving && !typedPendingReference.current && activeDragsReference.current.size === 0) {
-            leavingReference.current = true;
-            redirect(editurl);
-
-            return;
-        }
-
-        savingRef.current = false;
-        setSaving(false);
-    }, [commitPendingPosition, editurl, templateid, updateHistory]);
-
     const handleSaveAndClose = useCallback(() => {
-        void handleSavePositions(true);
-    }, [handleSavePositions]);
+        void save(true, commitPendingPosition);
+    }, [commitPendingPosition, save]);
 
     const handleSaveAndContinue = useCallback(() => {
-        void handleSavePositions(false);
-    }, [handleSavePositions]);
+        void save(false, commitPendingPosition);
+    }, [commitPendingPosition, save]);
 
     const handleCancel = useCallback(async() => {
         if (unsaved && !await confirmDiscard(saveLabels.discardTitle, saveLabels.discardQuestion, saveLabels.discard)) {

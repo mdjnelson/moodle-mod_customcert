@@ -548,6 +548,12 @@ describe('Rearrange', () => {
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
             fireEvent.change(screen.getByRole('combobox', {name: 'Zoom level'}), {target: {value: '1'}});
+            const wrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            // jsdom does not scroll, so keep the scroll position as a plain property, like a browser would.
+            Object.defineProperty(wrap, 'scrollTop', {value: 0, writable: true, configurable: true});
+            Object.defineProperty(wrap, 'scrollLeft', {value: 0, writable: true, configurable: true});
+            wrap.scrollTop = 120;
+            wrap.scrollLeft = 35;
             fireEvent.click(listItem(12));
             nudge(12);
             expect(saveStatus()).toBe('Unsaved changes');
@@ -570,6 +576,10 @@ describe('Rearrange', () => {
             expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
             expect(canvasNode(12)).toHaveClass('is-selected');
             expect(shownZoom()).toBe('100% (Actual size)');
+            // Query again rather than reuse the earlier node, which would still pass if the canvas was remounted.
+            const liveWrap = document.querySelector('.rearrange-canvas-wrap') as HTMLElement;
+            expect(liveWrap.scrollTop).toBe(120);
+            expect(liveWrap.scrollLeft).toBe(35);
             expect(screen.getByRole('button', {name: 'Save and continue'})).not.toHaveAttribute('aria-disabled', 'true');
             expect(leavePagePrompted()).toBe(false);
 
@@ -1623,6 +1633,35 @@ describe('Rearrange', () => {
                 expect(saveStatus()).toBe('Unsaved changes');
                 fireEvent.click(undoButton());
                 expect(posx(12)).toBe(40);
+                expect(posx(11)).toBe(21);
+                expect(unavailable(undoButton())).toBe(true);
+                expect(saveStatus()).toBe('Saved');
+            });
+
+            it('keeps a second move of the same element unsaved and undoable when it is made during the save', async() => {
+                let resolveSave: (() => void) | undefined;
+                jest.spyOn(repository, 'savePositions').mockImplementation(
+                    () => new Promise<void>((resolve) => {
+                        resolveSave = resolve;
+                    }),
+                );
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                await act(async() => {
+                    fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+                });
+                nudge(11);
+                await act(async() => {
+                    resolveSave?.();
+                });
+
+                expect(saveStatus()).toBe('Unsaved changes');
+                expect(leavePagePrompted()).toBe(true);
+                expect(posx(11)).toBe(22);
+
+                // Undo reverses only the move made during the save, back to the position that was saved.
+                fireEvent.click(undoButton());
                 expect(posx(11)).toBe(21);
                 expect(unavailable(undoButton())).toBe(true);
                 expect(saveStatus()).toBe('Saved');
@@ -4854,6 +4893,43 @@ describe('Rearrange', () => {
 
             fireEvent.keyDown(canvasNode(21), {key: 'ArrowLeft'});
             expect(saveStatus()).toBe('');
+        });
+
+        it('keeps the saved position of an element added while a save is in flight, so a later move of it is unsaved', async() => {
+            mockAdd();
+            let finish: () => void = () => undefined;
+            const savePositions = jest.spyOn(repository, 'savePositions').mockImplementation(() => new Promise<void>(resolve => {
+                finish = resolve;
+            }));
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.keyDown(canvasNode(11), {key: 'ArrowRight'});
+
+            // The save sends elements 11 and 12 only, and the form creates element 21 before it completes.
+            // Clicking Save and continue while the Add element dialogue is open deliberately bypasses the normal
+            // modal interaction restrictions, to verify that overlapping saves preserve the new element's persisted position.
+            await openAddForm();
+            await act(async() => {
+                fireEvent.click(screen.getByRole('button', {name: 'Save and continue'}));
+            });
+            await submitForm();
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+            expect(savePositions).toHaveBeenCalledWith(7, [
+                {id: 11, posx: 21, posy: 30},
+                {id: 12, posx: 40, posy: 60},
+            ]);
+            await act(async() => {
+                finish();
+            });
+            expect(saveStatus()).toBe('Saved');
+
+            // The save confirmed the snapshot without discarding the saved position of the new element.
+            fireEvent.keyDown(canvasNode(21), {key: 'ArrowRight'});
+            expect(saveStatus()).toBe('Unsaved changes');
+            fireEvent.keyDown(canvasNode(21), {key: 'ArrowLeft'});
+            expect(saveStatus()).toBe('Saved');
         });
 
         it('does not let undo or redo reverse the creation, only earlier moves', async() => {
