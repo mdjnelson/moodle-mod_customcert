@@ -20,6 +20,7 @@ namespace mod_customcert\service;
 
 use Closure;
 use dml_exception;
+use mod_customcert\certificate_pdf;
 use mod_customcert\element_helper;
 use mod_customcert\local\preview_renderer;
 use mod_customcert\template;
@@ -546,7 +547,7 @@ final class pdf_generation_service {
         $previousforcelang = $this->apply_runtime_language_for_user($customcert, $user, $usesessionlang);
         try {
             // The PDF captures the current language for its /Lang metadata when it is created.
-            $pdf = new pdf();
+            $pdf = new certificate_pdf();
             $this->configure_pdf_for_customcert($pdf, $customcert);
 
             $render = function () use ($template, $customcert, $pages, $pdf, $user, $preview): string {
@@ -607,7 +608,7 @@ final class pdf_generation_service {
         $previousforcelang = $this->apply_runtime_language_for_user($customcert, $user, $usesessionlang);
         try {
             // The PDF captures the current language for its /Lang metadata when it is created.
-            $pdf = new pdf();
+            $pdf = new certificate_pdf();
             $this->configure_pdf_for_customcert($pdf, $customcert);
             $this->set_pdf_title($pdf, $template);
         } catch (\Throwable $exception) {

@@ -28,7 +28,6 @@ use mod_customcert\tests\fixtures\language_recording_template;
 use mod_customcert\tests\fixtures\throwing_template;
 use context_system;
 use filter_manager;
-use pdf;
 use ReflectionProperty;
 use stdClass;
 
@@ -569,8 +568,90 @@ final class pdf_generation_service_test extends advanced_testcase {
         $service = pdf_generation_service::create();
         $pdf = $service->create_preview_pdf($template, $USER);
 
-        $this->assertInstanceOf(pdf::class, $pdf);
+        $this->assertInstanceOf(certificate_pdf::class, $pdf);
         $this->assertDebuggingNotCalled();
+    }
+
+    /**
+     * Data provider for the reference point, alignment and configured width of text in a generated PDF.
+     *
+     * @return array
+     */
+    public static function generated_bullet_text_provider(): array {
+        $refpoints = [
+            'top centre' => element_helper::CUSTOMCERT_REF_POINT_TOPCENTER,
+            'top right' => element_helper::CUSTOMCERT_REF_POINT_TOPRIGHT,
+        ];
+        $cases = [];
+        foreach ($refpoints as $refname => $refpoint) {
+            foreach (['L', 'C', 'R'] as $alignment) {
+                // The text is drawn 125.27mm wide.
+                foreach (['automatic width' => 0, 'width of 126mm' => 126] as $widthname => $width) {
+                    $cases["$refname $alignment $widthname"] = [$refpoint, $alignment, $width];
+                }
+            }
+        }
+        return $cases;
+    }
+
+    /**
+     * Test that a generated PDF keeps text with bullets on as many lines as the same text without bullets.
+     *
+     * @param int $refpoint Reference point.
+     * @param string $alignment Alignment.
+     * @param int $width Configured width.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('generated_bullet_text_provider')]
+    public function test_generated_pdf_does_not_wrap_text_with_bullets(int $refpoint, string $alignment, int $width): void {
+        $this->setAdminUser();
+        $bulletlines = $this->count_text_lines_in_generated_pdf('@@w@%WWW• %WWW', $refpoint, $alignment, $width);
+        $hyphenlines = $this->count_text_lines_in_generated_pdf('@@w@%WWW- %WWW', $refpoint, $alignment, $width);
+
+        $this->assertSame(1, $hyphenlines);
+        $this->assertSame($hyphenlines, $bulletlines);
+    }
+
+    /**
+     * Generates a PDF with a single text element and counts the lines of text in it.
+     *
+     * @param string $text The text.
+     * @param int $refpoint Reference point.
+     * @param string $alignment Alignment.
+     * @param int $width Configured width.
+     * @return int
+     */
+    private function count_text_lines_in_generated_pdf(string $text, int $refpoint, string $alignment, int $width): int {
+        global $DB, $USER;
+
+        $course = $this->getDataGenerator()->create_course();
+        $customcert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+        $template = template::from_record((new template_repository())->get_by_id_or_fail((int)$customcert->templateid));
+        $page = $DB->get_record('customcert_pages', ['templateid' => $template->get_id()], '*', MUST_EXIST);
+        $DB->insert_record('customcert_elements', (object) [
+            'pageid' => $page->id,
+            'element' => 'text',
+            'name' => 'Text',
+            'sequence' => 1,
+            'timecreated' => time(),
+            'timemodified' => time(),
+            'posx' => 150,
+            'posy' => 50,
+            'refpoint' => $refpoint,
+            'alignment' => $alignment,
+            'data' => json_encode(['text' => $text, 'font' => 'helvetica', 'fontsize' => 30, 'width' => $width]),
+        ]);
+
+        $pdfstring = pdf_generation_service::create()->generate_pdf($template, true, (int)$USER->id, true);
+
+        // TCPDF compresses the page content, and shows each line of text with one TJ operator. Every line of the text has
+        // WWW in it.
+        $lines = 0;
+        preg_match_all('~stream\r?\n(.*?)\r?\nendstream~s', $pdfstring, $streams);
+        foreach ($streams[1] as $stream) {
+            $content = @gzuncompress($stream);
+            $lines += preg_match_all('~\[\([^\n]*WWW[^\n]*\)\]\s*TJ~', $content === false ? $stream : $content);
+        }
+        return $lines;
     }
 
     /**
