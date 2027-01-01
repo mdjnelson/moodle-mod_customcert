@@ -101,6 +101,7 @@ final class element_contract_test extends advanced_testcase {
         set_config('showposxy', 1, 'customcert');
 
         $elements = [
+            'badge',
             'bgimage',
             'border',
             'categoryname',

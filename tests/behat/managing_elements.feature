@@ -21,6 +21,9 @@ Feature: Being able to manage elements in a certificate template
       | assign     | Assignment 1         | Assignment 1 intro         | C1     | assign1     |
       | assign     | Assignment 2         | Assignment 2 intro         | C1     | assign2     |
       | customcert | Custom certificate 1 | Custom certificate 1 intro | C1     | customcert1 |
+    And the following "core_badges > Badges" exist:
+      | name    | course | type | image                        |
+      | Level 1 | C1     | 2    | badges/tests/behat/badge.png |
     And I log in as "teacher1"
     And I am on "Course 1" course homepage
     And I follow "Custom certificate 1"
@@ -272,6 +275,22 @@ Feature: Being able to manage elements in a certificate template
       | Colour                   | #045ECD       |
       | Width                    | 20            |
       | Reference point location | Top left      |
+    And I press "Save changes"
+    # Badge.
+    And I add the element "Badge" to page "1" of the "Custom certificate 1" certificate template
+    And I set the following fields to these values:
+      | Element name | My badge |
+      | Badge        | Level 1  |
+      | Width        | 20       |
+      | Height       | 20       |
+    And I press "Save changes"
+    And I should see "My badge" in the "elementstable" "table"
+    And I click on ".edit-icon" "css_element" in the "My badge" "table_row"
+    And the following fields match these values:
+      | Element name | My badge |
+      | Badge        | Level 1  |
+      | Width        | 20       |
+      | Height       | 20       |
     And I press "Save changes"
     # Image.
     And I add the element "Image" to page "1" of the "Custom certificate 1" certificate template
