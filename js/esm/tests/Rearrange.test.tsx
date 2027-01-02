@@ -3127,7 +3127,6 @@ describe('Rearrange', () => {
                     coordinate('Y (mm)'),
                     screen.getByRole('combobox', {name: 'Zoom level'}),
                     screen.getByRole('button', {name: 'Zoom in'}),
-                    screen.getByRole('button', {name: 'Add element'}),
                     dialogueButton,
                     field,
                     editable,
@@ -3137,9 +3136,12 @@ describe('Rearrange', () => {
                         expect(press({key, shiftKey: true}, target)).toBe(true);
                     });
                 });
-                // The menu moves its own focus with the arrow keys.
-                press({key: 'ArrowDown'}, item);
-                press({key: 'ArrowRight'}, item);
+                // The open menu moves its own focus with the up and down arrow keys, from its button as well.
+                const add = screen.getByRole('button', {name: 'Add element'});
+                expect(press({key: 'ArrowRight'}, add)).toBe(true);
+                expect(press({key: 'ArrowDown'}, add)).toBe(false);
+                expect(press({key: 'ArrowDown'}, item)).toBe(false);
+                expect(press({key: 'ArrowRight'}, item)).toBe(true);
 
                 expect(position(11)).toEqual([20, 30]);
             });
@@ -3158,7 +3160,7 @@ describe('Rearrange', () => {
                 expect(position(11)).toEqual([20, 30]);
             });
 
-            it('ignores modified keys, composition and keys that were already handled', async() => {
+            it('ignores Ctrl, Cmd and Alt keys, composition and keys that were already handled', async() => {
                 render(<Rearrange {...baseProps} />);
                 await screen.findByRole('list');
                 fireEvent.click(listItem(11));
@@ -3623,11 +3625,11 @@ describe('Rearrange', () => {
                 });
 
                 it.each([
-                    ['the Add element menu', () => document.querySelector('.rearrange-add-menu-item') as HTMLElement, false],
-                    ['a canvas element', () => canvasNode(11), true],
-                    ['an Elements list button', () => listItem(11), true],
-                    ['the page', () => document.body, true],
-                ])('leaves the Add element menu and the selection alone for a composing, modified or handled Escape on %s', async(_name, target, handledIgnored) => {
+                    ['the Add element menu', () => document.querySelector('.rearrange-add-menu-item') as HTMLElement],
+                    ['a canvas element', () => canvasNode(11)],
+                    ['an Elements list button', () => listItem(11)],
+                    ['the page', () => document.body],
+                ])('leaves the Add element menu and the selection alone for a composing, Ctrl, Cmd, Alt or handled Escape on %s', async(_name, target) => {
                     render(<Rearrange {...props} />);
                     await screen.findByRole('list');
                     click(canvasNode(11));
@@ -3639,17 +3641,14 @@ describe('Rearrange', () => {
                     fireEvent.keyDown(target(), {key: 'Escape', ctrlKey: true});
                     fireEvent.keyDown(target(), {key: 'Escape', metaKey: true});
                     fireEvent.keyDown(target(), {key: 'Escape', altKey: true});
-                    // Escape in the menu closes it before anything below the window can handle it, so only the others can be.
-                    if (handledIgnored) {
-                        const claim = (event: KeyboardEvent) => {
-                            event.preventDefault();
-                        };
-                        document.addEventListener('keydown', claim, {capture: true});
-                        try {
-                            fireEvent.keyDown(target(), {key: 'Escape'});
-                        } finally {
-                            document.removeEventListener('keydown', claim, {capture: true});
-                        }
+                    const claim = (event: KeyboardEvent) => {
+                        event.preventDefault();
+                    };
+                    document.addEventListener('keydown', claim, {capture: true});
+                    try {
+                        fireEvent.keyDown(target(), {key: 'Escape'});
+                    } finally {
+                        document.removeEventListener('keydown', claim, {capture: true});
                     }
 
                     expect(document.querySelector('.rearrange-add-menu')).not.toBeNull();
@@ -3928,7 +3927,6 @@ describe('Rearrange', () => {
 
             expect(rules('.rearrange-add-menu-item')).toMatch(/white-space:\s*normal/u);
             expect(rules('.rearrange-add-menu')).toMatch(/inset-inline:\s*0/u);
-            expect(rules('.rearrange-add-menu')).toMatch(/min-width:\s*0/u);
             render(<Rearrange {...baseProps} elementtypes={[{type: 'long', label: 'A very long element type name '.repeat(4)}]} />);
             await screen.findByRole('list');
             fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
@@ -4846,7 +4844,25 @@ describe('Rearrange', () => {
             expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
         });
 
-        it('closes the type picker with a plain Escape on the Add element button, and leaves a composing, modified or handled one', async() => {
+        it('treats Shift+ArrowDown and Shift+Escape in the type picker like the plain keys', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const add = screen.getByRole('button', {name: 'Add element'});
+
+            fireEvent.click(add);
+            add.focus();
+            const [first, second] = Array.from(document.querySelectorAll<HTMLElement>('.rearrange-add-menu-item'));
+            fireEvent.keyDown(add, {key: 'ArrowDown', shiftKey: true});
+            expect(first).toHaveFocus();
+            fireEvent.keyDown(first, {key: 'ArrowDown', shiftKey: true});
+            expect(second).toHaveFocus();
+
+            fireEvent.keyDown(second, {key: 'Escape', shiftKey: true});
+            expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
+            expect(add).toHaveFocus();
+        });
+
+        it('closes the type picker with a plain Escape on the Add element button, and leaves a composing, Ctrl, Cmd, Alt or handled one', async() => {
             render(<Rearrange {...baseProps} />);
             await screen.findByRole('list');
             const add = screen.getByRole('button', {name: 'Add element'});
@@ -4876,9 +4892,155 @@ describe('Rearrange', () => {
             expect(add).toHaveFocus();
         });
 
-        it('closes the type picker with Escape before Bootstrap\'s dropdown handler can act on it', async() => {
-            // Bootstrap's delegated `.dropdown-menu` handler prevents the default of Escape in the menu and throws, as the
-            // menu has no Bootstrap toggle. Load the real bundle, and take its listeners off again afterwards.
+        it('moves between the types with the arrow keys, Home and End, and leaves the elements where they are', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(canvasNode(11));
+            const add = screen.getByRole('button', {name: 'Add element'});
+            const before = canvasNode(11).getAttribute('style');
+
+            fireEvent.click(add);
+            add.focus();
+            const [first, second] = Array.from(document.querySelectorAll<HTMLElement>('.rearrange-add-menu-item'));
+
+            expect(fireEvent.keyDown(add, {key: 'ArrowDown'})).toBe(false);
+            expect(first).toHaveFocus();
+            expect(fireEvent.keyDown(first, {key: 'ArrowDown'})).toBe(false);
+            expect(second).toHaveFocus();
+            fireEvent.keyDown(second, {key: 'ArrowDown'});
+            expect(first).toHaveFocus();
+            fireEvent.keyDown(first, {key: 'ArrowUp'});
+            expect(second).toHaveFocus();
+            fireEvent.keyDown(second, {key: 'Home'});
+            expect(first).toHaveFocus();
+            fireEvent.keyDown(first, {key: 'End'});
+            expect(second).toHaveFocus();
+
+            expect(screen.getByRole('list', {name: 'Element type'})).toBeInTheDocument();
+            expect(canvasNode(11).getAttribute('style')).toEqual(before);
+            expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        it('keeps the type picker open while Tab and Shift+Tab move through it, and closes it when focus leaves', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const add = screen.getByRole('button', {name: 'Add element'});
+            const picker = () => screen.queryByRole('list', {name: 'Element type'});
+
+            fireEvent.click(add);
+            const options = Array.from(document.querySelectorAll<HTMLElement>('.rearrange-add-menu-item'));
+            const [first, second] = options;
+            // The browser's Tab order, which the picker leaves alone: before, Add element, the types, then after.
+            const tabbable = Array.from(document.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]'))
+                .filter(element => element.tabIndex >= 0 && !element.hasAttribute('disabled') && !element.hidden);
+            const previous = tabbable[tabbable.indexOf(add) - 1];
+            const next = tabbable[tabbable.indexOf(options[options.length - 1]) + 1];
+            expect(previous).toBe(screen.getByRole('switch'));
+            expect(tabbable.slice(tabbable.indexOf(add), tabbable.indexOf(add) + options.length + 1)).toEqual([add, ...options]);
+            expect(next).toBe(listItem(11));
+            for (const option of options) {
+                expect(option).not.toBeDisabled();
+                expect(option).not.toHaveAttribute('tabindex', '-1');
+                expect(option).toBeVisible();
+            }
+
+            // Tab does not move focus in jsdom, so the press is checked to be left to the browser, and the focus move
+            // it makes is done with focus(), which sends the blur, with its destination, that the picker reacts to.
+            const tab = (from: HTMLElement, to: HTMLElement, shiftKey: boolean) => {
+                expect(fireEvent.keyDown(from, {key: 'Tab', shiftKey})).toBe(true);
+                act(() => {
+                    to.focus();
+                });
+                expect(to).toHaveFocus();
+            };
+
+            act(() => {
+                add.focus();
+            });
+            tab(add, first, false);
+            tab(first, second, false);
+            tab(second, first, true);
+            tab(first, add, true);
+            expect(picker()).toBeInTheDocument();
+
+            tab(add, previous, true);
+            expect(picker()).not.toBeInTheDocument();
+
+            fireEvent.click(add);
+            const last = Array.from(document.querySelectorAll<HTMLElement>('.rearrange-add-menu-item')).pop() as HTMLElement;
+            act(() => {
+                last.focus();
+            });
+            expect(picker()).toBeInTheDocument();
+            tab(last, next, false);
+            expect(picker()).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ['Enter', 2, 'text'],
+            [' ', 1, 'studentname'],
+        ])('opens the form for the type chosen with the arrow keys and then %j', async(key, arrows, type) => {
+            const fetchOne = mockAdd();
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const add = screen.getByRole('button', {name: 'Add element'});
+
+            fireEvent.click(add);
+            add.focus();
+            for (let index = 0; index < arrows; index++) {
+                fireEvent.keyDown(document.activeElement as HTMLElement, {key: 'ArrowDown'});
+            }
+
+            // Enter or Space on a button is not turned into a click in jsdom, as a browser does when the press is not
+            // prevented: on keydown for Enter, and on keyup for Space. So the press must reach the browser unprevented.
+            const target = document.activeElement as HTMLElement;
+            expect(target).toHaveAttribute('data-elementtype', type);
+            await act(async() => {
+                expect(fireEvent.keyDown(target, {key})).toBe(true);
+                if (key === ' ') {
+                    expect(fireEvent.keyUp(target, {key})).toBe(true);
+                }
+                fireEvent.click(target);
+            });
+            await screen.findByRole('button', {name: 'Save'});
+
+            expect(screen.getByRole('dialog', {name: 'Add element'})).toBeInTheDocument();
+            expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
+            expect(callsOf(fetchOne, 'core_get_fragment')).toHaveLength(1);
+            expect(callsOf(fetchOne, 'core_get_fragment')[0][0].args.args).toContainEqual({name: 'element', value: type});
+        });
+
+        it('leaves composing, Ctrl, Cmd, Alt and handled arrow keys in the type picker alone, and Tab to the browser', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const add = screen.getByRole('button', {name: 'Add element'});
+
+            fireEvent.click(add);
+            const first = document.querySelector('.rearrange-add-menu-item') as HTMLElement;
+            first.focus();
+            for (const init of [{isComposing: true}, {keyCode: 229}, {ctrlKey: true}, {metaKey: true}, {altKey: true}]) {
+                expect(fireEvent.keyDown(first, {key: 'ArrowDown', ...init})).toBe(true);
+            }
+
+            const claim = (event: KeyboardEvent) => {
+                event.preventDefault();
+            };
+            document.addEventListener('keydown', claim, {capture: true});
+            try {
+                fireEvent.keyDown(first, {key: 'ArrowDown'});
+            } finally {
+                document.removeEventListener('keydown', claim, {capture: true});
+            }
+
+            expect(first).toHaveFocus();
+            expect(fireEvent.keyDown(first, {key: 'Tab'})).toBe(true);
+            expect(fireEvent.keyDown(first, {key: 'Enter'})).toBe(true);
+            expect(screen.getByRole('list', {name: 'Element type'})).toBeInTheDocument();
+        });
+
+        it('is not handled by Bootstrap\'s dropdown handler, so no key pressed in the type picker throws', async() => {
+            // Bootstrap's delegated `.dropdown-menu` handler prevents the default of Escape and the up and down arrows,
+            // then throws for a menu with no Bootstrap toggle. Load the real bundle, and take its listeners off again.
             type Registration = [EventTarget, string, EventListenerOrEventListenerObject | null, boolean | AddEventListenerOptions | undefined];
             const registered: Registration[] = [];
             const spies = [document, globalThis].map((target: EventTarget) => {
@@ -4905,12 +5067,13 @@ describe('Rearrange', () => {
                 }
                 render(<Rearrange {...baseProps} />);
                 await screen.findByRole('list');
+                fireEvent.click(canvasNode(11));
+                const before = canvasNode(11).getAttribute('style');
                 const add = screen.getByRole('button', {name: 'Add element'});
                 fireEvent.click(add);
-                const item = document.querySelector('.rearrange-add-menu-item') as HTMLElement;
-                item.focus();
+                const picker = screen.getByRole('list', {name: 'Element type'});
 
-                // The real bundle handles an Escape that reaches the document, which shows it is loaded and listening.
+                // The real bundle acts on a keydown in a `.dropdown-menu`, which shows it is loaded and listening.
                 const probe = document.createElement('ul');
                 probe.className = 'dropdown-menu';
                 document.body.append(probe);
@@ -4918,28 +5081,46 @@ describe('Rearrange', () => {
                 probe.remove();
                 expect(errors).toHaveLength(1);
                 errors.length = 0;
+
+                const keys: KeyboardEventInit[] = [];
+                for (const key of ['Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Tab', 'Enter', ' ']) {
+                    keys.push(
+                        {key},
+                        {key, isComposing: true},
+                        {key, keyCode: 229},
+                        {key, ctrlKey: true},
+                        {key, metaKey: true},
+                        {key, altKey: true},
+                        {key, shiftKey: true},
+                    );
+                }
+
+                // Every key but a plain Escape leaves the picker open, whichever of its controls has focus.
+                for (const target of [add, ...Array.from(picker.querySelectorAll<HTMLElement>('.rearrange-add-menu-item'))]) {
+                    for (const init of keys.filter(({key, isComposing, keyCode, ctrlKey, metaKey, altKey}) =>
+                        key !== 'Escape' || isComposing || keyCode || ctrlKey || metaKey || altKey)) {
+                        target.focus();
+                        fireEvent.keyDown(target, init);
+                    }
+                }
+
+                expect(errors).toEqual([]);
                 expect(screen.getByRole('list', {name: 'Element type'})).toBeInTheDocument();
+                expect(canvasNode(11).getAttribute('style')).toEqual(before);
+                expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
 
+                const item = document.querySelector('.rearrange-add-menu-item') as HTMLElement;
+                item.focus();
                 fireEvent.keyDown(item, {key: 'Escape'});
-
                 expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
                 expect(add).toHaveFocus();
                 expect(errors).toEqual([]);
 
-                // The Add element button is not in the menu, so Bootstrap does not act on it either.
+                // The Add element button is not in the list, so a plain Escape there closes it the same way.
                 fireEvent.click(add);
                 fireEvent.keyDown(add, {key: 'Escape'});
                 expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
                 expect(errors).toEqual([]);
-
-                // Bootstrap still cancels, and throws for, a composing or modified Escape in the menu; the menu ignores it.
-                fireEvent.click(add);
-                const again = document.querySelector('.rearrange-add-menu-item') as HTMLElement;
-                again.focus();
-                fireEvent.keyDown(again, {key: 'Escape', isComposing: true});
-                fireEvent.keyDown(again, {key: 'Escape', keyCode: 229});
-                fireEvent.keyDown(again, {key: 'Escape', ctrlKey: true});
-                expect(screen.getByRole('list', {name: 'Element type'})).toBeInTheDocument();
             } finally {
                 for (const spy of spies) {
                     spy.mockRestore();
@@ -4949,6 +5130,14 @@ describe('Rearrange', () => {
                 }
                 globalThis.removeEventListener('error', collectError);
             }
+        });
+
+        it('does not use Bootstrap\'s dropdown classes for the type picker', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+
+            expect(document.querySelector('.rearrange-add-element .dropdown-menu, .rearrange-add-element .dropdown-item')).toBeNull();
         });
 
         it('keeps the type picker open when focus leaves with no known destination, so a click on a type still lands', async() => {
