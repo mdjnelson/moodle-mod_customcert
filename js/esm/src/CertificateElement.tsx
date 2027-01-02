@@ -46,6 +46,7 @@ import {
     type ConstrainedPosition,
 } from './position';
 import type {CertificateElement as CertificateElementData, CertificatePage} from './types';
+import {hasOwnKeys, isPlainKey} from './useEditorKeyboard';
 
 export type CertificateElementProps = {
     /** Element data including server-rendered preview HTML. */
@@ -66,6 +67,10 @@ export type CertificateElementProps = {
     onSelect: (id: number) => void;
     /** Called when the user clears the selection with Escape. */
     onDeselect: () => void;
+    /** False while a form or menu owns the keyboard, so Escape is left to it. */
+    shortcutsEnabled?: boolean;
+    /** Whether any element is being dragged, so Escape is left alone while another element is moved. */
+    isDragging?: () => boolean;
     /** Display zoom factor applied to the page, used to convert viewport measurements to page pixels. */
     scale?: number;
     /** Whether the preview is in the tab order; false for one the canvas does not show, which stays selectable elsewhere. */
@@ -121,6 +126,8 @@ export default function CertificateElement({
     selectionLayer = null,
     onSelect,
     onDeselect,
+    shortcutsEnabled = true,
+    isDragging,
     onDragPreview,
     onSizeChange,
     scale = 1,
@@ -340,18 +347,19 @@ export default function CertificateElement({
     }, [element.id, onSelect]);
 
     const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if ((event.key === 'Enter' || event.key === ' ') && !hasOwnKeys(event.target)) {
             event.preventDefault();
             onSelect(element.id);
             return;
         }
 
-        if (event.key === 'Escape' && selected && !dragRef.current) {
+        if (event.key === 'Escape' && selected && shortcutsEnabled && !dragRef.current && !isDragging?.()
+            && isPlainKey(event.nativeEvent) && !hasOwnKeys(event.target)) {
             event.preventDefault();
             onDeselect();
             return;
         }
-    }, [element.id, onDeselect, onSelect, selected]);
+    }, [element.id, isDragging, onDeselect, onSelect, selected, shortcutsEnabled]);
 
     const className = [
         'element',
