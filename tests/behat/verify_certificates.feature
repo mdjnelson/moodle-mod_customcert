@@ -43,7 +43,7 @@ Feature: Being able to verify that a certificate is valid or not
     And I press "View certificate"
     And I log out
     And I am on the "Custom certificate 1" "customcert activity editing" page logged in as admin
-    And I set the field "codegenerationmethod" to "0123-4567-8901 (Digits with hyphens)"
+    And I set the field "codegenerator" to "0123-4567-8901 (Digits with hyphens)"
     And I press "Save and display"
     And I log out
     And I log in as "teacher1"

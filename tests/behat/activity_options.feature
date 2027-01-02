@@ -82,7 +82,7 @@ Feature: Being able to correctly display options on the certificate activity edi
     And the field "protection_modify" matches value "0"
     And the field "protection_copy" matches value "0"
     And the field "keeplocalcopy" matches value "0"
-    And the field "codegenerationmethod" matches value "6aOdbLEuoC (Upper/lower/digits random string)"
+    And the field "codegenerator" matches value "6aOdbLEuoC (Upper/lower/digits random string)"
 
   @javascript
   Scenario: Add an activity using configured custom certificate options
@@ -96,7 +96,7 @@ Feature: Being able to correctly display options on the certificate activity edi
       | protection_modify    | 1               | customcert |
       | protection_copy      | 1               | customcert |
       | keeplocalcopy        | 1               | customcert |
-      | codegenerationmethod | 1               | customcert |
+      | codegenerator        | digitshyphens   | customcert |
     And I log in as "teacher1"
     And I am on "Course 1" course homepage with editing mode on
     And I add a customcert activity to course "Course 1" section "1"
@@ -109,7 +109,7 @@ Feature: Being able to correctly display options on the certificate activity edi
     And the field "protection_modify" matches value "1"
     And the field "protection_copy" matches value "1"
     And the field "keeplocalcopy" matches value "1"
-    And the field "codegenerationmethod" matches value "0123-4567-8901 (Digits with hyphens)"
+    And the field "codegenerator" matches value "0123-4567-8901 (Digits with hyphens)"
 
   Scenario: The site default for keeping a copy does not change existing activities
     Given the following config values are set as admin:
@@ -121,12 +121,12 @@ Feature: Being able to correctly display options on the certificate activity edi
     And I am on the "Custom certificate 1" "customcert activity editing" page
     And the field "keeplocalcopy" matches value "1"
 
-  Scenario: The site default for the code generation method does not change existing activities
+  Scenario: The site default for the code generator does not change existing activities
     Given the following config values are set as admin:
-      | codegenerationmethod | 1 | customcert |
+      | codegenerator | digitshyphens | customcert |
     When I am on the "Custom certificate 1" "customcert activity editing" page logged in as teacher1
-    Then the field "codegenerationmethod" matches value "6aOdbLEuoC (Upper/lower/digits random string)"
-    And I set the field "codegenerationmethod" to "0123-4567-8901 (Digits with hyphens)"
+    Then the field "codegenerator" matches value "6aOdbLEuoC (Upper/lower/digits random string)"
+    And I set the field "codegenerator" to "0123-4567-8901 (Digits with hyphens)"
     And I press "Save and display"
     And I am on the "Custom certificate 1" "customcert activity editing" page
-    And the field "codegenerationmethod" matches value "0123-4567-8901 (Digits with hyphens)"
+    And the field "codegenerator" matches value "0123-4567-8901 (Digits with hyphens)"

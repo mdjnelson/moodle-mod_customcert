@@ -1,9 +1,10 @@
 {
     "subplugintypes": {
-        "customcertelement": "element"
+        "customcertelement": "element",
+        "customcertcode": "code"
     },
     "plugintypes": {
-        "customcertelement": "mod/customcert/element"
+        "customcertelement": "mod/customcert/element",
+        "customcertcode": "mod/customcert/code"
     }
 }
-

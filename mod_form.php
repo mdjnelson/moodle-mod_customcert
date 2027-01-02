@@ -22,7 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-use mod_customcert\service\certificate_issue_service;
+use mod_customcert\service\code_generator_registry;
 use mod_customcert\service\email_customisation;
 use mod_customcert\service\form_service;
 use mod_customcert\service\pdf_generation_service;
@@ -75,21 +75,7 @@ class mod_customcert_mod_form extends moodleform_mod {
         $mform->addHelpButton('customfilenamepattern', 'customfilenamepattern', 'customcert');
         $mform->disabledIf('customfilenamepattern', 'usecustomfilename', 'notchecked');
 
-        $codegenerationmethods = [
-            certificate_issue_service::CODE_METHOD_UPPER_LOWER_DIGITS =>
-                get_string('codegenerationmethod_upperlowerdigits', 'customcert'),
-            certificate_issue_service::CODE_METHOD_DIGITS_WITH_HYPHENS =>
-                get_string('codegenerationmethod_digitshyphens', 'customcert'),
-        ];
-        $mform->addElement(
-            'select',
-            'codegenerationmethod',
-            get_string('codegenerationmethod', 'customcert'),
-            $codegenerationmethods
-        );
-        $mform->setDefault('codegenerationmethod', certificate_issue_service::get_default_code_generation_method());
-        $mform->addHelpButton('codegenerationmethod', 'codegenerationmethod', 'customcert');
-        $mform->setType('codegenerationmethod', PARAM_INT);
+        code_generator_registry::create()->add_form_fields($mform, 'codegenerator', $this->current->codegenerator ?? null);
 
         $mform->addElement('selectyesno', 'keeplocalcopy', get_string('keeplocalcopy', 'customcert'));
         $mform->setDefault('keeplocalcopy', get_config('customcert', 'keeplocalcopy'));
@@ -238,6 +224,12 @@ class mod_customcert_mod_form extends moodleform_mod {
                 $defaultvalues['protection_modify'] = $protection->protection_modify;
                 $defaultvalues['protection_copy'] = $protection->protection_copy;
             }
+
+            $registry = code_generator_registry::create();
+            $name = $defaultvalues['codegenerator'] ?? '';
+            foreach ($registry->resolve_config($name, $defaultvalues['codegeneratorconfig'] ?? null) as $setting => $value) {
+                $defaultvalues[code_generator_registry::get_field_name($name, $setting)] = $value;
+            }
         } else {
             $defaultvalues['protection_print'] = get_config('customcert', 'protection_print');
             $defaultvalues['protection_modify'] = get_config('customcert', 'protection_modify');
@@ -299,6 +291,8 @@ class mod_customcert_mod_form extends moodleform_mod {
                 $errors['requiredtime'] = get_string('requiredtimenotvalid', 'customcert');
             }
         }
+
+        $errors += code_generator_registry::create()->validate_form_data($data);
 
         // Server-side guard against a crafted POST bypassing the JS-side disabledIf(). The
         // emailstudents field is absent from $data without manageemailstudents.

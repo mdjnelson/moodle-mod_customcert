@@ -25,6 +25,7 @@
 defined('MOODLE_INTERNAL') || die;
 
 use mod_customcert\admin_setting_link;
+use mod_customcert\service\code_generator_registry;
 use mod_customcert\service\email_customisation;
 
 $url = $CFG->wwwroot . '/mod/customcert/verify_certificate.php';
@@ -126,15 +127,36 @@ $settings->add(new admin_setting_heading(
 ));
 
 $settings->add(new admin_setting_configselect(
-    'customcert/codegenerationmethod',
+    'customcert/codegenerator',
     get_string('codegenerationmethod', 'customcert'),
     get_string('codegenerationmethod_desc', 'customcert'),
-    0, // Default option (0 = Upper/lower/digits random string method).
-    [
-        0 => get_string('codegenerationmethod_upperlowerdigits', 'customcert'),
-        1 => get_string('codegenerationmethod_digitshyphens', 'customcert'),
-    ]
+    code_generator_registry::FALLBACK,
+    // The plugins are listed without loading their classes, so that a broken generator cannot make this page fail.
+    static fn(): array => code_generator_registry::create()->get_installed_options()
 ));
+
+if ($ADMIN->fulltree) {
+    // Certificates whose generator is not installed are issued with the site default, so say so.
+    $installed = code_generator_registry::create()->get_installed_names();
+    $missing = [];
+    $sql = "SELECT codegenerator, COUNT(1) AS total FROM {customcert} GROUP BY codegenerator";
+    foreach ($DB->get_records_sql($sql) as $row) {
+        if (!in_array($row->codegenerator, $installed, true)) {
+            $missing[] = $row->codegenerator . ' (' . $row->total . ')';
+        }
+    }
+    if ($missing) {
+        $settings->add(new admin_setting_heading(
+            'customcert/codegeneratorunavailablenotice',
+            '',
+            $OUTPUT->notification(
+                get_string('codegeneratorunavailablenotice', 'customcert', implode(', ', $missing)),
+                \core\output\notification::NOTIFY_WARNING,
+                false
+            )
+        ));
+    }
+}
 
 $yesnooptions = [
     0 => get_string('no'),
@@ -231,6 +253,13 @@ $ADMIN->add('customcert', new admin_category('customcertelements', get_string('e
 $plugins = core_plugin_manager::instance()->get_plugins_of_type('customcertelement');
 foreach ($plugins as $plugin) {
     $plugin->load_settings($ADMIN, 'customcertelements', $hassiteconfig);
+}
+
+// Code generator plugin settings.
+$ADMIN->add('customcert', new admin_category('customcertcodegenerators', get_string('codegeneratorplugins', 'customcert')));
+$plugins = core_plugin_manager::instance()->get_plugins_of_type('customcertcode');
+foreach ($plugins as $plugin) {
+    $plugin->load_settings($ADMIN, 'customcertcodegenerators', $hassiteconfig);
 }
 
 // Tell core we already added the settings structure.

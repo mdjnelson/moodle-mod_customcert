@@ -112,6 +112,30 @@ class behat_mod_customcert extends behat_base {
     }
 
     /**
+     * Checks the code of the certificate issued to a user.
+     *
+     * @Then /^the code of "(?P<cert>(?:[^"]|\\")*)" issued to "(?P<user>(?:[^"]|\\")*)" should match "(?P<pattern>(?:[^"]|\\")*)"$/
+     * @param string $certificatename
+     * @param string $username
+     * @param string $pattern A regular expression, without delimiters.
+     */
+    public function the_code_of_the_certificate_issued_to_user_should_match($certificatename, $username, $pattern) {
+        global $DB;
+
+        $certificate = $DB->get_record('customcert', ['name' => $certificatename], '*', MUST_EXIST);
+        $user = $DB->get_record('user', ['username' => $username], '*', MUST_EXIST);
+        $conditions = ['userid' => $user->id, 'customcertid' => $certificate->id];
+        $code = $DB->get_field('customcert_issues', 'code', $conditions, MUST_EXIST);
+
+        if (!preg_match('/' . $pattern . '/', $code)) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                "The code '{$code}' does not match '{$pattern}'",
+                $this->getSession()
+            );
+        }
+    }
+
+    /**
      * Verifies the certificate code for a user.
      *
      * @Given /^I can not verify the "(?P<certificate_name>(?:[^"]|\\")*)" certificate for the user "(?P<user_name>(?:[^"]|\\")*)"$/

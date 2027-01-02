@@ -37,9 +37,33 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Added a Code generation method setting to each certificate activity. The site setting is now the default for
   new certificates, and existing certificates keep the method in use on upgrade. New codes use the certificate's
   method whether or not it has a Code element, and codes already issued are unchanged (#1293).
+- Code generation methods are now `customcertcode` subplugins, found in the `code` directory, so other plugins can add
+  their own. The two existing methods are bundled as subplugins and issue the same codes as before, and a new bundled
+  method adds a configurable prefix, suffix and number of random characters, with site-wide defaults and settings
+  for each certificate. The site setting and the Code generation method of each certificate list the installed
+  generators, and the generator's own settings are shown while it is selected. A generator only proposes a code: the
+  certificate still checks that it is valid, unused and short enough for verification, and previews never change
+  anything a generator stores. Codes are used on the public verification page, so predictable codes, such as
+  sequential ones, can expose who certificates were issued to, and the setting advises choosing a method that is hard
+  to guess. Certificates are never issued with settings that are not valid, and the settings page
+  warns when certificates use a generator that is not installed. See `docs/code_generator_authoring.md`. This is only
+  available on the main branch (Moodle 6.0) (#682).
 
 ### Changed
 
+- The code generation method of each certificate and the site default are now stored as the name of a code
+  generator, with its settings. Upgrading keeps the method every certificate and the site default were using, so
+  codes are issued as before, and codes already issued are unchanged and still verify when a generator is not
+  installed. A certificate whose generator is not installed uses the site default and keeps its selection, and a
+  backup that is restored on a site without the generator uses the site default, with that generator's default
+  settings stored with the restored certificate (#682).
+- `certificate_issue_service::issue_certificate()` now throws a `coding_exception` when it is called inside a
+  database transaction, instead of possibly creating duplicate codes or issues, as it has always required (#682).
+- Upgrade note for plugins with their own elements: `certificate_issue_service::generate_code()` keeps its meaning, a
+  code that is unused, and now calls the code generator of the certificate as an issue does. An element that calls it
+  to show a sample in a preview must call `certificate_issue_service::generate_preview_code()` instead, as the Code
+  element does, or a code generator that keeps a counter, such as a sequential one, is advanced by every preview
+  (#682).
 - Refined the layout of the reposition elements page. On wide screens the Elements list, the page and the Position
   panel sit side by side, and the Edit element button is in the Position panel with the selected element's name,
   X and Y, and reference point. Elements are added with an Add element button that opens a list of element types.
