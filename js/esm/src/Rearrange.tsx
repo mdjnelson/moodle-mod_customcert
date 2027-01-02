@@ -858,8 +858,34 @@ export default function Rearrange(props: RearrangeProps) {
     }, []);
 
     const handlePickerKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
-        if (pickerOpen && event.key === 'Escape' && isPlainKey(event.nativeEvent)) {
+        if (!pickerOpen || !isPlainKey(event.nativeEvent)) {
+            return;
+        }
+
+        if (event.key === 'Escape') {
             closePickerOnEscape(event);
+            return;
+        }
+
+        // Arrow keys move between the types, and from the button into them; the keys do not scroll the page or move an
+        // element. Tab and the activation keys are left to the browser.
+        const items = [...event.currentTarget.querySelectorAll<HTMLElement>('.rearrange-add-menu-item')];
+        const index = items.indexOf(event.target as HTMLElement);
+        const last = items.length - 1;
+        let next: number | undefined;
+        if (event.key === 'ArrowDown') {
+            next = index < last ? index + 1 : 0;
+        } else if (event.key === 'ArrowUp') {
+            next = index > 0 ? index - 1 : last;
+        } else if (index !== -1 && event.key === 'Home') {
+            next = 0;
+        } else if (index !== -1 && event.key === 'End') {
+            next = last;
+        }
+
+        if (next !== undefined && last >= 0) {
+            event.preventDefault();
+            items[next].focus();
         }
     }, [closePickerOnEscape, pickerOpen]);
 
@@ -890,27 +916,14 @@ export default function Rearrange(props: RearrangeProps) {
             }
         };
 
-        // The menu is a `.dropdown-menu`, so Bootstrap's document-level handler prevents the default of Escape and the
-        // arrow keys pressed in it, then throws as the menu has no Bootstrap toggle. Escape in the menu is taken in the
-        // capture phase of the window, which runs first, so that Bootstrap never sees it. The Add element button is not
-        // in the menu, so its Escape is left to the handler on the picker.
-        const closeOnMenuEscape = (event: KeyboardEvent) => {
-            if (event.key === 'Escape' && isPlainKey(event) && event.target instanceof Element
-                && event.target.closest('.rearrange-add-menu') !== null) {
-                closePickerOnEscape(event);
-            }
-        };
-
         document.addEventListener('pointerdown', dismiss);
         document.addEventListener('keydown', dismissOnEscape);
-        globalThis.addEventListener('keydown', closeOnMenuEscape, {capture: true});
 
         return () => {
             document.removeEventListener('pointerdown', dismiss);
             document.removeEventListener('keydown', dismissOnEscape);
-            globalThis.removeEventListener('keydown', closeOnMenuEscape, {capture: true});
         };
-    }, [closePickerOnEscape, pickerOpen]);
+    }, [pickerOpen]);
 
     const handleCloseAdd = useCallback(() => {
         setAddingType(null);
@@ -1179,14 +1192,14 @@ export default function Rearrange(props: RearrangeProps) {
                             {pickerOpen && (
                                 <ul
                                     id={pickerId}
-                                    className='dropdown-menu show rearrange-add-menu'
+                                    className='rearrange-add-menu'
                                     aria-label={newElementLabels.type}
                                 >
                                     {elementtypes.map(({type, label}) => (
                                         <li key={type}>
                                             <button
                                                 type='button'
-                                                className='dropdown-item rearrange-add-menu-item'
+                                                className='rearrange-add-menu-item'
                                                 data-elementtype={type}
                                                 onClick={() => {
                                                     handleAddElement(type);
