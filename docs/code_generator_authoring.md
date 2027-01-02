@@ -253,17 +253,27 @@ generators that are installed, not files left behind by one that was uninstalled
 ## Concurrency
 
 Issuing a certificate to a user is done under a lock of the certificate and the user, so one user cannot be issued
-two certificates at the same time. Your generator is called under that lock, so a slow generator delays only
-requests that issue to the same user.
+two certificates at the same time. Your generator is called under that lock only, never under the lock described
+next, so a slow generator delays nobody else.
 
 Codes are not unique in the database: `customcert_issues.code` has a plain index, so that sites with duplicate codes
-from before can upgrade. For each valid candidate your generator returns, the issue service checks that no issue has
-the code before it stores the issue. A candidate that is invalid or already used is discarded and another is
-requested, up to 10 times, and no issue is stored unless a valid, unused code was found.
+from before can upgrade. Instead, the issue service serialises the use of a code. For each valid candidate your
+generator returns, it takes a short lock that all certificates share, checks that no issue has the code, inserts
+the issue and releases the lock, which is always released, whatever happens. The lock is therefore held for one
+indexed select and one insert. A candidate that is invalid or already used is discarded and another is requested,
+up to 10 times, and no issue is stored unless a valid, unused code was found. If the lock cannot be acquired within
+30 seconds, issuing fails with a `moodle_exception` (`errorlockingissue`) and nothing is stored.
+
+The locks are always taken in the same order: the lock of the certificate and the user first, and the shared code
+lock inside it. Nothing else is requested while the code lock is held, so they cannot deadlock.
+
+The code lock can expire after 120 seconds on lock types that honour that, and some start counting before the lock
+is acquired. If more than half of that has passed by the time the code has been checked, counting from before the lock
+was requested, the issue is not stored with that code and another candidate is used.
 
 **Issuing must be done outside a database transaction**, and `issue_certificate()` throws a `coding_exception`, before
-it takes the lock, if it is called inside one. An issue stored inside a transaction is not visible to other requests
-until it is committed, after the lock is released, so they could be given the same code, or create a second
+it takes any lock, if it is called inside one. An issue stored inside a transaction is not visible to other requests
+until it is committed, after the locks are released, so they could be given the same code, or create a second
 issue for the user. Core does not issue inside a transaction: the completion override that issues a certificate
 commits its own first. Code that overrides completion or issues certificates must do it before starting a
 transaction. The transaction that Moodle's PHPUnit tests run in on PostgreSQL is not counted, as it is started by
@@ -272,11 +282,15 @@ transaction after `preventResetByRollback()` is.
 
 The limits of this are:
 
-* Two requests that issue different certificates at the same moment can be given the same code, as the check and the
-  insert are not atomic.
+* The guarantee holds only for certificates issued through `certificate_issue_service::issue_certificate()`, and when
+  the site's lock factory is shared by all web servers (as the Moodle lock configuration must be for a cluster).
+  Issues inserted by other means are not covered.
+* A request that stalls, for longer than what is left of the lifetime of the lock, between the last check of how long
+  it has held the lock and the insert can still store a code that another request was given after the lock expired.
+  The window is the time between two statements, and only exists on lock types that expire locks.
 * A generator's own state is not protected. A generator that hands out values from a counter must make the counter
   atomic itself (for example with its own lock or an atomic database update), because `generate()` is also called
-  for candidates that are discarded.
+  for candidates that are discarded, and is not run under any lock of yours.
 
 ---
 

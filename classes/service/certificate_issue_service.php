@@ -50,6 +50,12 @@ final class certificate_issue_service {
     /** How many candidate codes are tried before issuing fails. */
     private const int CODE_MAX_ATTEMPTS = 10;
 
+    /** How long to wait for another request that is allocating a code, in seconds. */
+    private const int CODE_LOCK_TIMEOUT = 30;
+
+    /** The longest that a code allocation can hold its lock, in seconds, so that a crashed request cannot block others. */
+    private const int CODE_LOCK_LIFETIME = 120;
+
     /**
      * @var \moodle_database
      */
@@ -66,8 +72,14 @@ final class certificate_issue_service {
     /** @var code_generator_registry The installed code generators. */
     private code_generator_registry $generators;
 
+    /** @var lock_factory|null Factory for the lock of code allocation, created when first needed. */
+    private ?lock_factory $codelockfactory;
+
     /** @var bool[] The generators that are not installed, which were logged by this service already. */
     private array $warned = [];
+
+    /** @var callable Returns a monotonic time in seconds, to tell how long the code allocation lock has been held. */
+    private $monotonicclock;
 
     /**
      * Create a certificate_issue_service with default dependencies.
@@ -86,17 +98,23 @@ final class certificate_issue_service {
      * @param callable|null $timeprovider
      * @param lock_factory|null $lockfactory
      * @param code_generator_registry|null $generators
+     * @param lock_factory|null $codelockfactory
+     * @param callable|null $monotonicclock
      */
     public function __construct(
         \moodle_database $db,
         ?callable $timeprovider = null,
         ?lock_factory $lockfactory = null,
-        ?code_generator_registry $generators = null
+        ?code_generator_registry $generators = null,
+        ?lock_factory $codelockfactory = null,
+        ?callable $monotonicclock = null
     ) {
         $this->db = $db;
         $this->timeprovider = $timeprovider ?? static fn(): int => time();
         $this->lockfactory = $lockfactory;
         $this->generators = $generators ?? code_generator_registry::create();
+        $this->codelockfactory = $codelockfactory;
+        $this->monotonicclock = $monotonicclock ?? static fn(): float => hrtime(true) / 1e9;
     }
 
     /**
@@ -107,17 +125,20 @@ final class certificate_issue_service {
      * notified only when an issue is created.
      *
      * The lookup and insert run under a lock of the certificate and user, so concurrent requests create at most
-     * one issue. Each code that the generator proposes is checked to be unused before the issue is stored.
+     * one issue. The generator proposes codes outside of any other lock. Each is then checked to be unused and stored
+     * under a second, short lock shared by all certificates, so that no two requests store the same code. It is the
+     * only other lock taken while the first is held, and nothing else is waited for while it is held, so the locks
+     * cannot deadlock.
      *
      * Must be called outside a database transaction: an issue created inside one is not visible to other requests
-     * until it is committed, after the lock is released, so they could create a duplicate or reuse its code. A
+     * until it is committed, after the locks are released, so they could create a duplicate or reuse its code. A
      * coding_exception is thrown inside one, except for the transaction that Moodle's PHPUnit tests run in.
      *
      * @param int $certificateid The ID of the certificate
      * @param int $userid The ID of the user to issue the certificate to
      * @return int The ID of the issue
      * @throws \coding_exception If called inside a database transaction.
-     * @throws moodle_exception If the lock could not be acquired in time, an unused code could not be generated, or the
+     * @throws moodle_exception If a lock could not be acquired in time, an unused code could not be generated, or the
      *     saved settings of the code generator are not valid. No issue is stored then.
      */
     public function issue_certificate(int $certificateid, int $userid): int {
@@ -257,7 +278,7 @@ final class certificate_issue_service {
      * Generates an unused code with the code generator of a certificate, for a real issue.
      *
      * The generator only proposes candidates. A candidate that is not a valid code, or is already used, is discarded
-     * and another is requested, up to a limit. The code is not reserved.
+     * and another is requested, up to a limit. The code is not reserved, so issuing checks it again under a lock.
      * The generator is called as for an issue, not as for a preview, so a generator that keeps a counter is advanced:
      * use {@see self::generate_preview_code()} to show a sample.
      *
@@ -282,26 +303,21 @@ final class certificate_issue_service {
     /**
      * Stores an issue with a code that no other issue has.
      *
-     * No issue is stored unless a valid, unused code was found.
+     * Nothing makes a code unique in the database, so checking that a code is unused and storing it are done together
+     * under a lock that all requests share, for as short a time as possible: one indexed select and one insert. The
+     * generator is not run under the lock. No issue is stored unless a valid, unused code was found.
      *
      * @param stdClass $issue The issue to store, without its code.
      * @param int $time The time of issue given to the generator.
      * @return int The ID of the issue.
-     * @throws moodle_exception If an unused code cannot be generated within the limit.
+     * @throws moodle_exception If an unused code cannot be generated within the limit, or the lock cannot be acquired.
      */
     private function store_with_unused_code(stdClass $issue, int $time): int {
         return $this->find_code(
             (int)$issue->customcertid,
             (int)$issue->userid,
             $time,
-            function (string $code) use ($issue): ?int {
-                if ($this->db->record_exists('customcert_issues', ['code' => $code])) {
-                    return null;
-                }
-                $issue->code = $code;
-
-                return $this->db->insert_record('customcert_issues', $issue);
-            }
+            fn(string $code): ?int => $this->store_if_unused($issue, $code)
         );
     }
 
@@ -328,6 +344,47 @@ final class certificate_issue_service {
         }
 
         throw new moodle_exception('errorgeneratingcode', 'customcert');
+    }
+
+    /**
+     * Stores an issue with a code, if no other issue has the code.
+     *
+     * The lock is released before returning, whatever happens. If more than half of its lifetime has passed, counting
+     * from before it was requested, when the code has been checked, the lock may expire before the insert, so nothing
+     * is stored. A request that stalls between that check and the insert for the rest of the lifetime is not guarded
+     * against.
+     *
+     * @param stdClass $issue The issue to store.
+     * @param string $code The candidate code.
+     * @return int|null The ID of the issue, or null if the code is used or the lock was held too long.
+     * @throws moodle_exception If the lock cannot be acquired in time.
+     */
+    private function store_if_unused(stdClass $issue, string $code): ?int {
+        $this->codelockfactory ??= lock_config::get_lock_factory('mod_customcert_codes');
+        // The lifetime of a lock can start before it is acquired, so the time spent acquiring it is counted.
+        $started = ($this->monotonicclock)();
+        $lock = $this->codelockfactory->get_lock('allocation', self::CODE_LOCK_TIMEOUT, self::CODE_LOCK_LIFETIME);
+        if (!$lock) {
+            throw new moodle_exception('errorlockingissue', 'customcert');
+        }
+
+        try {
+            // A read replica may not yet have an issue another request stored before releasing the lock.
+            $this->db->mark_tables_for_primary('customcert_issues');
+            if ($this->db->record_exists('customcert_issues', ['code' => $code])) {
+                return null;
+            }
+            if (($this->monotonicclock)() - $started > self::CODE_LOCK_LIFETIME / 2) {
+                debugging('Certificate code allocation took too long, so the code was not used.', DEBUG_DEVELOPER);
+                return null;
+            }
+
+            $issue->code = $code;
+
+            return $this->db->insert_record('customcert_issues', $issue);
+        } finally {
+            $lock->release();
+        }
     }
 
     /**

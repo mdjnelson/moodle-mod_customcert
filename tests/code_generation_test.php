@@ -62,11 +62,15 @@ final class code_generation_test extends advanced_testcase {
      * The issue service, which also finds the test generator as if it were an installed plugin.
      *
      * @param callable|null $timeprovider
+     * @param recording_lock_factory|null $codelocks The locks for allocating codes.
+     * @param callable|null $monotonicclock
      * @param recording_lock_factory|null $issuelocks The locks for each certificate and user.
      * @return certificate_issue_service
      */
     private function service(
         ?callable $timeprovider = null,
+        ?recording_lock_factory $codelocks = null,
+        ?callable $monotonicclock = null,
         ?recording_lock_factory $issuelocks = null
     ): certificate_issue_service {
         global $DB;
@@ -75,7 +79,7 @@ final class code_generation_test extends advanced_testcase {
             static fn(): array => core_component::get_plugin_list('customcertcode') + ['testgen' => '/virtual']
         );
 
-        return new certificate_issue_service($DB, $timeprovider, $issuelocks, $registry);
+        return new certificate_issue_service($DB, $timeprovider, $issuelocks, $registry, $codelocks, $monotonicclock);
     }
 
     /**
@@ -354,6 +358,147 @@ final class code_generation_test extends advanced_testcase {
     }
 
     /**
+     * The generator runs outside the lock, which is held only to check the code and store the issue.
+     */
+    public function test_code_is_allocated_and_stored_under_a_lock(): void {
+        global $DB;
+
+        [$customcert, $user] = $this->create_certificate_and_user();
+        $locks = new recording_lock_factory();
+        $heldwhilegenerating = [];
+        testgen::$callback = static function () use ($locks, &$heldwhilegenerating): string {
+            $heldwhilegenerating[] = $locks->held;
+            return 'LOCKED';
+        };
+
+        $issueid = $this->service(null, $locks)->issue_certificate((int)$customcert->id, (int)$user->id);
+
+        $this->assertSame([[]], $heldwhilegenerating);
+        $this->assertSame(['allocation'], $locks->acquired);
+        $this->assertSame(['allocation'], $locks->released);
+        $this->assertSame([], $locks->held);
+        $this->assertSame('LOCKED', $DB->get_field('customcert_issues', 'code', ['id' => $issueid]));
+    }
+
+    /**
+     * A code stored by another request before this one got the lock is seen by the check that a code is unused.
+     */
+    public function test_code_stored_by_a_request_that_held_the_lock_first_is_not_reused(): void {
+        global $DB;
+
+        [$customcert, $user] = $this->create_certificate_and_user();
+        $other = $this->getDataGenerator()->create_user();
+        $locks = new recording_lock_factory();
+        // The other request stored an issue with the code this one is about to use, before this one got the lock.
+        $locks->afteracquire = function () use ($customcert, $other, &$locks): void {
+            global $DB;
+            if (count($locks->acquired) > 1) {
+                return;
+            }
+            $DB->insert_record('customcert_issues', (object)[
+                'customcertid' => $customcert->id, 'userid' => $other->id, 'code' => 'RACE', 'timecreated' => 1,
+            ]);
+        };
+        $candidates = ['RACE', 'AFTERRACE'];
+        testgen::$callback = static function () use (&$candidates): string {
+            return array_shift($candidates);
+        };
+
+        $issueid = $this->service(null, $locks)->issue_certificate((int)$customcert->id, (int)$user->id);
+
+        $this->assertSame('AFTERRACE', $DB->get_field('customcert_issues', 'code', ['id' => $issueid]));
+        $this->assertSame(2, $DB->count_records('customcert_issues'));
+        $this->assertSame(1, $DB->count_records('customcert_issues', ['code' => 'RACE']));
+        // The lock was taken and released for each candidate that was checked.
+        $this->assertSame(['allocation', 'allocation'], $locks->acquired);
+        $this->assertSame(['allocation', 'allocation'], $locks->released);
+    }
+
+    /**
+     * A request that was slow after getting the lock does not store its code, as the lock may have expired and
+     * another request may have been given it. Another candidate is tried, and nothing is stored if all are slow.
+     */
+    public function test_code_is_not_stored_when_the_lock_was_held_too_long(): void {
+        global $DB;
+
+        [$customcert, $user] = $this->create_certificate_and_user();
+        $locks = new recording_lock_factory();
+        $slow = 1;
+        // The clock is read when the lock is acquired and again when the code has been checked, in that order.
+        $now = 1000.0;
+        $reads = 0;
+        $clock = static function () use (&$now, &$reads, &$slow): float {
+            if ($reads++ % 2 === 1 && $slow-- > 0) {
+                // The request stalled for longer than half of the lifetime of the lock.
+                $now += 100.0;
+            }
+            return $now;
+        };
+        $candidates = ['TOOSLOW', 'INTIME'];
+        testgen::$callback = static function () use (&$candidates): string {
+            return array_shift($candidates);
+        };
+        $service = $this->service(null, $locks, $clock);
+
+        $issueid = $service->issue_certificate((int)$customcert->id, (int)$user->id);
+
+        $this->assertSame('INTIME', $DB->get_field('customcert_issues', 'code', ['id' => $issueid]));
+        $this->assertSame(0, $DB->count_records('customcert_issues', ['code' => 'TOOSLOW']));
+        $this->assertSame(['allocation', 'allocation'], $locks->released);
+        $this->assertDebuggingCalled();
+
+        // When every attempt is slow, no issue is stored.
+        $other = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($other->id, $customcert->course);
+        $slow = 100;
+        testgen::reset();
+        try {
+            $service->issue_certificate((int)$customcert->id, (int)$other->id);
+            $this->fail('An exception was expected.');
+        } catch (moodle_exception $e) {
+            $this->assertSame('errorgeneratingcode', $e->errorcode);
+        }
+        $this->assertSame(0, $DB->count_records('customcert_issues', ['userid' => $other->id]));
+        $this->assertSame([], $locks->held);
+        $this->assertDebuggingCalledCount(10);
+    }
+
+    /**
+     * The lifetime of a lock can start before it is acquired, so time spent acquiring it counts: a code is not stored
+     * when it was taken for more than half of the lifetime, and another is used.
+     */
+    public function test_time_spent_acquiring_the_lock_counts_against_its_lifetime(): void {
+        global $DB;
+
+        [$customcert, $user] = $this->create_certificate_and_user();
+        $locks = new recording_lock_factory();
+        $now = 1000.0;
+        $slow = true;
+        $locks->afteracquire = static function () use (&$now, &$slow): void {
+            if ($slow) {
+                $slow = false;
+                // Acquiring took longer than half of the lifetime of the lock.
+                $now += 100.0;
+            }
+        };
+        $candidates = ['TOOSLOW', 'INTIME'];
+        testgen::$callback = static function () use (&$candidates): string {
+            return array_shift($candidates);
+        };
+
+        $clock = static function () use (&$now): float {
+            return $now;
+        };
+        $issueid = $this->service(null, $locks, $clock)
+            ->issue_certificate((int)$customcert->id, (int)$user->id);
+
+        $this->assertSame('INTIME', $DB->get_field('customcert_issues', 'code', ['id' => $issueid]));
+        $this->assertSame(0, $DB->count_records('customcert_issues', ['code' => 'TOOSLOW']));
+        $this->assertSame([], $locks->held);
+        $this->assertDebuggingCalled();
+    }
+
+    /**
      * generate_code() is for issuing: it gives an unused code as an issue does and advances a counter, and previews
      * use generate_preview_code(), which does not.
      */
@@ -452,6 +597,26 @@ final class code_generation_test extends advanced_testcase {
             $this->assertStringContainsString('transaction', $e->getMessage());
         }
         $transaction->allow_commit();
+
+        $this->assertSame(0, $DB->count_records('customcert_issues'));
+    }
+
+    /**
+     * Nothing is generated or stored when the lock cannot be acquired in time.
+     */
+    public function test_issuing_fails_cleanly_when_the_code_lock_times_out(): void {
+        global $DB;
+
+        [$customcert, $user] = $this->create_certificate_and_user();
+        $locks = new recording_lock_factory();
+        $locks->timeout = true;
+
+        try {
+            $this->service(null, $locks)->issue_certificate((int)$customcert->id, (int)$user->id);
+            $this->fail('An exception was expected.');
+        } catch (moodle_exception $e) {
+            $this->assertSame('errorlockingissue', $e->errorcode);
+        }
 
         $this->assertSame(0, $DB->count_records('customcert_issues'));
     }
