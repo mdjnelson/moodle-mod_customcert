@@ -333,4 +333,216 @@ final class element_test extends advanced_testcase {
         $this->assertIsString($html);
         $this->assertStringContainsString('Hello custom field', $html);
     }
+
+    /**
+     * Helper to create a course with a custom field holding a value, and an element for it.
+     *
+     * @param string $type The custom field type.
+     * @param mixed $value The value saved for the course, in the form expected by the custom field type, or null for none.
+     * @param array $configdata The custom field configuration.
+     * @return element
+     */
+    private function setup_custom_field_element(string $type, mixed $value, array $configdata = []): element {
+        global $DB, $COURSE;
+
+        $category = $this->getDataGenerator()->create_custom_field_category([
+            'component' => 'core_course',
+            'area'      => 'course',
+            'name'      => 'Test category',
+        ]);
+        $field = $this->getDataGenerator()->create_custom_field([
+            'categoryid' => $category->get('id'),
+            'type'       => $type,
+            'shortname'  => 'customfield',
+            'name'       => 'Custom field',
+            'configdata' => $configdata,
+        ]);
+        $course = $this->getDataGenerator()->create_course();
+        if ($value !== null) {
+            $this->getDataGenerator()->get_plugin_generator('core_customfield')->add_instance_data(
+                $field,
+                (int)$course->id,
+                $value
+            );
+        }
+
+        $COURSE = $course;
+        $customcert = $this->getDataGenerator()->create_module('customcert', ['course' => $course->id]);
+        $template = $DB->get_record(
+            'customcert_templates',
+            ['contextid' => context_module::instance($customcert->cmid)->id]
+        );
+        $page = (object) [
+            'templateid' => $template->id,
+            'width' => 210, 'height' => 297,
+            'leftmargin' => 0, 'rightmargin' => 0,
+            'sequence' => 1, 'timecreated' => time(), 'timemodified' => time(),
+        ];
+        $page->id = $DB->insert_record('customcert_pages', $page);
+        $record = $this->make_record([
+            'pageid' => $page->id,
+            'data'   => json_encode([
+                'coursefield' => $field->get('id'),
+                'font'        => 'times',
+                'fontsize'    => 12,
+                'colour'      => '#000000',
+                'width'       => 0,
+            ]),
+        ]);
+        $record->id = $DB->insert_record('customcert_elements', $record);
+
+        return new element($record);
+    }
+
+    /**
+     * Renders an element into a PDF, without compression, and returns the PDF content.
+     *
+     * @param element $element
+     * @return string
+     */
+    private function render_pdf(element $element): string {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+
+        $pdf = new \pdf();
+        $pdf->setCompression(false);
+        $pdf->AddPage();
+        $element->render($pdf, false, new stdClass());
+        return $pdf->Output('', 'S');
+    }
+
+    /**
+     * Test that HTML lists in a custom course field value are kept, in the HTML and in the PDF.
+     */
+    public function test_custom_field_lists_are_preserved(): void {
+        $this->resetAfterTest();
+
+        $element = $this->setup_custom_field_element('textarea', [
+            'text' => '<ul><li>First bullet</li><li>Second bullet</li></ul><ol><li>First number</li><li>Second number</li></ol>',
+            'format' => FORMAT_HTML,
+        ]);
+
+        $this->assertStringContainsString(
+            '<ul><li>First bullet</li><li>Second bullet</li></ul><ol><li>First number</li><li>Second number</li></ol>',
+            $element->render_html()
+        );
+
+        $content = $this->render_pdf($element);
+        foreach (['First bullet', 'Second bullet', 'First number', 'Second number', '1.', '2.'] as $text) {
+            $this->assertStringContainsString('(' . $text . ')', $content);
+        }
+    }
+
+    /**
+     * Test that the value exported by the custom field is used as is.
+     */
+    public function test_custom_field_value_is_the_exported_value(): void {
+        $this->resetAfterTest();
+
+        $element = $this->setup_custom_field_element('textarea', [
+            'text' => '<p>Some <b>bold</b> &amp; <i>italic</i> text</p>',
+            'format' => FORMAT_HTML,
+        ]);
+
+        $this->assertStringContainsString('<p>Some <b>bold</b> &amp; <i>italic</i> text</p>', $element->render_html());
+        $this->assertStringContainsString('(bold)', $this->render_pdf($element));
+    }
+
+    /**
+     * Test that course table fields still have their tags stripped.
+     */
+    public function test_render_html_course_field_strips_tags(): void {
+        $this->resetAfterTest();
+
+        [$el] = $this->setup_db_element(['fullname' => 'Bold <b>Course</b>']);
+
+        $html = $el->render_html();
+
+        $this->assertStringContainsString('Bold Course', $html);
+        $this->assertStringNotContainsString('<b>', $html);
+    }
+
+    /**
+     * Test that custom field types which are not HTML are shown correctly, and are not escaped twice.
+     *
+     * @param string $type The custom field type.
+     * @param mixed $value The value to save.
+     * @param array $configdata The custom field configuration.
+     * @param string $expectedhtml The expected HTML.
+     * @param string $expectedtext The text expected in the PDF.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('custom_field_plain_value_provider')]
+    public function test_custom_field_plain_values(
+        string $type,
+        mixed $value,
+        array $configdata,
+        string $expectedhtml,
+        string $expectedtext
+    ): void {
+        $this->resetAfterTest();
+
+        $element = $this->setup_custom_field_element($type, $value, $configdata);
+
+        $this->assertStringContainsString($expectedhtml, $element->render_html());
+        $this->assertStringContainsString('(' . $expectedtext . ')', $this->render_pdf($element));
+    }
+
+    /**
+     * Data provider for test_custom_field_plain_values().
+     *
+     * @return array
+     */
+    public static function custom_field_plain_value_provider(): array {
+        return [
+            'Text with special characters' => ['text', 'A & B 1 < 2 "C"', [], 'A &amp; B 1 &lt; 2 "C"', 'A & B 1 < 2 "C"'],
+            'Text with a link' => ['text', '42', ['link' => 'http://example.com/$$'], 'href="http://example.com/42"', '42'],
+            'Checkbox' => ['checkbox', 1, [], 'Yes', 'Yes'],
+            'Select' => ['select', 2, ['options' => "One\nTom & Jerry\nThree"], 'Tom &amp; Jerry', 'Tom & Jerry'],
+            'Number' => ['number', 12.5, ['decimalplaces' => 1], '12.5', '12.5'],
+            'Date' => ['date', 953121600, ['includetime' => 0], '15 March 2000', '15 March 2000'],
+        ];
+    }
+
+    /**
+     * Test that a custom field without a value renders as an empty string in the PDF.
+     *
+     * Custom fields export no value as null.
+     *
+     * @param string $type The custom field type.
+     * @param mixed $value The value to save, or null to save nothing.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('custom_field_empty_value_provider')]
+    public function test_custom_field_empty_value(string $type, mixed $value): void {
+        $this->resetAfterTest();
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+
+        $element = $this->setup_custom_field_element($type, $value);
+
+        $pdf = $this->getMockBuilder(\pdf::class)->onlyMethods(['writeHTMLCell'])->getMock();
+        $pdf->expects($this->once())
+            ->method('writeHTMLCell')
+            ->with(
+                $this->anything(),
+                $this->anything(),
+                $this->anything(),
+                $this->anything(),
+                $this->identicalTo('')
+            );
+        $element->render($pdf, false, new stdClass());
+    }
+
+    /**
+     * Data provider for test_custom_field_empty_value().
+     *
+     * @return array
+     */
+    public static function custom_field_empty_value_provider(): array {
+        return [
+            'No saved value' => ['text', null],
+            'Empty text' => ['text', ''],
+            'No option selected' => ['select', 0],
+            'Empty date' => ['date', 0],
+        ];
+    }
 }

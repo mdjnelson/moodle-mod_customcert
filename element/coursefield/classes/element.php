@@ -132,7 +132,8 @@ class element extends base_element implements
                 $fields = $handler->get_fields();
                 $value = $fields[$field]->get('shortname');
             } else if (!empty($data[$field])) {
-                $value = $data[$field]->export_value();
+                // The custom field has already formatted its value for output, and it can be HTML such as a list.
+                return (string) $data[$field]->export_value();
             }
         } else if (!empty($course->$field)) {
             // Field in the course table.
