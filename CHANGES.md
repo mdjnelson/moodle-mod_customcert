@@ -26,6 +26,7 @@ Note - All hash comments refer to the issue number. Eg. #169 refers to https://g
 - Fixed course and certificate names in certificate emails not being shown in the recipient's language when the multilang filter is used (#1327).
 - Fixed 'Save and continue' when editing an element from the reposition editor. It now saves the element, keeps the editor open and reloads the form, so a newly uploaded image appears in the file list, and the file picker is no longer hidden behind the editor or closed along with it by the Escape key (#924).
 - Fixed bullet characters in certificate text causing the text to wrap onto a second line in certificate PDFs. Text containing characters such as dashes that is slightly too wide for its space may now wrap instead of overflowing (#719).
+- Fixed lists and other HTML formatting in course custom fields being removed in certificate PDFs (#481).
 
 ## [5.3.7] - 2026-12-23
 
