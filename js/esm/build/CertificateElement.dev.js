@@ -29,6 +29,7 @@ import {
   refpointClassName,
   topPxFromPosyMm
 } from "./position";
+import { hasOwnKeys, isPlainKey } from "./useEditorKeyboard";
 function pagePoint(node, clientX, clientY, scale) {
   const origin = node?.parentElement?.getBoundingClientRect();
   return {
@@ -45,6 +46,8 @@ function CertificateElement({
   selectionLayer = null,
   onSelect,
   onDeselect,
+  shortcutsEnabled = true,
+  isDragging,
   onDragPreview,
   onSizeChange,
   scale = 1,
@@ -221,17 +224,17 @@ function CertificateElement({
     onSelect(element.id);
   }, [element.id, onSelect]);
   const handleKeyDown = useCallback((event) => {
-    if (event.key === "Enter" || event.key === " ") {
+    if ((event.key === "Enter" || event.key === " ") && !hasOwnKeys(event.target)) {
       event.preventDefault();
       onSelect(element.id);
       return;
     }
-    if (event.key === "Escape" && selected && !dragRef.current) {
+    if (event.key === "Escape" && selected && shortcutsEnabled && !dragRef.current && !isDragging?.() && isPlainKey(event.nativeEvent) && !hasOwnKeys(event.target)) {
       event.preventDefault();
       onDeselect();
       return;
     }
-  }, [element.id, onDeselect, onSelect, selected]);
+  }, [element.id, isDragging, onDeselect, onSelect, selected, shortcutsEnabled]);
   const className = [
     "element",
     refpointClassName(element.refpoint),
@@ -257,7 +260,7 @@ function CertificateElement({
       false,
       {
         fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-        lineNumber: 370,
+        lineNumber: 378,
         columnNumber: 13
       },
       this
@@ -298,7 +301,7 @@ function CertificateElement({
     false,
     {
       fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-      lineNumber: 385,
+      lineNumber: 393,
       columnNumber: 9
     },
     this
@@ -308,7 +311,7 @@ function CertificateElement({
     indicator
   ] }, void 0, true, {
     fileName: "public/mod/customcert/js/esm/src/CertificateElement.tsx",
-    lineNumber: 422,
+    lineNumber: 430,
     columnNumber: 9
   }, this);
 }

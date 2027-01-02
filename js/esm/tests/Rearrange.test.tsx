@@ -1424,6 +1424,53 @@ describe('Rearrange', () => {
                 expect(posx(11)).toBe(20);
             });
 
+            it('leaves undo and redo alone while the Add element menu is open, with focus in it or on the page', async() => {
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                nudge(11);
+                nudge(11);
+                expect(posx(11)).toBe(22);
+
+                // Leave something to redo, and show the editor redoes it with the menu closed.
+                expect(pressKey({key: 'z', ctrlKey: true})).toBe(false);
+                expect(posx(11)).toBe(21);
+                expect(unavailable(redoButton())).toBe(false);
+                expect(pressKey({key: 'y', ctrlKey: true})).toBe(false);
+                expect(posx(11)).toBe(22);
+                expect(pressKey({key: 'z', ctrlKey: true})).toBe(false);
+                expect(posx(11)).toBe(21);
+
+                fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+                const item = document.querySelector('.rearrange-add-menu-item') as HTMLElement;
+                item.focus();
+                const suppressed = (target: Element) => {
+                    expect(pressKey({key: 'y', ctrlKey: true}, target)).toBe(true);
+                    expect(pressKey({key: 'z', ctrlKey: true, shiftKey: true}, target)).toBe(true);
+                    expect(pressKey({key: 'z', metaKey: true, shiftKey: true}, target)).toBe(true);
+                    expect(pressKey({key: 'z', ctrlKey: true}, target)).toBe(true);
+                    expect(pressKey({key: 'z', metaKey: true}, target)).toBe(true);
+                };
+                suppressed(item);
+                (document.activeElement as HTMLElement).blur();
+                suppressed(document.body);
+                expect(posx(11)).toBe(21);
+                expect(unavailable(redoButton())).toBe(false);
+                expect(unavailable(undoButton())).toBe(false);
+
+                fireEvent.keyDown(document.body, {key: 'Escape'});
+                expect(document.querySelector('.rearrange-add-menu')).toBeNull();
+                expect(pressKey({key: 'y', ctrlKey: true})).toBe(false);
+                expect(posx(11)).toBe(22);
+                expect(pressKey({key: 'z', ctrlKey: true})).toBe(false);
+                expect(posx(11)).toBe(21);
+                expect(pressKey({key: 'z', ctrlKey: true, shiftKey: true})).toBe(false);
+                expect(posx(11)).toBe(22);
+                expect(pressKey({key: 'z', ctrlKey: true})).toBe(false);
+                expect(posx(11)).toBe(21);
+                expect(pressKey({key: 'z', metaKey: true, shiftKey: true})).toBe(false);
+                expect(posx(11)).toBe(22);
+            });
+
             it('leaves other key combinations and unavailable shortcuts to the browser', async() => {
                 render(<Rearrange {...baseProps} />);
                 await screen.findByRole('list');
@@ -3204,6 +3251,22 @@ describe('Rearrange', () => {
                 }
 
                 /**
+                 * Moves focus to a target, or to the page itself when the target is the body.
+                 *
+                 * @param target Element to focus.
+                 */
+                function focusTarget(target: HTMLElement) {
+                    act(() => {
+                        if (target === document.body) {
+                            (document.activeElement as HTMLElement | null)?.blur();
+                            expect(document.activeElement).toBe(document.body);
+                        } else {
+                            target.focus();
+                        }
+                    });
+                }
+
+                /**
                  * Starts a drag on a canvas element, moving past the click threshold.
                  *
                  * @param id Element id.
@@ -3534,6 +3597,70 @@ describe('Rearrange', () => {
                     expect(at(11)).toEqual([20, 30]);
                 });
 
+                it.each([
+                    ['the Add element menu', () => document.querySelector('.rearrange-add-menu-item') as HTMLElement],
+                    ['a canvas element', () => canvasNode(11)],
+                    ['an Elements list button', () => listItem(11)],
+                    ['the page', () => document.body],
+                ])('closes the Add element menu with Escape on %s without clearing the selection', async(_name, target) => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+
+                    // Opened without moving focus, as where a click does not focus the button.
+                    fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+                    expect(document.querySelector('.rearrange-add-menu')).not.toBeNull();
+                    focusTarget(target());
+                    fireEvent.keyDown(target(), {key: 'Escape'});
+
+                    expect(document.querySelector('.rearrange-add-menu')).toBeNull();
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+                    expect(canvasNode(11)).toHaveClass('is-selected');
+
+                    // With the menu closed, Escape clears the selection again.
+                    fireEvent.keyDown(canvasNode(11), {key: 'Escape'});
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'false');
+                });
+
+                it.each([
+                    ['the Add element menu', () => document.querySelector('.rearrange-add-menu-item') as HTMLElement, false],
+                    ['a canvas element', () => canvasNode(11), true],
+                    ['an Elements list button', () => listItem(11), true],
+                    ['the page', () => document.body, true],
+                ])('leaves the Add element menu and the selection alone for a composing, modified or handled Escape on %s', async(_name, target, handledIgnored) => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+                    fireEvent.click(screen.getByRole('button', {name: 'Add element'}));
+                    focusTarget(target());
+
+                    fireEvent.keyDown(target(), {key: 'Escape', isComposing: true});
+                    fireEvent.keyDown(target(), {key: 'Escape', keyCode: 229});
+                    fireEvent.keyDown(target(), {key: 'Escape', ctrlKey: true});
+                    fireEvent.keyDown(target(), {key: 'Escape', metaKey: true});
+                    fireEvent.keyDown(target(), {key: 'Escape', altKey: true});
+                    // Escape in the menu closes it before anything below the window can handle it, so only the others can be.
+                    if (handledIgnored) {
+                        const claim = (event: KeyboardEvent) => {
+                            event.preventDefault();
+                        };
+                        document.addEventListener('keydown', claim, {capture: true});
+                        try {
+                            fireEvent.keyDown(target(), {key: 'Escape'});
+                        } finally {
+                            document.removeEventListener('keydown', claim, {capture: true});
+                        }
+                    }
+
+                    expect(document.querySelector('.rearrange-add-menu')).not.toBeNull();
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+
+                    fireEvent.keyDown(target(), {key: 'Escape'});
+
+                    expect(document.querySelector('.rearrange-add-menu')).toBeNull();
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+                });
+
                 it('does not clear the selection when Escape is pressed in a field, a menu, a dialogue or a handled key', async() => {
                     render(<Rearrange {...props} />);
                     await screen.findByRole('list');
@@ -3562,6 +3689,34 @@ describe('Rearrange', () => {
                     outsideField.remove();
 
                     expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+                });
+
+                it.each([
+                    ['canvas element', () => canvasNode(11)],
+                    ['Elements list button', () => listItem(11)],
+                ])('does not clear the selection for a composing or already handled Escape on the %s', async(_name, target) => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+                    click(canvasNode(11));
+
+                    fireEvent.keyDown(target(), {key: 'Escape', isComposing: true});
+                    fireEvent.keyDown(target(), {key: 'Escape', keyCode: 229});
+                    const claim = (event: KeyboardEvent) => {
+                        event.preventDefault();
+                    };
+                    document.addEventListener('keydown', claim, {capture: true});
+                    try {
+                        fireEvent.keyDown(target(), {key: 'Escape'});
+                    } finally {
+                        document.removeEventListener('keydown', claim, {capture: true});
+                    }
+
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
+                    expect(canvasNode(11)).toHaveClass('is-selected');
+
+                    fireEvent.keyDown(target(), {key: 'Escape'});
+
+                    expect(listItem(11)).toHaveAttribute('aria-pressed', 'false');
                 });
 
                 it('does not clear the selection when Escape closes the Edit element form', async() => {
@@ -3593,6 +3748,7 @@ describe('Rearrange', () => {
                     expect(fireEvent.keyDown(document.body, {key: 'ArrowDown'})).toBe(true);
                     fireEvent.keyDown(document.body, {key: 'Escape'});
                     fireEvent.keyDown(canvasNode(11), {key: 'Escape'});
+                    fireEvent.keyDown(listItem(11), {key: 'Escape'});
                     expect(listItem(11)).toHaveAttribute('aria-pressed', 'true');
 
                     act(() => {
@@ -3609,6 +3765,25 @@ describe('Rearrange', () => {
                     expect(at(11)).toEqual([31, 35]);
                     expect(pressFocused('ArrowDown')).toBe(false);
                     expect(at(11)).toEqual([31, 36]);
+                });
+
+                it('leaves Escape alone on a selected element while another element is being dragged', async() => {
+                    render(<Rearrange {...props} />);
+                    await screen.findByRole('list');
+
+                    startDrag(11);
+                    fireEvent.keyDown(canvasNode(12), {key: 'Enter'});
+                    expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
+                    canvasNode(12).focus();
+
+                    expect(fireEvent.keyDown(canvasNode(12), {key: 'Escape'})).toBe(true);
+                    expect(listItem(12)).toHaveAttribute('aria-pressed', 'true');
+
+                    act(() => {
+                        canvasNode(11).dispatchEvent(new MouseEvent('pointerup', {...pointer, clientX: 88, clientY: 29}));
+                    });
+                    fireEvent.keyDown(canvasNode(12), {key: 'Escape'});
+                    expect(listItem(12)).toHaveAttribute('aria-pressed', 'false');
                 });
 
                 it('keeps the page keys once the user has left the editor, until they return to it', async() => {
@@ -4669,6 +4844,111 @@ describe('Rearrange', () => {
             expect(screen.getByRole('list', {name: 'Element type'})).toBeInTheDocument();
             fireEvent.blur(add, {relatedTarget: listItem(11)});
             expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
+        });
+
+        it('closes the type picker with a plain Escape on the Add element button, and leaves a composing, modified or handled one', async() => {
+            render(<Rearrange {...baseProps} />);
+            await screen.findByRole('list');
+            const add = screen.getByRole('button', {name: 'Add element'});
+            const picker = () => screen.queryByRole('list', {name: 'Element type'});
+
+            fireEvent.click(add);
+            add.focus();
+            fireEvent.keyDown(add, {key: 'Escape', isComposing: true});
+            fireEvent.keyDown(add, {key: 'Escape', keyCode: 229});
+            fireEvent.keyDown(add, {key: 'Escape', ctrlKey: true});
+            fireEvent.keyDown(add, {key: 'Escape', metaKey: true});
+            fireEvent.keyDown(add, {key: 'Escape', altKey: true});
+            // Something else handled this one before the picker saw it.
+            const claim = (event: KeyboardEvent) => {
+                event.preventDefault();
+            };
+            document.addEventListener('keydown', claim, {capture: true});
+            try {
+                fireEvent.keyDown(add, {key: 'Escape'});
+            } finally {
+                document.removeEventListener('keydown', claim, {capture: true});
+            }
+            expect(picker()).toBeInTheDocument();
+
+            fireEvent.keyDown(add, {key: 'Escape'});
+            expect(picker()).not.toBeInTheDocument();
+            expect(add).toHaveFocus();
+        });
+
+        it('closes the type picker with Escape before Bootstrap\'s dropdown handler can act on it', async() => {
+            // Bootstrap's delegated `.dropdown-menu` handler prevents the default of Escape in the menu and throws, as the
+            // menu has no Bootstrap toggle. Load the real bundle, and take its listeners off again afterwards.
+            type Registration = [EventTarget, string, EventListenerOrEventListenerObject | null, boolean | AddEventListenerOptions | undefined];
+            const registered: Registration[] = [];
+            const spies = [document, globalThis].map((target: EventTarget) => {
+                const original = target.addEventListener.bind(target);
+
+                return jest.spyOn(target, 'addEventListener').mockImplementation((type, listener, options) => {
+                    registered.push([target, type, listener, options]);
+                    original(type, listener, options);
+                });
+            });
+            // As in a browser, an error thrown by a listener is only reported; any that is, fails the test below.
+            const errors: unknown[] = [];
+            const collectError = (event: ErrorEvent) => {
+                errors.push(event.error);
+                event.preventDefault();
+            };
+            globalThis.addEventListener('error', collectError);
+            try {
+                jest.isolateModules(() => {
+                    jest.requireActual('bootstrap/dist/js/bootstrap.bundle.js');
+                });
+                for (const spy of spies) {
+                    spy.mockRestore();
+                }
+                render(<Rearrange {...baseProps} />);
+                await screen.findByRole('list');
+                const add = screen.getByRole('button', {name: 'Add element'});
+                fireEvent.click(add);
+                const item = document.querySelector('.rearrange-add-menu-item') as HTMLElement;
+                item.focus();
+
+                // The real bundle handles an Escape that reaches the document, which shows it is loaded and listening.
+                const probe = document.createElement('ul');
+                probe.className = 'dropdown-menu';
+                document.body.append(probe);
+                fireEvent.keyDown(probe, {key: 'Escape'});
+                probe.remove();
+                expect(errors).toHaveLength(1);
+                errors.length = 0;
+                expect(screen.getByRole('list', {name: 'Element type'})).toBeInTheDocument();
+
+                fireEvent.keyDown(item, {key: 'Escape'});
+
+                expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
+                expect(add).toHaveFocus();
+                expect(errors).toEqual([]);
+
+                // The Add element button is not in the menu, so Bootstrap does not act on it either.
+                fireEvent.click(add);
+                fireEvent.keyDown(add, {key: 'Escape'});
+                expect(screen.queryByRole('list', {name: 'Element type'})).not.toBeInTheDocument();
+                expect(errors).toEqual([]);
+
+                // Bootstrap still cancels, and throws for, a composing or modified Escape in the menu; the menu ignores it.
+                fireEvent.click(add);
+                const again = document.querySelector('.rearrange-add-menu-item') as HTMLElement;
+                again.focus();
+                fireEvent.keyDown(again, {key: 'Escape', isComposing: true});
+                fireEvent.keyDown(again, {key: 'Escape', keyCode: 229});
+                fireEvent.keyDown(again, {key: 'Escape', ctrlKey: true});
+                expect(screen.getByRole('list', {name: 'Element type'})).toBeInTheDocument();
+            } finally {
+                for (const spy of spies) {
+                    spy.mockRestore();
+                }
+                for (const [target, type, listener, options] of registered) {
+                    target.removeEventListener(type, listener, options);
+                }
+                globalThis.removeEventListener('error', collectError);
+            }
         });
 
         it('keeps the type picker open when focus leaves with no known destination, so a click on a type still lands', async() => {

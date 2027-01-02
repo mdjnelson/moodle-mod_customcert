@@ -42,12 +42,7 @@ import {
 import {getString, getStrings} from '@moodle/lms/core/stringUtils';
 import {redirect} from '@moodle/lms/core/location';
 import CertificateElement from './CertificateElement';
-import {
-    KEYBOARD_NUDGE_MM,
-    KEYBOARD_NUDGE_MM_LARGE,
-    REF_POINT_TOPLEFT,
-    ZOOM_STEPS,
-} from './constants';
+import {REF_POINT_TOPLEFT, ZOOM_STEPS} from './constants';
 import EditElementModal from './EditElementModal';
 import {
     EMPTY_HISTORY,
@@ -78,6 +73,7 @@ import type {
     ElementPositionValue,
     RearrangeProps,
 } from './types';
+import {isPlainKey, useEditorKeyboard} from './useEditorKeyboard';
 import {useSavePositions} from './useSavePositions';
 
 /**
@@ -174,56 +170,6 @@ function pageBorderStyle(element: CertificateElementData, zoom: number) {
 }
 
 type SavedPositions = Record<number, {posx: number; posy: number}>;
-
-/**
- * Whether the editor's undo and redo shortcuts apply to a keyboard event: it comes from the page itself
- * or from the editor, but not from a field with its own undo, a dialog, or unrelated controls such as
- * the site navigation.
- *
- * @param target Event target.
- * @returns True when the shortcut may be used.
- */
-function isEditorShortcutTarget(target: EventTarget | null): boolean {
-    if (!(target instanceof Element)) {
-        return true;
-    }
-
-    if (target === document.body || target === document.documentElement) {
-        return true;
-    }
-
-    return target.closest('.rearrange-header, .rearrange-workspace') !== null
-        && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), '
-            + '[role="dialog"], [aria-modal="true"]') === null;
-}
-
-const NUDGE_DIRECTIONS = new Map([
-    ['ArrowLeft', {x: -1, y: 0}],
-    ['ArrowRight', {x: 1, y: 0}],
-    ['ArrowUp', {x: 0, y: -1}],
-    ['ArrowDown', {x: 0, y: 1}],
-]);
-
-/**
- * Whether an arrow or Escape key from a target acts on the selection: it comes from the page itself, the canvas or
- * the Elements list, but not from a field, menu, dialog or any other control, which keep their own keys.
- *
- * @param target Event target.
- * @param editorActive Whether the last press or focus was in the editor, so the page itself is not another area.
- * @returns True when the key may act on the selection.
- */
-function isNudgeTarget(target: EventTarget | null, editorActive: boolean): boolean {
-    if (!(target instanceof Element)) {
-        return false;
-    }
-
-    // Clicking blank space leaves focus on the page itself, so that is where its keys arrive.
-    if (target === document.body || target === document.documentElement) {
-        return editorActive;
-    }
-
-    return target.closest('.rearrange-canvas-wrap, .rearrange-elements-list') !== null;
-}
 
 /**
  * Whether any element is not at its persisted position.
@@ -796,121 +742,22 @@ export default function Rearrange(props: RearrangeProps) {
         return true;
     }, [applyHistoryMove, commitPendingPosition, historyAvailable, updateHistory]);
 
-    // Ctrl or Cmd+Z undoes; Ctrl or Cmd+Shift+Z and Ctrl+Y redo. Fields and dialogs keep their own undo,
-    // and the Edit element form is not part of this history.
-    useEffect(() => {
-        const handleShortcut = (event: KeyboardEvent) => {
-            if (event.defaultPrevented || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)
-                || !isEditorShortcutTarget(event.target)) {
-                return;
-            }
-
-            const key = event.key.toLowerCase();
-            let handled = false;
-            if (key === 'z') {
-                handled = event.shiftKey ? handleRedo() : handleUndo();
-            } else if (key === 'y' && event.ctrlKey && !event.metaKey && !event.shiftKey) {
-                handled = handleRedo();
-            }
-
-            if (handled) {
-                event.preventDefault();
-            }
-        };
-        document.addEventListener('keydown', handleShortcut);
-
-        return () => {
-            document.removeEventListener('keydown', handleShortcut);
-        };
-    }, [handleRedo, handleUndo]);
-
-    // Whether the last press or focus was in the editor, so keys from a page left blank are not taken once the
-    // user has moved on to the rest of the page.
     const editorReference = useRef<HTMLDivElement | null>(null);
-    const editorActiveReference = useRef(true);
-    // Whether the selection was cleared since focus last moved.
-    const clearedReference = useRef(false);
-    const previousSelectedReference = useRef(selectedId);
-    useEffect(() => {
-        if (selectedId === null && previousSelectedReference.current !== null) {
-            clearedReference.current = true;
-        }
-
-        previousSelectedReference.current = selectedId;
-    }, [selectedId]);
-    useEffect(() => {
-        const track = (event: Event) => {
-            if (event.type === 'focusin') {
-                clearedReference.current = false;
-            }
-
-            editorActiveReference.current = event.target instanceof Node
-                && editorReference.current?.contains(event.target) === true;
-        };
-
-        document.addEventListener('pointerdown', track, {capture: true});
-        document.addEventListener('focusin', track);
-
-        return () => {
-            document.removeEventListener('pointerdown', track, {capture: true});
-            document.removeEventListener('focusin', track);
-        };
-    }, []);
-
-    // Arrow keys move the selected element, or the element that has focus, and Escape clears the selection,
-    // wherever focus is in the editor: a click or a pick from the Elements list does not always move focus to
-    // the element. Nothing happens during a drag, or while a form or the Add element menu is open.
-    const nudgeEditable = editingId === null && addingType === null && !pickerOpen;
-    useEffect(() => {
-        const handleNudge = (event: KeyboardEvent) => {
-            const direction = NUDGE_DIRECTIONS.get(event.key);
-            if ((!direction && event.key !== 'Escape') || event.defaultPrevented || event.isComposing || event.ctrlKey
-                || event.metaKey || event.altKey || !nudgeEditable || activeDragsReference.current.size > 0
-                || !isNudgeTarget(event.target, editorActiveReference.current)) {
-                return;
-            }
-
-            if (!direction) {
-                setSelectedId(null);
-
-                return;
-            }
-
-            const focused = event.target instanceof Element ? event.target.closest('.element') : null;
-            // Escape leaves focus on the element, so its arrow keys stay with the browser until focus moves or
-            // something is selected again.
-            if (focused && selectedId === null && clearedReference.current) {
-                return;
-            }
-
-            const id = focused ? elements.find(element => `element-${element.id}` === focused.id)?.id : selectedId;
-            const element = elements.find(candidate => candidate.id === id);
-            if (!element) {
-                return;
-            }
-
-            // Whole millimetres, so every step moves the stored position by exactly the step size.
-            const step = event.shiftKey ? KEYBOARD_NUDGE_MM_LARGE : KEYBOARD_NUDGE_MM;
-            const size = sizes[element.id] ?? {width: 0, height: 0};
-            const target = constrainPosition(
-                {posx: element.posx + (direction.x * step), posy: element.posy + (direction.y * step)},
-                {posx: element.posx, posy: element.posy},
-                element.refpoint,
-                size.width,
-                size.height,
-                page,
-            );
-            event.preventDefault();
-            setSelectedId(element.id);
-            handlePositionChange(element.id, target.posx, target.posy, target.constrained);
-        };
-
-        document.addEventListener('keydown', handleNudge);
-
-        return () => {
-            document.removeEventListener('keydown', handleNudge);
-        };
-    }, [elements, handlePositionChange, nudgeEditable, page, selectedId, sizes]);
+    const isDragging = useCallback(() => activeDragsReference.current.size > 0, []);
+    const shortcutsEnabled = editingId === null && addingType === null && !pickerOpen;
+    useEditorKeyboard({
+        editorReference,
+        elements,
+        page,
+        sizes,
+        selectedId,
+        shortcutsEnabled,
+        isDragging,
+        onMove: handlePositionChange,
+        onSelect: setSelectedId,
+        onUndo: handleUndo,
+        onRedo: handleRedo,
+    });
 
     const handleInvalidPosition = useCallback(() => {
         if (selectedId !== null) {
@@ -963,13 +810,13 @@ export default function Rearrange(props: RearrangeProps) {
     }, [elements, page, selectedId, sizes, zoomMode]);
 
     const handleListKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
-        if (event.key !== 'Escape') {
+        if (event.key !== 'Escape' || !isPlainKey(event.nativeEvent) || !shortcutsEnabled || isDragging()) {
             return;
         }
 
         event.preventDefault();
         setSelectedId(null);
-    }, []);
+    }, [isDragging, shortcutsEnabled]);
 
     const handleCanvasClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
         // Clicking empty page space clears the selection; element clicks are handled by the element.
@@ -1003,16 +850,18 @@ export default function Rearrange(props: RearrangeProps) {
         setAddingType(type);
     }, [commitPendingPosition, isSaving]);
 
-    const handlePickerKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
-        if (event.key !== 'Escape' || !pickerOpen) {
-            return;
-        }
-
+    const closePickerOnEscape = useCallback((event: Pick<Event, 'preventDefault' | 'stopPropagation'>) => {
         event.preventDefault();
         event.stopPropagation();
         pickerToggleReference.current?.focus();
         setPickerOpen(false);
-    }, [pickerOpen]);
+    }, []);
+
+    const handlePickerKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
+        if (pickerOpen && event.key === 'Escape' && isPlainKey(event.nativeEvent)) {
+            closePickerOnEscape(event);
+        }
+    }, [closePickerOnEscape, pickerOpen]);
 
     const handlePickerBlur = useCallback((event: ReactFocusEvent<HTMLDivElement>) => {
         // Safari reports no destination when a click on an option follows keyboard focus, so only a known target
@@ -1036,19 +885,32 @@ export default function Rearrange(props: RearrangeProps) {
         };
 
         const dismissOnEscape = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
+            if (event.key === 'Escape' && isPlainKey(event)) {
                 dismiss(event);
+            }
+        };
+
+        // The menu is a `.dropdown-menu`, so Bootstrap's document-level handler prevents the default of Escape and the
+        // arrow keys pressed in it, then throws as the menu has no Bootstrap toggle. Escape in the menu is taken in the
+        // capture phase of the window, which runs first, so that Bootstrap never sees it. The Add element button is not
+        // in the menu, so its Escape is left to the handler on the picker.
+        const closeOnMenuEscape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && isPlainKey(event) && event.target instanceof Element
+                && event.target.closest('.rearrange-add-menu') !== null) {
+                closePickerOnEscape(event);
             }
         };
 
         document.addEventListener('pointerdown', dismiss);
         document.addEventListener('keydown', dismissOnEscape);
+        globalThis.addEventListener('keydown', closeOnMenuEscape, {capture: true});
 
         return () => {
             document.removeEventListener('pointerdown', dismiss);
             document.removeEventListener('keydown', dismissOnEscape);
+            globalThis.removeEventListener('keydown', closeOnMenuEscape, {capture: true});
         };
-    }, [pickerOpen]);
+    }, [closePickerOnEscape, pickerOpen]);
 
     const handleCloseAdd = useCallback(() => {
         setAddingType(null);
@@ -1435,6 +1297,8 @@ export default function Rearrange(props: RearrangeProps) {
                                             selectionLayer={selectionLayer}
                                             onSelect={handleSelect}
                                             onDeselect={handleDeselect}
+                                            shortcutsEnabled={shortcutsEnabled}
+                                            isDragging={isDragging}
                                             onDragPreview={handleDragPreview}
                                             onSizeChange={handleSizeChange}
                                             scale={zoom}

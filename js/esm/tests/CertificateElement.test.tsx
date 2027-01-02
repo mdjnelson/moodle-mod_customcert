@@ -498,6 +498,37 @@ describe('CertificateElement pointer interaction', () => {
         expect(onPositionChange).not.toHaveBeenCalled();
     });
 
+    it('leaves Enter and Space to a field inside the element, and still selects from its other content', () => {
+        const onSelect = jest.fn();
+        render(
+            <CertificateElement
+                element={{...element, html: '<input class="inner"><textarea class="area"></textarea><span class="plain">Name</span>'}}
+                page={page}
+                onPositionChange={jest.fn()}
+                selected={false}
+                onSelect={onSelect}
+                onDeselect={jest.fn()}
+            />,
+        );
+
+        for (const selector of ['.inner', '.area']) {
+            for (const key of ['Enter', ' ']) {
+                expect(fireEvent.keyDown(document.querySelector(selector) as Element, {key})).toBe(true);
+            }
+        }
+
+        expect(onSelect).not.toHaveBeenCalled();
+
+        for (const target of [screen.getByRole('button', {name: 'Course name'}), document.querySelector('.plain') as Element]) {
+            for (const key of ['Enter', ' ']) {
+                expect(fireEvent.keyDown(target, {key})).toBe(false);
+            }
+        }
+
+        expect(onSelect).toHaveBeenCalledTimes(4);
+        expect(onSelect).toHaveBeenCalledWith(21);
+    });
+
     it('marks the selected element and clears the selection with Escape', () => {
         const onSelect = jest.fn();
         const onDeselect = jest.fn();
@@ -528,6 +559,40 @@ describe('CertificateElement pointer interaction', () => {
         expect(onPositionChange).not.toHaveBeenCalled();
         expect(node.style.left).toBe(left);
         expect(node.style.top).toBe(top);
+    });
+
+    it('leaves Escape alone while the editor shortcuts are disabled, and clears the selection again once enabled', () => {
+        const onDeselect = jest.fn();
+        const props = {element, page, onPositionChange: jest.fn(), selected: true, onSelect: jest.fn(), onDeselect};
+        const {rerender} = render(<CertificateElement {...props} shortcutsEnabled={false} />);
+        const node = screen.getByRole('button', {name: 'Course name'});
+
+        expect(fireEvent.keyDown(node, {key: 'Escape'})).toBe(true);
+        expect(onDeselect).not.toHaveBeenCalled();
+
+        rerender(<CertificateElement {...props} shortcutsEnabled={true} />);
+        expect(fireEvent.keyDown(node, {key: 'Escape'})).toBe(false);
+        expect(onDeselect).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves Escape to a field, menu or dialogue inside the element', () => {
+        const onDeselect = jest.fn();
+        render(
+            <CertificateElement
+                element={{...element, html: '<input class="inner"><dialog><button class="close"></button></dialog>'}}
+                page={page}
+                onPositionChange={jest.fn()}
+                selected={true}
+                onSelect={jest.fn()}
+                onDeselect={onDeselect}
+            />,
+        );
+
+        for (const selector of ['.inner', '.close']) {
+            expect(fireEvent.keyDown(document.querySelector(selector) as Element, {key: 'Escape'})).toBe(true);
+        }
+
+        expect(onDeselect).not.toHaveBeenCalled();
     });
 
     it('is not marked as selected when another element is selected', () => {
