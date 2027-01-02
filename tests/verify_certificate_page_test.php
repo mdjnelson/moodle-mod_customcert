@@ -20,6 +20,7 @@ namespace mod_customcert;
 
 use advanced_testcase;
 use moodle_page;
+use stdClass;
 
 /**
  * Tests the handling of a code by the certificate verification page.
@@ -200,5 +201,131 @@ final class verify_certificate_page_test extends advanced_testcase {
         $this->assertStringContainsString('mod_customcert-verify-card', $html);
         $this->assertStringNotContainsString(get_string('verifynocode', 'customcert'), $html);
         $this->assertStringNotContainsString(get_string('notverified', 'customcert'), $html);
+    }
+
+    /**
+     * A code of the longest length that can be stored, made by a generator, is verified from a URL, a submission and
+     * a QR code.
+     */
+    public function test_longest_code_is_verified(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        set_config('verifyallcertificates', 1, 'customcert');
+        $customcert = $this->getDataGenerator()->create_module('customcert', [
+            'course' => $this->getDataGenerator()->create_course()->id,
+            'verifyany' => 1,
+            'codegenerator' => 'prefixsuffix',
+            'customcertcode_prefixsuffix_prefix' => 'START-1_',
+            'customcertcode_prefixsuffix_suffix' => '_end-2_',
+            'customcertcode_prefixsuffix_length' => '25',
+        ]);
+        $user = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($user->id, $customcert->course);
+        $issueid = \mod_customcert\service\certificate_issue_service::create()
+            ->issue_certificate((int)$customcert->id, (int)$user->id);
+        $code = $DB->get_field('customcert_issues', 'code', ['id' => $issueid], MUST_EXIST);
+        $this->assertSame(40, strlen($code));
+
+        $this->assert_qr_code_element_encodes_the_full_url($customcert, $user, $code);
+
+        $requests = [
+            'url' => [['code' => $code], null],
+            'submission' => [[], ['code' => $code]],
+            'qr code' => [['code' => $code, 'qrcode' => 1], null],
+        ];
+        foreach ($requests as $name => [$get, $post]) {
+            $html = $this->request_page($get, $post);
+
+            $this->assertStringContainsString('mod_customcert-verify-card', $html, $name);
+            $this->assertStringNotContainsString(get_string('notverified', 'customcert'), $html, $name);
+            $this->assertStringNotContainsString(get_string('verificationcodeerror', 'customcert'), $html, $name);
+        }
+    }
+
+    /**
+     * The QR code of a certificate encodes the whole verification URL, however long the code is.
+     *
+     * @param stdClass $customcert The activity.
+     * @param stdClass $user The recipient of the issue that has the code.
+     * @param string $code The code.
+     */
+    private function assert_qr_code_element_encodes_the_full_url(stdClass $customcert, stdClass $user, string $code): void {
+        global $CFG, $DB;
+
+        require_once($CFG->libdir . '/pdflib.php');
+        require_once($CFG->libdir . '/tcpdf/tcpdf_barcodes_2d.php');
+
+        $pageid = $DB->insert_record('customcert_pages', (object)[
+            'templateid' => $customcert->templateid, 'width' => 297, 'height' => 210, 'leftmargin' => 0,
+            'rightmargin' => 0, 'sequence' => 1, 'timecreated' => time(), 'timemodified' => time(),
+        ]);
+        $DB->insert_record('customcert_elements', (object)[
+            'pageid' => $pageid, 'element' => 'qrcode', 'name' => 'qrcode', 'data' => json_encode(['width' => 30, 'height' => 30]),
+            'posx' => 10, 'posy' => 20, 'refpoint' => 0, 'alignment' => 'L', 'sequence' => 1,
+            'timecreated' => time(), 'timemodified' => time(),
+        ]);
+        $elements = (new \mod_customcert\service\element_repository(
+            \mod_customcert\service\element_factory::build_with_defaults()
+        ))->load_by_page_id($pageid);
+        $this->assertCount(1, $elements);
+
+        // Record the image that the element draws.
+        $pdf = new class extends \pdf {
+            /** @var string[] The content of the images drawn. */
+            public array $drawnimages = [];
+
+            // phpcs:disable moodle.NamingConventions.ValidFunctionName.LowercaseMethod
+            /**
+             * Record an image, then draw it.
+             *
+             * @param string $file
+             * @param mixed ...$args
+             * @return mixed
+             */
+            public function Image($file, ...$args) {
+                $this->drawnimages[] = file_get_contents($file);
+                return parent::Image($file, ...$args);
+            }
+            // phpcs:enable
+        };
+        $pdf->AddPage();
+        $url = new \moodle_url('/mod/customcert/verify_certificate.php', ['code' => $code, 'qrcode' => 1]);
+        $this->assertStringContainsString('code=' . $code . '&', $url->out(false));
+        // TCPDF picks QR code masks at random, so seed it the same for both.
+        mt_srand(1);
+        try {
+            reset($elements)->render($pdf, false, $user);
+            mt_srand(1);
+            $expected = (new \TCPDF2DBarcode($url->out(false), \customcertelement_qrcode\element::BARCODETYPE))
+                ->getBarcodePngData(30, 30);
+            $truncated = (new \TCPDF2DBarcode(substr($url->out(false), 0, -1), \customcertelement_qrcode\element::BARCODETYPE))
+                ->getBarcodePngData(30, 30);
+        } finally {
+            mt_srand();
+        }
+
+        $this->assertNotEmpty($pdf->drawnimages);
+        $this->assertSame($this->get_png_pixels($expected), $this->get_png_pixels($pdf->drawnimages[0]));
+        $this->assertNotSame($this->get_png_pixels($truncated), $this->get_png_pixels($pdf->drawnimages[0]));
+    }
+
+    /**
+     * Get the compressed image data of a PNG, so that images are compared by what they show.
+     *
+     * @param string $png
+     * @return string
+     */
+    private function get_png_pixels(string $png): string {
+        $data = '';
+        for ($offset = 8; $offset < strlen($png); $offset += 12 + $length) {
+            $length = unpack('N', substr($png, $offset, 4))[1];
+            if (substr($png, $offset + 4, 4) === 'IDAT') {
+                $data .= substr($png, $offset + 8, $length);
+            }
+        }
+        $this->assertNotSame('', $data);
+
+        return $data;
     }
 }

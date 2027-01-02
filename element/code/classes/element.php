@@ -56,7 +56,7 @@ class element extends base_element implements
     #[\Override]
     public function render(pdf $pdf, bool $preview, stdClass $user): void {
         if ($preview) {
-            $code = $this->generate_preview_code();
+            $code = $this->generate_preview_code($user);
         } else {
             $customcert = (new certificate_repository())->get_by_page_id_or_fail($this->get_pageid());
             $issue = element_helper::get_issue_for_rendering((int)$customcert->id, (int)$user->id);
@@ -74,19 +74,20 @@ class element extends base_element implements
     }
 
     /**
-     * Generates a sample code using the method of the activity this element belongs to, or the site default when the
-     * template has no activity. Nothing is persisted.
+     * Generates a sample code using the generator of the activity this element belongs to, or the site default when
+     * the template has no activity. Nothing is persisted, and the generator is told it is a preview.
      *
+     * @param stdClass|null $user The user being previewed, if any.
      * @return string
      */
-    private function generate_preview_code(): string {
+    private function generate_preview_code(?stdClass $user = null): string {
         try {
             $certificateid = (int)(new certificate_repository())->get_by_page_id_or_fail($this->get_pageid())->id;
         } catch (dml_missing_record_exception) {
             $certificateid = null;
         }
 
-        return (certificate_issue_service::create())->generate_code($certificateid);
+        return (certificate_issue_service::create())->generate_preview_code($certificateid, $user);
     }
 
     /**

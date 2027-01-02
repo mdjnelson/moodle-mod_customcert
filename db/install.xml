@@ -30,7 +30,8 @@
         <FIELD NAME="protection" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
         <FIELD NAME="language" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="Force certificate to render with specified langauge"/>
         <FIELD NAME="keeplocalcopy" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Store a copy of each certificate PDF when it is first generated"/>
-        <FIELD NAME="codegenerationmethod" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Method used to generate the codes of new issues: 0 = upper/lower/digits, 1 = digits with hyphens"/>
+        <FIELD NAME="codegenerator" TYPE="char" LENGTH="100" NOTNULL="true" DEFAULT="alphanumeric" SEQUENCE="false" COMMENT="Name of the customcertcode subplugin that generates the codes of new issues"/>
+        <FIELD NAME="codegeneratorconfig" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="JSON settings of the code generator, or null for its defaults"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>

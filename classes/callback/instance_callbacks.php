@@ -25,7 +25,7 @@
 namespace mod_customcert\callback;
 
 use mod_customcert\event\issue_deleted;
-use mod_customcert\service\certificate_issue_service;
+use mod_customcert\service\code_generator_registry;
 use mod_customcert\service\email_customisation;
 use mod_customcert\service\form_service;
 use mod_customcert\service\issue_repository;
@@ -57,7 +57,7 @@ class instance_callbacks {
 
         $data->templateid = $template->get_id();
         $data->protection = form_service::set_protection($data);
-        $data->codegenerationmethod ??= certificate_issue_service::get_default_code_generation_method();
+        self::prepare_code_generator($data, true);
         $data->timecreated = time();
         $data->timemodified = $data->timecreated;
         $data->id = $DB->insert_record('customcert', $data);
@@ -80,10 +80,67 @@ class instance_callbacks {
 
         self::remove_unauthorised_email_overrides($data, fn() => \context_module::instance($data->coursemodule));
         $data->protection = form_service::set_protection($data);
+        self::prepare_code_generator($data, false);
         $data->timemodified = time();
         $data->id = $data->instance;
 
         return $DB->update_record('customcert', $data);
+    }
+
+    /**
+     * Works out the code generator and settings to store from the submitted data.
+     *
+     * A new activity starts with the site default generator and its default settings. An existing one is changed only
+     * when a generator is submitted, and keeps its stored selection and settings when that generator is not installed.
+     *
+     * @param \stdClass $data The submitted activity data, which is changed.
+     * @param bool $isnew Whether the activity is being added.
+     */
+    private static function prepare_code_generator(\stdClass $data, bool $isnew): void {
+        global $DB;
+
+        $registry = code_generator_registry::create();
+        $submitted = isset($data->codegenerator) && is_string($data->codegenerator) ? $data->codegenerator : null;
+
+        if (!$isnew && $submitted === null) {
+            unset($data->codegenerator, $data->codegeneratorconfig);
+            return;
+        }
+
+        if ($submitted !== null && !$registry->has($submitted)) {
+            if ($isnew) {
+                $submitted = null;
+            } else {
+                // Keep what is stored, as the generator cannot be validated or configured.
+                unset($data->codegenerator, $data->codegeneratorconfig);
+                return;
+            }
+        }
+
+        $stored = $isnew ? null : $DB->get_record('customcert', ['id' => $data->instance], 'codegenerator');
+        $name = $submitted ?? $registry->get_default_name();
+        $config = $registry->get_submitted_config($name, $data);
+        if ($config === null && isset($data->codegeneratorconfig) && is_array($data->codegeneratorconfig)) {
+            $config = $data->codegeneratorconfig;
+        }
+
+        if ($config === null && $stored && $stored->codegenerator === $name) {
+            // Unchanged generator without submitted settings.
+            unset($data->codegeneratorconfig);
+        } else {
+            try {
+                $data->codegeneratorconfig = $registry->encode_config($name, $config);
+            } catch (\Throwable $e) {
+                debugging("Code generator '{$name}' configuration failed: " . $e->getMessage(), DEBUG_DEVELOPER);
+                if (!$isnew) {
+                    // Keep the stored selection and settings rather than replace them with the defaults.
+                    unset($data->codegenerator, $data->codegeneratorconfig);
+                    return;
+                }
+                $data->codegeneratorconfig = null;
+            }
+        }
+        $data->codegenerator = $name;
     }
 
     /**

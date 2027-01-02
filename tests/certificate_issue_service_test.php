@@ -74,7 +74,7 @@ final class certificate_issue_service_test extends advanced_testcase {
     public function test_generate_code_digits_with_hyphens(): void {
         $this->resetAfterTest();
 
-        set_config('codegenerationmethod', '1', 'customcert');
+        set_config('codegenerator', 'digitshyphens', 'customcert');
 
         $service = certificate_issue_service::create();
         $code = $service->generate_code();
@@ -88,7 +88,7 @@ final class certificate_issue_service_test extends advanced_testcase {
     public function test_generate_code_upper_lower_digits_default(): void {
         $this->resetAfterTest();
 
-        set_config('codegenerationmethod', '0', 'customcert');
+        set_config('codegenerator', 'alphanumeric', 'customcert');
 
         $service = certificate_issue_service::create();
         $code = $service->generate_code();
@@ -110,5 +110,31 @@ final class certificate_issue_service_test extends advanced_testcase {
 
         $this->expectException(moodle_exception::class);
         $service->generate_code();
+    }
+
+    /**
+     * generate_code() checks for a code that is in use on the primary database, as issuing does, as a read replica
+     * that is behind could miss it.
+     */
+    public function test_generate_code_checks_for_used_codes_on_the_primary_database(): void {
+        $this->resetAfterTest();
+
+        $events = [];
+        $mockdb = $this->createMock(moodle_database::class);
+        $mockdb->method('mark_tables_for_primary')->willReturnCallback(
+            static function (string ...$tables) use (&$events): void {
+                $events[] = 'primary:' . implode(',', $tables);
+            }
+        );
+        $mockdb->method('record_exists')->willReturnCallback(
+            static function () use (&$events): bool {
+                $events[] = 'exists';
+                return false;
+            }
+        );
+
+        (new certificate_issue_service($mockdb))->generate_code();
+
+        $this->assertSame(['primary:customcert_issues', 'exists'], $events);
     }
 }

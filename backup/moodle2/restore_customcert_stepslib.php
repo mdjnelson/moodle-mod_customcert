@@ -23,7 +23,7 @@
  */
 
 use mod_customcert\local\upgrade\row_migrator;
-use mod_customcert\service\certificate_issue_service;
+use mod_customcert\service\code_generator_registry;
 use mod_customcert\service\certificate_storage_service;
 use mod_customcert\service\email_customisation;
 
@@ -64,8 +64,16 @@ class restore_customcert_activity_structure_step extends restore_activity_struct
 
         $data = (object) $data;
         $data->course = $this->get_courseid();
-        // Backups from before the method was chosen per activity use the destination site's default.
-        $data->codegenerationmethod ??= certificate_issue_service::get_default_code_generation_method();
+        // A generator that is not installed here is replaced by the site default. Backups from before the generator was
+        // chosen per activity use the site default, and explicitly backed up values are never replaced by it.
+        [$data->codegenerator, $data->codegeneratorconfig, $replaced] =
+            code_generator_registry::create()->resolve_restored($data);
+        if ($replaced === 'unavailable') {
+            $fallback = get_string('pluginname', 'customcertcode_' . $data->codegenerator);
+            $this->log(get_string('restorecodegeneratorunavailable', 'customcert', $fallback), backup::LOG_WARNING);
+        } else if ($replaced === 'invalidconfig') {
+            $this->log(get_string('restorecodegeneratorconfiginvalid', 'customcert', $data->codegenerator), backup::LOG_WARNING);
+        }
         $data->timecreated = $this->apply_date_offset($data->timecreated);
         $data->timemodified = $this->apply_date_offset($data->timemodified);
 

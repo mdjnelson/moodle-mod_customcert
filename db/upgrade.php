@@ -547,5 +547,45 @@ function xmldb_customcert_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122601, 'customcert');
     }
 
+    if ($oldversion < 2026122602) {
+        // Code generators are now subplugins (#682). Activities and the site setting keep the generator that their
+        // code generation method selected, and the method is then removed. Each step can be repeated after an
+        // interruption: the method is only read while its field exists, and the setting while it is set.
+        $table = new xmldb_table('customcert');
+        $field = new xmldb_field(
+            'codegenerator',
+            XMLDB_TYPE_CHAR,
+            '100',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            'alphanumeric',
+            'keeplocalcopy'
+        );
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        $field = new xmldb_field('codegeneratorconfig', XMLDB_TYPE_TEXT, null, null, null, null, null, 'codegenerator');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        $oldfield = new xmldb_field('codegenerationmethod');
+        if ($dbman->field_exists($table, $oldfield)) {
+            $DB->set_field('customcert', 'codegenerator', 'digitshyphens', ['codegenerationmethod' => 1]);
+            $dbman->drop_field($table, $oldfield);
+        }
+
+        $method = get_config('customcert', 'codegenerationmethod');
+        if ($method !== false) {
+            // Only exactly the hyphens method selects it, anything else was issued as alphanumeric.
+            set_config('codegenerator', $method === '1' ? 'digitshyphens' : 'alphanumeric', 'customcert');
+            unset_config('codegenerationmethod', 'customcert');
+        }
+
+        upgrade_mod_savepoint(true, 2026122602, 'customcert');
+    }
+
     return true;
 }
